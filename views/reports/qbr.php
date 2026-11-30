@@ -22,6 +22,15 @@ use Align\View;
  *   ?string $aiSummary (2.31.0 the saved executive summary as safe HTML from Summary::html(); staff packs only)
  *   ?string $alWriteup (2.32.0 the alignment review's write-up as safe HTML from Summary::html(); staff packs only)
  * @var callable $on  fn(section key): bool
+ * 2.42.0 Each fact has one home: the executive summary is the overview (health headline, a few tiles, highlights) and
+ * the sections hold the detail, so the pack no longer repeats itself. Left out of the pack (the standalone reports
+ * keep them): the summary's "Coming up in the next six months" (the roadmap timeline's first two quarters), its "Need
+ * action now" tile (the highlights say it), the compliance tile when the health headline shows that area, the health
+ * headline's "Where to focus" line (the highlights again), Assets' Coming up table (the highlights; its "no in-service
+ * date" and "OS support ending soon" notes stay in the standalone asset report) and
+ * its replacement chart while the Roadmap or Budget section is on, and the Roadmap's money tiles and chart while the
+ * Budget section is on. Proposed projects point to "Decisions needed" instead of repeating their description. With
+ * an AI summary printed, the highlights become a one-line "At a glance" list.
  * Client-facing: everything shown is this one client's (the controller loaded it by its id) and escaped here or in
  * the section views. The executive summary uses only the sections switched on, like the rest of the pack (2.2.1).
  */
@@ -46,6 +55,10 @@ $sumComp = $on('s_compliance') ? $comp : null;
 $sumR = $on('s_roadmap') ? $r : null;
 // Pending projects follow the Roadmap switch too (2.2.1): unticking it left their titles and prices in "Decisions"
 $sections['people'] = !empty($sumR['pending']) ? 'Decisions & next steps' : 'Your team & next steps';
+// 2.42.0 which money views the pack keeps: the budget owns the amounts; the roadmap's year tiles and the assets'
+// replacement chart only when no section after them shows the same plan
+$roadmapMoney = !isset($sections['budget']);
+$assetsChart = !isset($sections['roadmap']) && !isset($sections['budget']);
 $n = 1;
 $numOf = [];
 foreach ($sections as $k => $_) {
@@ -89,45 +102,37 @@ foreach ($sections as $k => $_) {
     <div class="ai-summary"><?= $aiSummary ?></div>
   <?php endif; ?>
   <?php if (!empty($hl) && $hl['h']['score'] !== null): // 2.5.0 the health headline ?>
-    <?= View::fetch('reports/sections/health', $hl) ?>
+    <?= View::fetch('reports/sections/health', $hl + ['focus' => false]) // 2.42.0 the highlights below name what to fix ?>
   <?php endif; ?>
   <div class="kpi-row">
     <?php if ($sumA): $s = $sumA['summary']; $hp = $s['total'] ? (int) round($sumA['healthy'] / $s['total'] * 100) : 0; ?>
       <?= Ui::kpi($hp . '%', 'Devices healthy', $sumA['healthy'] . ' of ' . $s['total'] . ' within policy', $hp >= 80 ? 'ok' : ($hp >= 50 ? 'warn' : 'bad')) ?>
-      <?= Ui::kpi((string) $sumA['actNow'], 'Need action now', $s['replace'] . ' past end of life · ' . $s['os_eos'] . ' old OS', $sumA['actNow'] ? 'bad' : 'ok') ?>
     <?php endif; ?>
     <?php if ($sumBd && $costs): ?><?= Ui::kpi(money($sumBd['yr']['total']), $sumBd['yr']['label'] . ' budget', money($sumBd['b']['runRate']) . '/mo recurring today', 'muted') ?><?php endif; ?>
-    <?php if ($sumComp && $sumComp['avg'] !== null): ?><?= Ui::kpi($sumComp['avg'] . '%', 'Compliance', count($sumComp['frameworks']) . ' framework' . (count($sumComp['frameworks']) == 1 ? '' : 's'), $sumComp['avg'] >= 80 ? 'ok' : ($sumComp['avg'] >= 50 ? 'warn' : 'bad')) ?><?php endif; ?>
-    <?php if ($sumR && (!$sumBd || !$costs || !$sumComp || $sumComp['avg'] === null)): ?><?= Ui::kpi((string) count($sumR['active']), 'Active projects', count($sumR['pending']) . ' awaiting a decision', 'muted') ?><?php endif; ?>
+    <?php // 2.42.0 the compliance tile only when the health headline doesn't already show the area's score
+    // (the same test health.php uses to draw the area's bar: a score and a weight above 0)
+    $cp = !empty($hl) && $hl['h']['score'] !== null ? ($hl['h']['pillars']['compliance'] ?? null) : null;
+    $compInHead = $cp && $cp['score'] !== null && $cp['weight'] > 0; ?>
+    <?php if ($sumComp && $sumComp['avg'] !== null && !$compInHead): ?><?= Ui::kpi($sumComp['avg'] . '%', 'Compliance', count($sumComp['frameworks']) . ' framework' . (count($sumComp['frameworks']) == 1 ? '' : 's'), $sumComp['avg'] >= 80 ? 'ok' : ($sumComp['avg'] >= 50 ? 'warn' : 'bad')) ?><?php endif; ?>
+    <?php if ($sumR && (!$sumBd || !$costs || !$sumComp || $sumComp['avg'] === null || $compInHead)): // 2.42.0 also fills the compliance tile's place ?><?= Ui::kpi((string) count($sumR['active']), 'Active projects', count($sumR['pending']) . ' awaiting a decision', 'muted') ?><?php endif; ?>
   </div>
 
+  <?php if (!empty($aiSummary)): // 2.42.0 the AI summary above already tells the story: the highlights as one line each ?>
+  <h3>At a glance</h3>
+  <ul class="glance">
+    <?php foreach (array_slice($highlights, 0, 8) as $h): ?>
+      <li class="t-<?= e($h['tone']) ?>"><?= e($h['title']) ?></li>
+    <?php endforeach; ?>
+  </ul>
+  <?php else: ?>
   <h3>Highlights</h3>
   <div class="callouts">
-    <?php foreach (array_slice($highlights, 0, 6) as $h): ?>
+    <?php foreach (array_slice($highlights, 0, 8) as $h): // 2.42.0 eight (was six): the summary no longer has the six-month table ?>
       <div class="callout t-<?= e($h['tone']) ?>"><b><?= e($h['title']) ?></b><span><?= e($h['text']) ?></span></div>
     <?php endforeach; ?>
   </div>
-
-  <?php if ($sumR):
-      $next = array_slice($sumR['plan']['quarters'], $sumR['currentIndex'], 2);
-      $rows = [];
-      foreach ($next as $q) {
-          foreach ($q['items'] as $it) if ($it['status'] !== 'declined') $rows[] = [$q['label'], 'project', $it['title'] . ($it['status'] === 'proposed' ? ' (proposed)' : ''), (float) $it['cost']];
-          if ($q['hardware']) $rows[] = [$q['label'], 'hardware', 'Replace ' . count($q['hardware']) . ' device' . (count($q['hardware']) > 1 ? 's' : ''), $q['hw_cost']];
-          foreach ($q['os'] as $g) $rows[] = [$q['label'], 'os', $g['label'] . ' support ends (' . count($g['devices']) . ' devices)', 0];
-          if ($q['warranty']) $rows[] = [$q['label'], 'warranty', count($q['warranty']) . ' warrant' . (count($q['warranty']) > 1 ? 'ies' : 'y') . ' end', 0];
-      }
-      if ($rows): ?>
-    <h3>Coming up in the next six months</h3>
-    <table class="rtable compact">
-      <thead><tr><th>When</th><th>What</th><?php if ($costs): ?><th class="num">Est. cost</th><?php endif; ?></tr></thead>
-      <tbody>
-      <?php foreach (array_slice($rows, 0, 8) as [$when, $kind, $text, $cost]): ?>
-        <tr><td class="nowrap" style="width:14%"><?= e($when) ?></td><td><span class="tl-item" style="margin:0"><span class="dot dot-<?= $kind ?>"></span><span class="tl-t"><?= e($text) ?></span></span></td><?php if ($costs): ?><td class="num"><?= $cost ? money($cost) : '—' ?></td><?php endif; ?></tr>
-      <?php endforeach; ?>
-      </tbody>
-    </table>
-  <?php endif; endif; ?>
+  <?php endif; ?>
+  <?php // 2.42.0 "Coming up in the next six months" left out: it was the first two quarters of the roadmap timeline ?>
 
 </section>
 
@@ -144,7 +149,9 @@ foreach ($sections as $k => $_) {
 <?php if (isset($sections['assets'])): ?>
 <div class="page-break"></div>
 <?= View::fetch('reports/sections/assets_overview', ['a' => $a, 'costs' => $costs, 'users' => $users, 'num' => $numOf['assets']]) ?>
-<?= View::fetch('reports/sections/assets_plan', ['a' => $a, 'costs' => $costs, 'planChart' => !isset($sections['roadmap'])]) ?>
+<?php if ($assetsChart): // 2.42.0 the Coming up table is left out (the highlights say it); the chart only without Roadmap and Budget ?>
+<?= View::fetch('reports/sections/assets_plan', ['a' => $a, 'costs' => $costs, 'priorities' => false]) ?>
+<?php endif; ?>
 <?= View::fetch('reports/sections/assets_attention', ['a' => $a, 'costs' => $costs, 'users' => $users, 'limit' => 12, 'moreNote' => $opt['inventory'] ? 'Every device is listed in the inventory at the end.' : 'Ask us for the full asset report.']) ?>
 <?php endif; ?>
 
@@ -180,9 +187,12 @@ foreach ($sections as $k => $_) {
 
 <?php if (isset($sections['roadmap'])): ?>
 <div class="page-break"></div>
+<?php if ($roadmapMoney): // 2.42.0 the three-year money tiles and chart only when the Budget section doesn't follow ?>
 <?= View::fetch('reports/sections/roadmap_overview', ['r' => $r, 'costs' => $costs, 'num' => $numOf['roadmap']]) ?>
-<?= View::fetch('reports/sections/roadmap_timeline', ['r' => $r, 'costs' => $costs]) ?>
-<?= View::fetch('reports/sections/roadmap_projects', ['r' => $r, 'costs' => $costs, 'notes' => (bool) $opt['notes']]) ?>
+<?php endif; ?>
+<?= View::fetch('reports/sections/roadmap_timeline', ['r' => $r, 'costs' => $costs, 'num' => $roadmapMoney ? null : $numOf['roadmap']]) ?>
+<?= View::fetch('reports/sections/roadmap_projects', ['r' => $r, 'costs' => $costs, 'notes' => (bool) $opt['notes'],
+    'decisionRef' => !empty($sumR['pending']) ? $numOf['people'] : null]) // 2.42.0 proposed projects point to "Decisions needed" ?>
 <?php endif; ?>
 
 <?php if (isset($sections['budget'])): ?>

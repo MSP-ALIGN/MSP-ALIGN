@@ -193,6 +193,11 @@ body.report { background: #e8ebef; color: var(--ink); font-size: 12.5px; line-he
 .callouts .callout + .callout { margin-top: 0; } /* AdminLTE also styles .callout; keep the report look the same across versions */
 .callout b { display: block; font-size: .85rem; margin-bottom: .1rem; }
 .callout span { font-size: .78rem; color: var(--ink-2); }
+/* 2.42.0 the highlights as one line each, under an AI summary */
+.glance { list-style: none; padding: 0; margin: 0 0 .8rem; columns: 2; column-gap: 1.2rem; font-size: .85rem; }
+.glance li { break-inside: avoid; padding: .15rem 0 .15rem 1rem; position: relative; }
+.glance li::before { content: ''; position: absolute; left: 0; top: .55em; width: .5rem; height: .5rem; border-radius: 50%; background: var(--brand); }
+.glance li.t-bad::before { background: var(--bad); } .glance li.t-warn::before { background: #e0a100; } .glance li.t-ok::before { background: var(--ok); }
 .callout.t-bad { border-left-color: var(--bad); } .callout.t-warn { border-left-color: #e0a100; } .callout.t-ok { border-left-color: var(--ok); }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
 .two-col > * { min-width: 0; }

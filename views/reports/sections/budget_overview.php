@@ -2,14 +2,14 @@
 use Align\Budget\Budget;
 use Align\Reports\Ui;
 
-/** @var array $bd ReportData::budget(); ?string $num */
+/** @var array $bd ReportData::budget(); ?string $num (2.42.0: three tiles; the yearly average per month is in the outlook) */
 $b = $bd['b']; $yr = $bd['yr']; $qIdx = $bd['qIdx'];
 ?>
 <section class="rsection">
   <?= Ui::head($yr['label'] . ' technology budget', $num ?? null, $yr['range']) ?>
-  <div class="kpi-row">
+  <div class="kpi-row cols-3">
     <?= Ui::kpi(money($yr['total']), $yr['label'] . ' budget', 'all technology spending') ?>
-    <?= Ui::kpi(money($yr['total'] / 12), 'Average per month', 'across the year', 'muted') ?>
+    <?php // 2.42.0 no "Average per month" tile: the three-year outlook's Per month row gives it for every year ?>
     <?= Ui::kpi(money($b['runRate']), 'Recurring monthly', money($b['runRate'] * 12) . ' per year today', 'muted') ?>
     <?= Ui::kpi(money($yr['one_time']), 'One-time / capital', 'hardware, projects, purchases', 'muted') ?>
   </div>

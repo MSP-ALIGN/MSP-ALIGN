@@ -9,6 +9,8 @@ use Align\Reports\Ui;
  * @var array $s ReportData::security(); ?string $num
  * Values are counts, fixed labels and text from Huntress or the checks (host names, subjects): escaped here. Report
  * links were checked to be https when synced.
+ * 2.42.0 A passing check that a tile above already shows (Huntress coverage, DNS filtering coverage, training,
+ * phishing) gets no row of its own; a failing one keeps its row, whose detail names what's missing.
  */
 $h = $s['huntress'];
 $pct = fn($a, $b) => (int) $b ? (int) round((int) $a / (int) $b * 100) : null;
@@ -40,16 +42,24 @@ $fails = count(array_filter($s['checks'], fn($c) => $c[0] === 'fail'));
     <?php endif; ?>
   </div>
 
-  <?php // Every check with a result ?>
-  <?php if ($s['checks']): ?>
+  <?php // Every check with a result, less the passing ones a tile above already shows (2.42.0)
+  $tiled = [];
+  if ($h) $tiled[] = \Align\Huntress\Clients::CHECKS['huntress_agents'];
+  if (!empty($dneed)) $tiled[] = \Align\DNSFilter\Clients::CHECKS['dnsfilter_agents'];
+  if ($s['training']) $tiled[] = \Align\Sat\Sat::CHECKS['sat_training'];
+  if ($s['phishing']) $tiled[] = \Align\Sat\Sat::CHECKS['sat_phishing'];
+  $rows = array_filter($s['checks'], fn($c, $label) => $c[0] !== 'pass' || !in_array($label, $tiled, true), ARRAY_FILTER_USE_BOTH); ?>
+  <?php if ($rows): ?>
     <table class="rtable compact">
       <thead><tr><th>Check</th><th>Result</th><th>Details</th></tr></thead>
       <tbody>
-      <?php foreach ($s['checks'] as $label => [$st, $detail]): ?>
+      <?php foreach ($rows as $label => [$st, $detail]): ?>
         <tr><td class="name"><?= e($label) ?></td><td><?= Ui::pill($st === 'pass' ? 'Pass' : 'Needs work', $st === 'pass' ? 'ok' : 'bad') ?></td><td class="muted"><?= e($detail) ?></td></tr>
       <?php endforeach; ?>
       </tbody>
     </table>
+  <?php elseif ($s['checks']): // 2.42.0 every check passes and its tile shows it ?>
+    <p class="muted">Every security check passes.</p>
   <?php endif; ?>
 
   <?php // Huntress's own reports for the period ?>

@@ -2,7 +2,12 @@
 use Align\Roadmap\Roadmap;
 use Align\Reports\Ui;
 
-/** @var array $r; bool $costs; bool $notes; ?string $num */
+/**
+ * @var array $r; bool $costs; bool $notes; ?string $num
+ * @var ?string $decisionRef 2.42.0 the QBR pack's "Decisions needed" section number: a proposed project then points
+ *   there instead of repeating its description (null in the standalone roadmap report)
+ */
+$decisionRef ??= null;
 $projects = $r['projects'];
 $stTone = ['proposed' => 'warn', 'approved' => 'info', 'scheduled' => 'info', 'done' => 'ok', 'declined' => 'muted'];
 $prTone = ['critical' => 'bad', 'high' => 'warn', 'medium' => 'info', 'low' => 'muted'];
@@ -18,8 +23,9 @@ $prTone = ['critical' => 'bad', 'high' => 'warn', 'medium' => 'info', 'low' => '
       <tr class="<?= $p['status'] === 'declined' ? 'dim' : '' ?>">
         <td class="nowrap"><?= e($p['when']) ?></td>
         <td><span class="name"><?= e($p['title']) ?></span>
-          <?php if ($notes && $p['description']): ?><div class="sub"><?= nl2br(e($p['description'])) ?></div><?php endif; ?>
-          <?php if (!empty($p['decided_by_name'])): ?><div class="sub"><?= $p['status'] === 'declined' ? 'Declined' : 'Approved' ?> by <?= e($p['decided_by_name']) ?>, <?= e(fmt_date($p['decided_at'])) ?></div><?php endif; ?></td>
+          <?php if ($decisionRef !== null && $p['status'] === 'proposed'): ?><div class="sub">Decision needed: see section <?= e($decisionRef) ?></div>
+          <?php elseif ($notes && $p['description']): ?><div class="sub"><?= nl2br(e($p['description'])) ?></div><?php endif; ?>
+          <?php if (!empty($p['decided_by_name']) && $p['status'] !== 'proposed'): // 2.42.0 a project proposed again isn't "Approved" ?><div class="sub"><?= $p['status'] === 'declined' ? 'Declined' : 'Approved' ?> by <?= e($p['decided_by_name']) ?>, <?= e(fmt_date($p['decided_at'])) ?></div><?php endif; ?></td>
         <td><?= e($cl) ?></td>
         <td><?= Ui::pill(Roadmap::PRIORITIES[$p['priority']][0], $prTone[$p['priority']] ?? 'muted') ?></td>
         <td><?= Ui::pill(Roadmap::STATUSES[$p['status']][0], $stTone[$p['status']] ?? 'muted') ?></td>

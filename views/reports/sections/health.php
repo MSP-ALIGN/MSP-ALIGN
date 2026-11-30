@@ -5,6 +5,7 @@
  * packs; the portal's pack gets Health::forPortal(), without the alignment area or the lines). Areas whose section is
  * switched off were taken out by ReportController::renderQbr().
  * @var array $h Health result; ?array $since Health::sinceReview()
+ * @var ?bool $focus 2.42.0 false leaves out the "Where to focus" line (the QBR pack's highlights already name what to fix)
  * Values are numbers, fixed labels or text the MSP typed (framework names): escaped here.
  */
 use Align\Health\Health;
@@ -25,7 +26,7 @@ $weak = array_slice($weak, 0, 2, true);
     <?php endforeach; ?>
   </div>
 </div>
-<?php if ($weak && reset($weak)['score'] < Health::thresholds()[0]): ?>
+<?php if (($focus ?? true) && $weak && reset($weak)['score'] < Health::thresholds()[0]): ?>
   <p class="health-weak"><b>Where to focus:</b>
     <?= e(implode('; ', array_map(fn($p) => $p['label'] . ' (' . $p['score'] . ')' . ($p['lines'] ? ': ' . implode(', ', array_map(fn($l) => $l[0], array_slice($p['lines'], 0, 2))) : ''),
         array_filter($weak, fn($p) => $p['score'] < Health::thresholds()[0])))) ?>.</p>
