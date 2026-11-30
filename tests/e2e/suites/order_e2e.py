@@ -15,7 +15,7 @@ def inorder(t, items, label):
     ok(all(p>=0 for p in pos), label+": "+str(list(zip(items,pos))))
 q=re.sub(r"\s+"," ",text("/clients/1/report/qbr?virtual=1&inventory=1"))
 body=q[q.find("Executive summary",q.find("Appendix")):]
-inorder(body,["Executive summary","Service levels","Fleet at a glance","Software & licensing","Your vendors","Backup & recovery","Compliance","Three-year plan","technology budget","Three-year outlook","Renewals and contract dates","Your team & next steps","Full inventory"],"QBR runs in meeting order")
+inorder(body,["Executive summary","Service levels","Fleet at a glance","Software & licensing","Your vendors","Backup & recovery","Compliance","Roadmap by quarter","technology budget","Three-year outlook","Renewals and contract dates","Your team & next steps","Full inventory"],"QBR runs in meeting order")
 inorder(q[q.find("Technology Review"):],["01 Executive summary","02 Service levels","03 Assets & lifecycle","04 Software & licensing","05 Your vendors","06 Backup & recovery","07 Compliance","08 Roadmap & projects","09 Technology budget","10 Your team & next steps","A Appendix: full inventory"],"cover contents match")
 fleet=body[body.find("By device type"):body.find("Operating systems")]
 inorder(fleet,["Servers & hosts","Virtual servers","Network gear","Desktops","Laptops","Virtual desktops","Printers"],"device-type rows: servers with virtual servers, computers with virtual desktops")

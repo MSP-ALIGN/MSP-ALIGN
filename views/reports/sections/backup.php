@@ -5,6 +5,9 @@ use Align\Reports\Ui;
 /**
  * Backup & recovery (from the client's backup products). Client-facing.
  * @var array $b Backup::forClient(); ?string $num; bool $details (jobs table); bool $machines; ?int $limit (machines shown)
+ * 2.42.0 Each item once: a job or machine listed under "Needs attention" is left out of the Backup jobs and Protected
+ * machines tables below it (a note there says how many are above), so the same failed job or overdue machine isn't
+ * shown twice with different columns.
  */
 $s = $b['stats'];
 $details ??= true;
@@ -18,12 +21,15 @@ $rateTone = $s['rate'] === null ? 'muted' : ($s['rate'] >= 95 ? 'ok' : ($s['rate
 
 // One list of everything that needs attention
 $issues = [];
+$jobsOk = []; // 2.42.0 the jobs that aren't in the list, for the Backup jobs table
 foreach ($b['jobs'] as $j) {
     if ($j['is_enabled'] && ($j['status_counted'] ?? true) && in_array($j['status'], ['failed', 'warning'], true)) {
         // A shared hosting job's message can name other clients' machines: leave it out of the client's report
         $issues[] = [$j['name'], 'Backup job', $j['status'] === 'failed' ? 'Last run failed' : 'Last run finished with a warning', empty($j['shared']) ? $j['failure_message'] : 'Our team has the details.', $j['last_run'], $j['tone']];
     } elseif ($j['note']) {
         $issues[] = [$j['name'], 'Backup job', $j['note'], null, $j['last_run'], 'warn'];
+    } else {
+        $jobsOk[] = $j;
     }
 }
 if (count($b['unprotected']) > 5) {
@@ -52,7 +58,11 @@ if ($m && $m['overdue']) {
     }
 }
 usort($issues, fn($x, $y) => ($x[5] === 'bad' ? 0 : 1) <=> ($y[5] === 'bad' ? 0 : 1));
-$shown = $limit ? array_slice($b['workloads'], 0, $limit) : $b['workloads'];
+// 2.42.0 the machines table lists the current ones; overdue machines are in the list above
+$current = array_values(array_filter($b['workloads'], fn($w) => $w['tone'] === 'ok'));
+$overdueN = count($b['workloads']) - count($current);
+$shown = $limit ? array_slice($current, 0, $limit) : $current;
+$jobsAbove = count($b['jobs']) - count($jobsOk);
 ?>
 <section class="rsection">
   <?= Ui::head('Backup & recovery', $num ?? null, $b['source'] . ' · updated ' . rel_time($b['synced'])) ?>
@@ -104,11 +114,13 @@ $shown = $limit ? array_slice($b['workloads'], 0, $limit) : $b['workloads'];
 
   <?php if ($details && $b['jobs']): ?>
     <h3>Backup jobs</h3>
+    <?php if ($jobsAbove): ?><p class="muted small-note" style="margin-top:-.2rem"><?= $jobsAbove ?> job<?= $jobsAbove === 1 ? ' is' : 's are' ?> listed under Needs attention above<?= $jobsOk ? '; the others:' : '.' ?></p><?php endif; ?>
+    <?php if ($jobsOk): ?>
     <table class="rtable fixed compact dense">
       <?= Ui::cols(['job' => 34, 'type' => 15, 'last' => 19, 'dur' => 13, 'status' => 19]) ?>
       <thead><tr><th>Job</th><th>Type</th><th>Last run</th><th class="num">Duration</th><th class="status">Result</th></tr></thead>
       <tbody>
-      <?php foreach ($b['jobs'] as $j): ?>
+      <?php foreach ($jobsOk as $j): ?>
         <tr><td><span class="name"><?= e($j['name']) ?></span><?= $j['target'] ? '<div class="sub">to ' . e($j['target']) . '</div>' : '' ?></td>
           <td><?= e($j['kind']) ?></td>
           <td><?= $j['last_run'] ? e(fmt_date($j['last_run'])) . '<div class="sub">' . e(fmt_time($j['last_run'])) . '</div>' : '<span class="muted">never</span>' ?></td>
@@ -117,10 +129,13 @@ $shown = $limit ? array_slice($b['workloads'], 0, $limit) : $b['workloads'];
       <?php endforeach; ?>
       </tbody>
     </table>
+    <?php endif; ?>
   <?php endif; ?>
 
   <?php if ($machines && $b['workloads']): ?>
     <h3>Protected machines</h3>
+    <?php if ($overdueN): ?><p class="muted small-note" style="margin-top:-.2rem"><?= $overdueN ?> machine<?= $overdueN === 1 ? ' without a recent restore point is' : 's without a recent restore point are' ?> listed under Needs attention above<?= $current ? '; these are current:' : '.' ?></p><?php endif; ?>
+    <?php if ($current): ?>
     <table class="rtable fixed compact dense">
       <?= Ui::cols(['name' => 28, 'kind' => 15, 'point' => 20, 'pts' => 11, 'size' => 11, 'status' => 15]) ?>
       <thead><tr><th>Machine</th><th>Kind</th><th>Newest restore point</th><th class="num">Restore points</th><th class="num">Backup size</th><th class="status">Status</th></tr></thead>
@@ -134,9 +149,11 @@ $shown = $limit ? array_slice($b['workloads'], 0, $limit) : $b['workloads'];
           <td class="status"><?= Ui::pill($w['label'], $w['tone']) ?></td></tr>
       <?php endforeach; ?>
       </tbody>
-      <?php if ($s['backup_bytes']): ?><tfoot><tr><td colspan="4">Total backup data</td><td class="num"><?= e(fmt_bytes($s['backup_bytes'])) ?></td><td></td></tr></tfoot><?php endif; ?>
+      <?php if ($s['backup_bytes']): ?><tfoot><tr><td colspan="4">Total backup data<?= $overdueN || count($shown) < count($current) ? ' (all machines' . ($overdueN ? ', including those above' : '') . ')' : '' ?></td><td class="num"><?= e(fmt_bytes($s['backup_bytes'])) ?></td><td></td></tr></tfoot><?php endif; ?>
     </table>
-    <?php if (count($shown) < count($b['workloads'])): ?><p class="muted small-note">Showing <?= count($shown) ?> of <?= count($b['workloads']) ?> protected machines (anything overdue is listed first). Ask us for the full backup report.</p><?php endif; ?>
+    <?php endif; ?>
+    <?php if (!$current && $s['backup_bytes']): // every machine is above: the total still shows ?><p class="muted small-note">Total backup data: <?= e(fmt_bytes($s['backup_bytes'])) ?>.</p><?php endif; ?>
+    <?php if (count($shown) < count($current)): ?><p class="muted small-note">Showing <?= count($shown) ?> of <?= count($current) ?> current machines. Ask us for the full backup report.</p><?php endif; ?>
   <?php endif; ?>
   <?php if ($m): ?>
     <h3>Microsoft 365</h3>

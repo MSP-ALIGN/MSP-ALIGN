@@ -117,7 +117,10 @@ ok(not q("select 1 from compliance_frameworks where id=%s", FW2) and audits("fra
 
 # ---------------------------------------------------------------- QBR summary follows the section switches
 t = H.unescape(tech.get(B + f"/clients/{CID}/report/qbr").text)
-ok('kpi-lbl">Compliance</div>' in t, "regression: with Compliance on, the summary has the compliance tile")
+# 2.42.0 the compliance tile steps aside when the health headline already shows compliance as a bar
+head = t.split("Technology health", 1)[1].split("Highlights", 1)[0].split("At a glance", 1)[0] if "Technology health" in t else ""
+ok('kpi-lbl">Compliance</div>' in t or "Compliance" in head,
+   "regression: with Compliance on, the summary shows compliance (a tile, or a bar in the health headline)")
 t = H.unescape(tech.get(B + f"/clients/{CID}/report/qbr?s_compliance=0").text)
 ok('kpi-lbl">Compliance</div>' not in t and "Compliance: " not in t and "Compliance in good shape" not in t and not errs(t),
    "with Compliance switched off, the executive summary leaves out the compliance score and highlight too")

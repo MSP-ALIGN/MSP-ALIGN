@@ -20,7 +20,7 @@ $costs ??= true;
       <thead><tr><th>Project</th><th>When</th><th>Priority</th><?php if ($costs): ?><th class="num">One-time</th><th class="num">Monthly</th><?php endif; ?><th style="width:14%">Decision</th></tr></thead>
       <tbody>
       <?php foreach ($pending as $d): ?>
-        <tr><td><span class="name"><?= e($d['title']) ?></span><?php if (!empty($notes) && $d['description']): ?><div class="sub"><?= e(mb_strimwidth($d['description'], 0, 180, '…')) ?></div><?php endif; ?></td>
+        <tr><td><span class="name"><?= e($d['title']) ?></span><?php if (!empty($notes) && $d['description']): // 2.42.0 in full: the roadmap's project table now points here instead of printing it ?><div class="sub"><?= nl2br(e($d['description'])) ?></div><?php endif; ?></td>
           <td class="nowrap"><?= e($d['when']) ?></td><td><?= Ui::pill(\Align\Roadmap\Roadmap::PRIORITIES[$d['priority']][0], ['critical' => 'bad', 'high' => 'warn', 'medium' => 'info', 'low' => 'muted'][$d['priority']] ?? 'muted') ?></td>
           <?php if ($costs): ?><td class="num"><?= (float) $d['cost'] ? money($d['cost']) : '—' ?></td><td class="num"><?= (float) $d['recurring_monthly'] ? money($d['recurring_monthly']) : '—' ?></td><?php endif; ?>
           <td class="decide"><span class="check-box"></span> Yes <span class="check-box"></span> No</td></tr>
