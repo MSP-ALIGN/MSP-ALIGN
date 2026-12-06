@@ -33,7 +33,7 @@ final class CalendarController
      */
     private static function finished(array $u): array
     {
-        if ($u['must_change_password'] || !$u['totp_enabled']) {
+        if (!Auth::setupDone($u)) { // 2.43.0: a Microsoft sign-in counts as set up
             flash('warning', 'Finish setting up your account (new password, two-factor sign-in) first.');
             redirect('/account');
         }

@@ -70,6 +70,9 @@ final class Notify
             if ($r = \Align\Mail\M365Setup::rotateIfDue()) { // 2.23.0: the email app Align made replaces its own certificate
                 $out[] = 'email app: ' . $r;
             }
+            if ($r = \Align\Sso\Sso::rotateIfDue()) { // 2.43.0: the Microsoft 365 sign-in app too
+                $out[] = 'sign-in app: ' . $r;
+            }
         }
         // 2.23.0 Staff Outlook calendars, two-way: every few minutes per person, sooner when their meetings changed.
         // After the mail is sent (a slow Microsoft mustn't hold up email), and within a time budget (Outlook::syncAll)
@@ -80,8 +83,19 @@ final class Notify
                 $out[] = 'calendars: ' . safe_error($e);
             }
         };
-        if (!Mail::on()) {
+        // 2.43.0 Microsoft 365 sign-in: staff accounts blocked or deleted in Microsoft 365 are signed out (every 5 minutes;
+        // signed-in people are also checked on their own requests). After the mail is sent, like calendars, so a slow
+        // Microsoft can't hold up email; it runs with email off too
+        $afterMail = function () use (&$out, $force, $calendars): void {
+            try {
+                array_push($out, ...\Align\Sso\Status::sweep($force));
+            } catch (\Throwable $e) {
+                $out[] = 'microsoft sign-in: ' . safe_error($e);
+            }
             $calendars();
+        };
+        if (!Mail::on()) {
+            $afterMail();
             return array_merge($out, ['email is off']);
         }
         try {
@@ -106,7 +120,7 @@ final class Notify
         if ($sent || $failed) {
             $out[] = "sent $sent, failed $failed";
         }
-        $calendars();
+        $afterMail();
         return $out;
     }
 

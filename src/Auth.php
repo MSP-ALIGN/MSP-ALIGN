@@ -11,6 +11,12 @@ namespace Align;
  * counted in login_attempts before any password or code is checked, so parallel requests can't beat the lockout.
  * A signed-in session is only as good as its session_version: bumping it in the database ends the session on its
  * next request.
+ *
+ * 2.43.0 Sign in with Microsoft 365 (Sso\*): while it's on, staff sign in only with Microsoft (completeMicrosoftLogin)
+ * except the break-glass admin, whose password and code still work; a correct password from anyone else gets
+ * 'microsoft' instead of a session. Each request of a Microsoft session is checked against Microsoft 365 by
+ * Sso\Status::sessionProblem() (blocked or deleted account, revoked sessions, at most every 5 minutes), and a session
+ * that fails it ends. Microsoft sessions skip Align's own two-factor step: Microsoft's sign-in (and its MFA) replaces it.
  */
 final class Auth
 {
@@ -71,6 +77,17 @@ final class Auth
                 if (PHP_SAPI !== 'cli' && !headers_sent()) {
                     session_start();
                 }
+                return null;
+            }
+            // 2.43.0 Microsoft sign-in on: the session must be a Microsoft one (or the break-glass admin's), and the
+            // account still allowed in by Microsoft 365 (asked at most every 5 minutes)
+            if (\Align\Sso\Sso::enabled() && ($why = \Align\Sso\Status::sessionProblem($u, $_SESSION)) !== null) {
+                self::logout();
+                if (PHP_SAPI !== 'cli' && !headers_sent()) {
+                    session_start();
+                    flash('warning', $why);
+                }
+                Audit::log('logout.microsoft', $why, (int) $u['id']);
                 return null;
             }
             self::$user = $u;
@@ -145,7 +162,8 @@ final class Auth
 
     /**
      * Step 1: password. Returns 'ok' (signed in: no 2FA yet, or a remembered browser), '2fa' (code needed next),
-     * 'locked' or 'invalid'. $email and $password are untrusted form input. 'invalid' is the same for an unknown
+     * 'locked', 'invalid' or (2.43.0) 'microsoft' (the password is right but Microsoft sign-in is on and this isn't the
+     * break-glass admin). $email and $password are untrusted form input. 'invalid' is the same for an unknown
      * email and a wrong password, and both run one password hash check (a dummy Argon2id hash for unknown emails), so
      * the timing stays close. On '2fa' the session id is renewed and only a short-lived pending marker is stored.
      */
@@ -171,7 +189,16 @@ final class Auth
         if (Security::needsRehash($u['password_hash'])) {
             DB::run('UPDATE users SET password_hash = ? WHERE id = ?', [\Align\Security::hashPassword($password), $u['id']]);
         }
-        if ($u['totp_enabled'] && ($rid = Remember::valid('staff', (int) $u['id']))) {
+        // 2.43.0 Microsoft sign-in on: a correct password only signs in the break-glass admin. Checked after the
+        // password, so the answer says nothing about an account to someone who doesn't know its password
+        $breakGlass = \Align\Sso\Sso::enabled() && (int) $u['id'] === \Align\Sso\Sso::breakGlassId();
+        if (\Align\Sso\Sso::enabled() && !$breakGlass) {
+            // Counted like a wrong password (the attempt row stays) and answered the same way (AuthController)
+            Audit::log('login.password_refused', 'Password sign-in refused: Microsoft 365 sign-in is on', (int) $u['id']);
+            return 'microsoft';
+        }
+        // The break-glass admin always gives the code too: a remembered browser doesn't skip it while Microsoft sign-in is on
+        if ($u['totp_enabled'] && !$breakGlass && ($rid = Remember::valid('staff', (int) $u['id']))) {
             // A browser remembered after an earlier code (1.45.1): the password was just checked, the code is skipped
             DB::run('UPDATE login_attempts SET success = 1 WHERE id = ?', [$attemptId]);
             self::completeLogin((int) $u['id'], "remembered browser #$rid, no code asked", (int) $u['session_version']);
@@ -283,7 +310,7 @@ final class Auth
         session_regenerate_id(true);
         // Fresh CSRF token for the signed-in session, and nothing half-done by whoever used this browser before carries
         // over: an authenticator key being set up would otherwise be offered to the new user (2.24.1, as the portal)
-        unset($_SESSION['_csrf'], $_SESSION['timed_out'], $_SESSION['totp_setup'], $_SESSION['pending_2fa']);
+        unset($_SESSION['_csrf'], $_SESSION['timed_out'], $_SESSION['totp_setup'], $_SESSION['pending_2fa'], $_SESSION['sso_oid'], $_SESSION['sso_flow']); // 2.43.0: + an earlier Microsoft sign-in's
         $_SESSION['uid'] = $uid;
         // $sv: the version the password (and code) were checked against, so a reset landing in between ends this session
         $_SESSION['sv'] = $sv ?? (int) DB::value('SELECT session_version FROM users WHERE id = ?', [$uid]);
@@ -291,6 +318,38 @@ final class Auth
         $_SESSION['login_at'] = time();
         DB::run('UPDATE users SET last_login_at = NOW() WHERE id = ?', [$uid]);
         Audit::log('login.success', $note, $uid);
+        // 2.43.0 The break-glass admin's password sign-in while Microsoft sign-in is on: logged and admins alerted
+        if ($note !== 'Microsoft 365' && !str_starts_with($note, 'Microsoft 365,') && \Align\Sso\Sso::enabled() && $uid === \Align\Sso\Sso::breakGlassId()) {
+            $email = (string) DB::value('SELECT email FROM users WHERE id = ?', [$uid]);
+            Audit::log('login.breakglass', "Break-glass sign-in with password and code: $email", $uid);
+            \Align\Mail\Notify::security('Break-glass sign-in', "$email signed in with the break-glass password and code (Microsoft 365 sign-in is on), from " . client_ip() . '.');
+        }
+    }
+
+    /**
+     * 2.43.0 Signs in $uid after a Microsoft sign-in that Sso\SignIn::complete() checked in full (signature, tenant,
+     * app, nonce, an active account linked to Microsoft account $oid). Marks the session as a Microsoft one ($oid),
+     * which Sso\Status checks on each request; Align's own two-factor step is skipped (Microsoft's sign-in and MFA
+     * replace it). $note goes into the audit entry.
+     */
+    public static function completeMicrosoftLogin(int $uid, string $oid, string $note = 'Microsoft 365'): void
+    {
+        self::completeLogin($uid, $note);
+        $_SESSION['sso_oid'] = $oid;
+        self::$user = null;
+    }
+
+    /**
+     * Whether $u's account is fully set up for this session: a password of their own and two-factor sign-in, or
+     * (2.43.0) a Microsoft sign-in while Microsoft sign-in is on (Microsoft's sign-in replaces both). $u must be the
+     * signed-in user's own row.
+     */
+    public static function setupDone(array $u): bool
+    {
+        if (!empty($_SESSION['sso_oid']) && \Align\Sso\Sso::enabled()) {
+            return true;
+        }
+        return !$u['must_change_password'] && $u['totp_enabled'];
     }
 
     /**
@@ -324,7 +383,7 @@ final class Auth
         // Before anything else: a temporary password must be changed, and every staff account needs 2FA
         $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '';
         $setupPage = $path === '/account' || str_starts_with($path, '/account/') || $path === '/session/ping';
-        if (!$setupPage && ($u['must_change_password'] || !$u['totp_enabled'])) {
+        if (!$setupPage && !self::setupDone($u)) {
             flash('warning', $u['must_change_password']
                 ? 'Set a new password to continue (your current one was issued by an administrator).'
                 : 'Two-factor sign-in is required for all staff accounts. Set it up to continue.');

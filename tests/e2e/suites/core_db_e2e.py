@@ -93,7 +93,7 @@ ok(requests.get(B + "/clients/abc", allow_redirects=False).status_code == 404, "
 GUARD = r"""
 $r = require APP_ROOT . '/src/routes.php';
 $public = ['AuthController::loginForm', 'AuthController::login', 'AuthController::twoFactorForm', 'AuthController::twoFactor', 'AuthController::logout',
-  'AuthController::ping', 'LegalController::terms', 'LegalController::license', 'LegalController::licenseText', 'LegalController::thirdParty',
+  'AuthController::ping', 'AuthController::microsoft', 'AuthController::microsoftCallback', 'LegalController::terms', 'LegalController::license', 'LegalController::licenseText', 'LegalController::thirdParty',
   'BrandingController::logo', 'BrandingController::lightLogo', 'BrandingController::favicon', 'M365Controller::consent', 'BrandingController::background', 'MeetingController::feed', 'PortalController::terms', 'PortalController::loginForm',
   'PortalController::login', 'PortalController::forgotForm', 'PortalController::forgot', 'PortalController::twoFactorForm', 'PortalController::twoFactor',
   'PortalController::logout', 'PortalController::ping', 'PortalController::inviteForm', 'PortalController::invite'];

@@ -7,6 +7,9 @@
  * (Align\Qr, 2.24.0; only rectangles, nothing fetched). Every form posts with CSRF.
  */
 ?><h1 class="h3 mb-3">Your account <small class="text-muted h6"><?= e($u['email']) ?> · <?= e($u['role']) ?></small></h1>
+<?php if (!empty($_SESSION['sso_oid']) && \Align\Sso\Sso::enabled()): /* 2.43.0 */ ?>
+  <div class="alert alert-info small py-2"><i class="fab fa-microsoft me-1"></i>You signed in with Microsoft 365<?= $u['m365_upn'] ? ' as <b>' . e($u['m365_upn']) . '</b>' : '' ?>. Your password and two-factor sign-in are managed in Microsoft 365; the Align password and code below only count if Microsoft sign-in is turned off.</div>
+<?php endif; ?>
 <div class="card card-dark">
   <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-id-badge me-2"></i>Profile picture</h3></div>
   <div class="card-body">

@@ -29,7 +29,47 @@ final class AuthController
         if (Auth::user()) {
             redirect('/');
         }
-        View::render('auth/login', ['title' => 'Sign in', 'next' => self::safeNext(query('next', '/'))], 'layout/bare');
+        View::render('auth/login', ['title' => 'Sign in', 'next' => self::safeNext(query('next', '/')), 'microsoft' => \Align\Sso\Sso::enabled()], 'layout/bare');
+    }
+
+    /**
+     * 2.43.0 "Sign in with Microsoft" (anyone, GET): sends the browser to Microsoft's sign-in page for the MSP's tenant
+     * with a new state, nonce and PKCE verifier kept in this session (Sso\SignIn::begin). Only while Microsoft sign-in
+     * is on. ?next= is untrusted and made a safe same-site path.
+     */
+    public static function microsoft(): void
+    {
+        if (!\Align\Sso\Sso::enabled()) {
+            redirect('/login');
+        }
+        header('Location: ' . \Align\Sso\SignIn::begin(self::safeNext(query('next', '/')))); // Microsoft's fixed host (or a test install's mock)
+        exit;
+    }
+
+    /**
+     * 2.43.0 Where Microsoft sends the browser back (anyone, GET). Sso\SignIn::complete() checks the state against
+     * this session, redeems the code and checks the id token in full before anyone is signed in. A "Test sign-in" by a
+     * signed-in admin (settings page) links their own account and keeps them signed in, now as a Microsoft session.
+     * Refusals are audited (with the account Microsoft named, if any) and shown to the person.
+     */
+    public static function microsoftCallback(): void
+    {
+        $flow = $_SESSION['sso_flow'] ?? null;
+        $test = is_array($flow) && isset($flow['link']);
+        try {
+            $r = \Align\Sso\SignIn::complete($_GET);
+        } catch (\Align\Sso\SignInException $e) {
+            Audit::log('login.microsoft_failed', $e->reason . ($e->email !== '' ? ': ' . $e->email : ''));
+            \Align\Security::logAuthFailure('staff-microsoft');
+            flash('error', $e->getMessage());
+            redirect($test && Auth::user() ? '/settings/sign-in' : '/login');
+        }
+        Auth::completeMicrosoftLogin($r['uid'], $r['oid'], $r['link'] !== null ? 'Microsoft 365, test sign-in from Settings' : $r['note']);
+        if ($r['link'] !== null) {
+            flash('success', 'Microsoft sign-in works for your account, and it\'s linked. This session now counts as a Microsoft sign-in.');
+        }
+        header('Location: ' . self::safeNext($r['next'])); // kept from begin(), checked again
+        exit;
     }
 
     /**
@@ -51,7 +91,11 @@ final class AuthController
                 flash('error', 'Too many failed attempts. Wait 15 minutes and try again.');
                 break;
             default:
-                flash('error', 'Email or password is incorrect.');
+                // 2.43.0 While Microsoft sign-in is on only the break-glass admin signs in with a password: a refused
+                // correct password gets the same answer as a wrong one, so the form doesn't confirm guessed passwords
+                flash('error', \Align\Sso\Sso::enabled()
+                    ? 'Email or password is incorrect, or the account signs in with Microsoft 365 (use Sign in with Microsoft).'
+                    : 'Email or password is incorrect.');
         }
         redirect('/login', ['next' => $next]);
     }

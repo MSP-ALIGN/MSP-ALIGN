@@ -34,7 +34,7 @@ final class UserController
             'title' => 'Users',
             'nav' => 'users',
             // Only what the list shows: password hashes and 2FA secrets never reach the template
-            'users' => DB::all('SELECT id, name, email, role, is_active, totp_enabled, last_login_at, avatar_file FROM users ORDER BY is_active DESC, name'),
+            'users' => DB::all('SELECT id, name, email, role, is_active, totp_enabled, last_login_at, avatar_file, m365_oid, m365_upn, m365_blocked_at, m365_block_reason FROM users ORDER BY is_active DESC, name'), // 2.43.0: + the Microsoft 365 link
             'roles' => self::ROLES,
             'newPassword' => $_SESSION['new_password'] ?? null,
         ]);
@@ -90,7 +90,8 @@ final class UserController
      * enable), reset (one-time password) and reset_2fa (2FA removed plus a one-time password). Refused: demoting or
      * disabling the last active admin, disabling yourself, and resetting your own password or 2FA here (that would
      * end your session before the password is shown; the Account page does it with a re-check). Demoting yourself
-     * is allowed while another admin remains (the page asks first).
+     * is allowed while another admin remains (the page asks first). (2.43.0) While Microsoft 365 sign-in is on, the
+     * break-glass admin can't be demoted, disabled or have its 2FA removed.
      */
     public static function update(int $id): void
     {
@@ -113,6 +114,13 @@ final class UserController
         if ($isSelf && in_array($action, ['reset', 'reset_2fa'], true)) {
             // It would end your own session before the one-time password is shown (1.45): use your Account page
             flash('error', 'Change your own password or authenticator on your Account page.');
+            redirect('/users');
+        }
+        // 2.43.0 While Microsoft 365 sign-in is on, the break-glass admin is the way in when Microsoft can't be used:
+        // demoting, disabling it or removing its two-factor would quietly leave nobody able to sign in with a password
+        if (\Align\Sso\Sso::enabled() && $id === \Align\Sso\Sso::breakGlassId()
+            && (($action === 'role' && post('role') !== 'admin') || $action === 'toggle' || $action === 'reset_2fa')) {
+            flash('error', "{$u['email']} is the break-glass admin for Microsoft 365 sign-in. Choose another break-glass admin on Settings → Sign-in first.");
             redirect('/users');
         }
         switch ($action) {

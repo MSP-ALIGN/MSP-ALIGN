@@ -65,7 +65,7 @@ $num = fn(string $name, string $label, string $prefix = '', string $suffix = '')
             <div class="col-md-6"><?= $num('remember_2fa_days', 'Remember a browser (0–' . \Align\Remember::MAX_DAYS . ', 0 = off)', '', 'days') ?></div>
           </div>
           <p class="small text-muted">After the code, people can tick <b>Remember this browser</b>: on it only the password is asked for, until the days run out, they change their password or authenticator, or sign out everywhere.</p>
-          <p class="small text-muted mb-0">Defaults: <?= \Align\Security::IDLE_DEFAULT_MIN ?> minutes and <?= \Align\Security::MAX_DEFAULT_HOURS ?> hours. Applies to staff and client portal users. Two-factor sign-in is always required for both, sign-ins lock for 15 minutes after 5 failures, and the <a href="/audit">audit log</a> is hash-chained and kept <?= \Align\AuditChain::RETENTION_YEARS ?> years.</p>
+          <p class="small text-muted mb-0">Defaults: <?= \Align\Security::IDLE_DEFAULT_MIN ?> minutes and <?= \Align\Security::MAX_DEFAULT_HOURS ?> hours. Applies to staff and client portal users. Two-factor sign-in is always required for both (with <a href="/settings/sign-in">Microsoft 365 sign-in</a> on, Microsoft's MFA takes its place for staff), sign-ins lock for 15 minutes after 5 failures, and the <a href="/audit">audit log</a> is hash-chained and kept <?= \Align\AuditChain::RETENTION_YEARS ?> years.</p>
         </div>
       </div>
     </div>
