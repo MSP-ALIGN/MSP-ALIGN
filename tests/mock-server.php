@@ -38,6 +38,15 @@ if ($path === '/mock/reset') {
     $json(['ok' => true]);
     return;
 }
+// 2.43.0 Legacy key mode: take an API key in the address, as ITFlow before 26.12.7 did. seed.py turns it on only
+// while older Align releases (which send ?api_key=) build their upgrade-test snapshots, then off again
+if ($path === '/mock/itflow-legacy-key') {
+    $st = $loadState();
+    $st['itflow_legacy_key'] = !empty($_GET['on']);
+    $saveState($st);
+    $json(['ok' => true, 'itflow_legacy_key' => $st['itflow_legacy_key']]);
+    return;
+}
 // 2.8.0 vendors: change, delete (archive) or add a vendor between syncs
 if (in_array($path, ['/mock/vendor-edit', '/mock/vendor-delete', '/mock/vendor-add'], true)) {
     $in = json_decode((string) file_get_contents('php://input'), true) ?: [];
@@ -1729,10 +1738,24 @@ switch (true) {
 
     case str_starts_with($path, '/api/v1/'):
         $body = json_decode((string) file_get_contents('php://input'), true) ?: [];
-        $key = $_GET['api_key'] ?? $body['api_key'] ?? '';
+        // 2.43.0 As current ITFlow: the key comes in the X-API-Key header; one in the address is refused (access logs
+        // keep addresses). A key anywhere but the header is noted, so tests can check Align never sends one there
+        if (isset($_GET['api_key']) || isset($body['api_key'])) {
+            $st = $loadState();
+            $st['itflow_key_elsewhere'][] = $method . ' ' . $path . (isset($_GET['api_key']) ? ' (address)' : ' (body)');
+            $saveState($st);
+        }
+        $legacyKey = !empty($loadState()['itflow_legacy_key']);
+        if (isset($_GET['api_key']) && !$legacyKey) {
+            http_response_code(401);
+            $json(['success' => 'False', 'message' => "API key sent in the address, which ITFlow doesn't take. Send it in the X-API-Key header."]);
+            break;
+        }
+        $key = (string) ($_SERVER['HTTP_X_API_KEY'] ?? ($legacyKey ? ($_GET['api_key'] ?? $body['api_key'] ?? '') : ''));
         if ($key !== 'itflow-key') {
             http_response_code(401);
-            $json(['success' => 'False', 'message' => 'Authentication failed. API key is invalid or has expired.']);
+            // itflow_echo_key: a server that repeats the key it was sent in its error (tests check Align hides it)
+            $json(['success' => 'False', 'message' => 'Authentication failed. API key is invalid or has expired.' . (!empty($loadState()['itflow_echo_key']) ? " Key: $key" : '')]);
             break;
         }
         $limit = (int) ($_GET['limit'] ?? 50);
@@ -2031,7 +2054,6 @@ switch (true) {
             }
             $id = 50000 + count($st['tickets_created'] ?? []);
             $st['tickets_created'][] = ['ticket_id' => $id] + $body;
-            unset($st['tickets_created'][count($st['tickets_created']) - 1]['api_key']);
             $saveState($st);
             $json(['success' => 'True', 'count' => 1, 'data' => [['insert_id' => $id]]]);
             break;

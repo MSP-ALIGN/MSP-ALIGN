@@ -78,7 +78,7 @@ try:
         b = sent[-1]
         ok(b.get("client_id") == 1 and b.get("vendor_phone") == "8005550199" and b.get("vendor_extension") == "7" and b.get("vendor_phone_country_code") == "1"
            and b.get("vendor_website") == "https://r228fiber.example" and b.get("vendor_account_number") == "F-228" and b.get("vendor_notes") == "Circuit 9"
-           and "api_key" in b and set(k for k in b if not k.startswith("vendor_")) == {"api_key", "client_id"},
+           and set(k for k in b if not k.startswith("vendor_")) == {"client_id"},
            f"sent as ITFlow keeps it (phone digits, extension, country code), only vendor fields: {b}")
     poll()
     n = q("select count(*) n from client_vendors where client_id=%s and name='R228 Fiber Co'", C1)[0]["n"]
@@ -97,7 +97,7 @@ try:
     upd = [x for x in log_lines("update_vendor") if str(x.get("vendor_id")) == v["psa_id"]]
     ok(v["contact_name"] == "Lee Rep" and v["services"] == "Fiber 1G" and upd and upd[-1].get("vendor_contact_name") == "Lee Rep" and "ITFlow has the change too" in flash(r.text),
        "editing its contact saves it in ITFlow and here: " + flash(r.text)[:80])
-    ok(upd and set(upd[-1]) == {"api_key", "client_id", "vendor_id", "vendor_contact_name"}, f"only the changed field is sent: {upd and sorted(upd[-1])}")
+    ok(upd and set(upd[-1]) == {"client_id", "vendor_id", "vendor_contact_name"}, f"only the changed field is sent: {upd and sorted(upd[-1])}")
     # changed in ITFlow since the last sync: an Align edit of another field doesn't overwrite it
     mock("/mock/vendor-edit", {"vendor_id": int(v["psa_id"]), "fields": {"vendor_hours": "M-F 8-5"}})
     r = vendor_post(tech, f"/vendors/{vid}", dict(base, contact_name="Kim Rep"))

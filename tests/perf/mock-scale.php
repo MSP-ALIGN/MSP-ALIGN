@@ -310,7 +310,7 @@ if (str_starts_with($path, '/v2/')) {
 $reads = ['/api/v1/clients/read.php' => 'itClients', '/api/v1/assets/read.php' => 'assets', '/api/v1/locations/read.php' => 'locations',
     '/api/v1/software/read.php' => 'software', '/api/v1/invoices/read.php' => 'invoices', '/api/v1/tickets/read.php' => 'tickets', '/api/v1/contacts/read.php' => 'contacts'];
 if (isset($reads[$path]) || $path === '/api/v1/vendors/read.php') {
-    if (($_GET['api_key'] ?? '') !== 'itflow-key') {
+    if (($_SERVER['HTTP_X_API_KEY'] ?? '') !== 'itflow-key') { // 2.43.0 the key comes in the X-API-Key header, as current ITFlow
         http_response_code(401);
         $send(['success' => 'False', 'message' => 'Authentication failed. API key is invalid or has expired.']);
         return true;
@@ -328,7 +328,12 @@ if (isset($reads[$path]) || $path === '/api/v1/vendors/read.php') {
     return true;
 }
 if (str_starts_with($path, '/api/v1/') && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-    // Write-backs (asset/contact updates, tickets) are accepted and dropped
+    // Write-backs (asset/contact updates, tickets) are accepted and dropped, with the key in its header (2.43.0)
+    if (($_SERVER['HTTP_X_API_KEY'] ?? '') !== 'itflow-key') {
+        http_response_code(401);
+        $send(['success' => 'False', 'message' => 'Authentication failed. API key is invalid or has expired.']);
+        return true;
+    }
     $send(['success' => 'True', 'count' => 1, 'data' => [['insert_id' => 900000 + mt_rand(1, 99999)]]]);
     return true;
 }

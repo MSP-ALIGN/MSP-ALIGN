@@ -12,7 +12,7 @@ use Align\Integrations\Itflow;
  * loose cast would turn [5], true or "1abc" into client 1 and file a record under the wrong client). Text is
  * cut to the column sizes Align stores, with control characters removed, and dates must be real dates, so
  * one bad row can't make a whole sync fail in the database. Writes send only the mapped field names in
- * ASSET_KEYS / CONTACT_KEYS, and Itflow builds each body as `[api_key, client_id, ...] + $fields`, so the fixed
+ * ASSET_KEYS / CONTACT_KEYS, and Itflow builds each body as `[client_id, ...] + $fields`, so the fixed
  * keys win even if a field had the same name (2.2.1; before, the fields were on the left). Callers decide whether
  * a write is allowed (role, psa_two_way, capability); on a test server Providers::psa() wraps this in
  * StagingPsa, so these write methods are never reached there.

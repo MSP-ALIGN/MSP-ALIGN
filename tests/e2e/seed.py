@@ -138,6 +138,10 @@ print("seed: synced from the mock server; planning fixtures loaded")
 # ---- databases from older releases, made by that release's own code (upgrade tests)
 SNAPS = [("v1.27.1", "fresh_1271", False), ("v1.28.0", "main_128", True), ("v1.29.0", "main_129", True), ("v1.29.0", "fresh_129", False)]
 old = WORK + "/oldcode"
+# 2.43.0 these releases send the ITFlow key in the address (?api_key=), which the mock, like current ITFlow, refuses:
+# legacy key mode accepts it while they sync, and is switched off again below
+import urllib.request
+urllib.request.urlopen(M + "/mock/itflow-legacy-key?on=1").read()
 for tag, name, data in SNAPS:
     shutil.rmtree(old, ignore_errors=True)
     subprocess.run(["git", "-C", ROOT, "worktree", "prune"], capture_output=True)
@@ -151,6 +155,7 @@ for tag, name, data in SNAPS:
         sh(["mysql", "-uroot", f"--socket={SOCKET}", "align_snap"], input=dump)
         align(cfg, "sync", "--quiet", code=old)
     sh(f"mysqldump -uroot --socket={SOCKET} align_snap > {WORK}/snap/{name}.sql")
+urllib.request.urlopen(M + "/mock/itflow-legacy-key?on=0").read()
 subprocess.run(["git", "-C", ROOT, "worktree", "remove", "--force", old], capture_output=True)
 mysql("drop database if exists align_snap")
 print("seed: older releases", ", ".join(t for t, _, _ in SNAPS))
