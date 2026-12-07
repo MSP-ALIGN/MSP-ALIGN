@@ -256,7 +256,7 @@ final class M365Controller
     public static function consent(): void
     {
         $u = Auth::user();
-        $staff = $u !== null && Auth::can('tech') && empty($u['must_change_password']) && !empty($u['totp_enabled']);
+        $staff = $u !== null && Auth::can('tech') && Auth::setupDone($u); // 2.43.0: a Microsoft sign-in counts as set up
         $str = fn(string $k) => is_string($_GET[$k] ?? null) ? $_GET[$k] : '';
         $r = Tenants::completeConsent($str('state'), $str('tenant'), $str('error'), $staff && is_array($_SESSION['m365c_nonce'] ?? null) ? $_SESSION['m365c_nonce'] : []);
         if ($staff && $r['client']) {

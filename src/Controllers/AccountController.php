@@ -31,7 +31,8 @@ final class AccountController
     public static function show(): void
     {
         $u = Auth::require();
-        if (!$u['totp_enabled'] && !$u['must_change_password'] && empty($_SESSION['totp_setup'])) {
+        // (2.43.0 not for a Microsoft sign-in: Microsoft's sign-in replaces Align's code, so setting one up is optional)
+        if (!$u['totp_enabled'] && !$u['must_change_password'] && empty($_SESSION['totp_setup']) && empty($_SESSION['sso_oid'])) {
             $_SESSION['totp_setup'] = Totp::generateSecret();
         }
         $pending = $_SESSION['totp_setup'] ?? null;

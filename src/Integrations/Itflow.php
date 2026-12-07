@@ -9,20 +9,22 @@ use Align\Settings;
 
 /**
  * ITFlow API v1.
- * - Reads:  GET  /api/v1/{resource}/read.php?api_key=...&limit=&offset=
- * - Writes: POST /api/v1/{resource}/update.php with a JSON body including api_key and client_id
+ * - Reads:  GET  /api/v1/{resource}/read.php?limit=&offset=
+ * - Writes: POST /api/v1/{resource}/update.php with a JSON body including client_id
+ * The key goes in the X-API-Key header of every request (2.43.0), never in the address or the body: web servers and
+ * proxies write addresses to their access logs, not headers, and current ITFlow refuses a key in the address.
  * The API key runs as an ITFlow user, so that user's role controls what we can read/write.
  *
  * Security assumptions: the base URL and key are admin settings (the URL checked by Connector::save and again by
- * HttpClient on every request). ITFlow's API takes the key in the query string or the JSON body, so it must never
- * be logged with the URL: HttpClient's messages name the host only, and remote error text is cut short and has the
- * key taken out before it reaches a page or the audit log. Everything ITFlow returns is untrusted: rows are only
+ * HttpClient on every request). HttpClient never follows redirects, so the header can't be sent on to another host;
+ * its messages name the host only, and remote error text is cut short and has the key taken out before it reaches a
+ * page or the audit log. Everything ITFlow returns is untrusted: rows are only
  * passed on when they are arrays, IDs only when they are positive whole numbers, and paging stops on a server that
  * repeats itself, so a broken or hostile ITFlow can't loop a sync forever or link a record to the wrong ID.
  */
 final class Itflow
 {
-    /** Request bodies: the fixed keys (api_key, ids) are on the left of every +, so a field can never replace them;
+    /** Request bodies: the fixed keys (ids) are on the left of every +, so a field can never replace them;
      * bad UTF-8 is replaced rather than making json_encode return false (a TypeError for request()). */
     private const JSON = JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE;
 
@@ -52,6 +54,34 @@ final class Itflow
         return new self($url, $key, $interactive);
     }
 
+    /**
+     * 2.43.0 The headers of every request: the key in X-API-Key (ITFlow's own header; never in the address, where
+     * access logs keep it, or the body), JSON answers, and $json: a JSON body is sent.
+     */
+    private function headers(bool $json = false): array
+    {
+        return ['X-API-Key' => $this->apiKey, 'Accept' => 'application/json'] + ($json ? ['Content-Type' => 'application/json'] : []);
+    }
+
+    /** 2.43.0 Added to a refusal of the key (HTTP 401): an ITFlow before 26.12 doesn't read the X-API-Key header. */
+    private const KEY_HINT = ' (check the API key; Align sends it in the X-API-Key header, which needs ITFlow 26.12 or later)';
+
+    /**
+     * 2.43.0 One POST with a JSON body (the key in its header). Not retried (a POST), so a slow ITFlow can't end up
+     * with two records. A refusal of the key (401) says what to check; other HTTP errors are passed on as they are.
+     */
+    private function send(string $url, string $json): array
+    {
+        try {
+            return $this->http->request('POST', $url, $this->headers(true), $json);
+        } catch (HttpException $e) {
+            if ($e->getCode() !== 401) {
+                throw $e;
+            }
+            throw new \RuntimeException('ITFlow refused the API key: ' . $this->remoteMessage(json_decode($e->body, true), 'HTTP 401') . self::KEY_HINT, 401, $e);
+        }
+    }
+
     /** The ITFlow address without a trailing slash (for links into ITFlow). */
     public function baseUrl(): string
     {
@@ -64,11 +94,14 @@ final class Itflow
      */
     private function read(string $resource, array $query = []): array
     {
-        $url = "{$this->baseUrl}/api/v1/$resource/read.php?" . http_build_query($query + ['api_key' => $this->apiKey]);
+        $url = "{$this->baseUrl}/api/v1/$resource/read.php" . ($query ? '?' . http_build_query($query) : '');
         try {
-            $json = $this->http->getJson($url);
+            $json = $this->http->getJson($url, $this->headers());
         } catch (HttpException $e) {
             $msg = $this->remoteMessage(json_decode($e->body, true), $e->getMessage());
+            if ($e->getCode() === 401) {
+                $msg .= self::KEY_HINT;
+            }
             throw new \RuntimeException("ITFlow $resource read failed: $msg", 0, $e);
         }
         if (!is_array($json)) {
@@ -357,10 +390,7 @@ final class Itflow
      */
     public function createAsset(int $clientId, array $fields): int
     {
-        $r = $this->http->request('POST', "{$this->baseUrl}/api/v1/assets/create.php", [
-            'Content-Type' => 'application/json',
-            'Accept' => 'application/json',
-        ], json_encode(['api_key' => $this->apiKey, 'client_id' => $clientId] + $fields, self::JSON));
+        $r = $this->send("{$this->baseUrl}/api/v1/assets/create.php", json_encode(['client_id' => $clientId] + $fields, self::JSON));
         $j = $r['json'] ?? [];
         if (($j['success'] ?? 'False') !== 'True') {
             throw new \RuntimeException('ITFlow refused the new asset: ' . $this->remoteMessage($j, 'unknown error'));
@@ -377,24 +407,17 @@ final class Itflow
     public function updateAsset(int $clientId, int $assetId, array $fields): bool
     {
         $body = json_encode([
-            'api_key' => $this->apiKey,
             'client_id' => $clientId,
             'asset_id' => $assetId,
         ] + $fields, self::JSON);
-        $r = $this->http->request('POST', "{$this->baseUrl}/api/v1/assets/update.php", [
-            'Content-Type' => 'application/json',
-            'Accept' => 'application/json',
-        ], $body);
+        $r = $this->send("{$this->baseUrl}/api/v1/assets/update.php", $body);
         return ($r['json']['success'] ?? 'False') === 'True';
     }
 
     /** Updates a contact; ITFlow keeps existing values for fields not sent. True when ITFlow says so. */
     public function updateContact(int $clientId, int $contactId, array $fields): bool
     {
-        $r = $this->http->request('POST', "{$this->baseUrl}/api/v1/contacts/update.php", [
-            'Content-Type' => 'application/json',
-            'Accept' => 'application/json',
-        ], json_encode(['api_key' => $this->apiKey, 'client_id' => $clientId, 'contact_id' => $contactId] + $fields, self::JSON));
+        $r = $this->send("{$this->baseUrl}/api/v1/contacts/update.php", json_encode(['client_id' => $clientId, 'contact_id' => $contactId] + $fields, self::JSON));
         return ($r['json']['success'] ?? 'False') === 'True';
     }
 
@@ -406,10 +429,7 @@ final class Itflow
     public function archiveContact(int $clientId, int $contactId, bool $archived = true): bool
     {
         try {
-            $r = $this->http->request('POST', "{$this->baseUrl}/api/v1/contacts/" . ($archived ? 'archive' : 'unarchive') . '.php', [
-                'Content-Type' => 'application/json',
-                'Accept' => 'application/json',
-            ], json_encode(['api_key' => $this->apiKey, 'client_id' => $clientId, 'contact_id' => $contactId], self::JSON));
+            $r = $this->send("{$this->baseUrl}/api/v1/contacts/" . ($archived ? 'archive' : 'unarchive') . '.php', json_encode(['client_id' => $clientId, 'contact_id' => $contactId], self::JSON));
         } catch (\Align\Http\HttpException $e) {
             if ($e->getCode() === 404) {
                 throw new \RuntimeException('this version of ITFlow can\'t ' . ($archived ? 'archive' : 'restore') . ' contacts from other apps; update ITFlow, or do it there');
@@ -424,10 +444,7 @@ final class Itflow
     /** Creates a contact and returns its ITFlow ID (not retried, as createAsset). */
     public function createContact(int $clientId, array $fields): int
     {
-        $r = $this->http->request('POST', "{$this->baseUrl}/api/v1/contacts/create.php", [
-            'Content-Type' => 'application/json',
-            'Accept' => 'application/json',
-        ], json_encode(['api_key' => $this->apiKey, 'client_id' => $clientId] + $fields, self::JSON));
+        $r = $this->send("{$this->baseUrl}/api/v1/contacts/create.php", json_encode(['client_id' => $clientId] + $fields, self::JSON));
         $j = $r['json'] ?? [];
         if (($j['success'] ?? 'False') !== 'True') {
             throw new \RuntimeException('ITFlow refused the new contact: ' . $this->remoteMessage($j, 'unknown error'));
@@ -445,12 +462,12 @@ final class Itflow
      */
     public function createTicket(int $clientId, string $subject, string $detailsHtml, string $priority = 'Medium', ?int $contactId = null): int
     {
-        $body = ['api_key' => $this->apiKey, 'client_id' => $clientId, 'ticket_subject' => $subject, 'ticket_details' => $detailsHtml,
+        $body = ['client_id' => $clientId, 'ticket_subject' => $subject, 'ticket_details' => $detailsHtml,
             'ticket_priority' => in_array($priority, ['Low', 'Medium', 'High', 'Urgent'], true) ? $priority : 'Medium'];
         if ($contactId) {
             $body['ticket_contact_id'] = $contactId;
         }
-        $r = $this->http->request('POST', "{$this->baseUrl}/api/v1/tickets/create.php", ['Content-Type' => 'application/json', 'Accept' => 'application/json'], json_encode($body, self::JSON));
+        $r = $this->send("{$this->baseUrl}/api/v1/tickets/create.php", json_encode($body, self::JSON));
         $j = $r['json'] ?? [];
         if (($j['success'] ?? 'False') !== 'True') {
             throw new \RuntimeException('ITFlow refused the ticket: ' . $this->remoteMessage($j, 'unknown error'));
@@ -472,8 +489,7 @@ final class Itflow
     private function post(string $endpoint, array $body, string $what): array
     {
         try {
-            $r = $this->http->request('POST', "{$this->baseUrl}/api/v1/$endpoint.php", ['Content-Type' => 'application/json', 'Accept' => 'application/json'],
-                json_encode(['api_key' => $this->apiKey] + $body, self::JSON));
+            $r = $this->send("{$this->baseUrl}/api/v1/$endpoint.php", json_encode($body, self::JSON));
         } catch (HttpException $e) {
             if ($e->getCode() === 404) {
                 throw new \RuntimeException("this version of ITFlow can't $what from other apps (it needs ITFlow 26.10 or later); update ITFlow, or do it there");

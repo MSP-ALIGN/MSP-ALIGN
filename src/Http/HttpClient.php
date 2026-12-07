@@ -63,7 +63,7 @@ final class HttpClient
      * is an error whose HttpException carries the target in 'location' (2.6.3; the caller decides whether to go there).
      * An array $body is sent form-encoded. Throws HttpException when the URL or a header is refused, on a
      * connection failure, a 3xx/4xx/5xx status (after retries) or a response over MAX_BYTES. Exception messages
-     * name the host only, never the path or query (ITFlow's key is in the query).
+     * name the host only, never the path or query (a query string could hold a secret; keys belong in headers).
      *
      * Retries: 429 always (honoring Retry-After up to 30 seconds); 5xx and dropped connections only for idempotent
      * methods, so a POST that ITFlow or Microsoft may already have acted on isn't sent twice. $retrySafe: the caller

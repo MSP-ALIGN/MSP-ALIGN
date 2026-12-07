@@ -33,7 +33,7 @@ use Align\Router;
  *   that doesn't (closure routes aren't covered by that check).
  * - Paths under /portal use the portal session cookie, every other path the staff one (public/index.php), so a
  *   portal session can never reach a staff route or the reverse.
- * - Public on purpose (no sign-in): sign-in, 2FA, sign-out, session ping (answers 401 when signed out), the old
+ * - Public on purpose (no sign-in): sign-in, 2FA, (2.43.0) Microsoft sign-in and its callback, sign-out, session ping (answers 401 when signed out), the old
  *   /settings/email bookmarks (fixed redirects), terms and licenses, the brand logo and sign-in backgrounds, and the
  *   portal's sign-in, reset and terms pages.
  * - Public but secret-link only (each handler looks up a random token by its hash: 256-bit, or 192-bit for calendar
@@ -50,6 +50,8 @@ $r->post('/login', [AuthController::class, 'login']);
 $r->get('/login/2fa', [AuthController::class, 'twoFactorForm']);
 $r->post('/login/2fa', [AuthController::class, 'twoFactor']);
 $r->post('/logout', [AuthController::class, 'logout']);
+$r->get('/login/microsoft', [AuthController::class, 'microsoft']); // 2.43.0 Sign in with Microsoft 365 (public: it's how staff sign in)
+$r->get('/login/microsoft/callback', [AuthController::class, 'microsoftCallback']);
 $r->get('/session/ping', [AuthController::class, 'ping']);
 
 $r->get('/', [DashboardController::class, 'index']);
@@ -484,6 +486,19 @@ $r->post('/clients/{id}/onboarding/send', [$O, 'send']);
 $r->post('/clients/{id}/onboarding/revoke', [$O, 'revoke']);
 $r->post('/clients/{id}/onboarding/status', [$O, 'status']);
 $r->get('/settings', [SettingsController::class, 'index']);
+// 2.43.0 Settings → Sign-in: Microsoft 365 sign-in (admins)
+$SSO = \Align\Controllers\SsoController::class;
+$r->get('/settings/sign-in', [$SSO, 'index']);
+$r->post('/settings/sign-in', [$SSO, 'save']);
+$r->post('/settings/sign-in/setup/start', [$SSO, 'setupStart']);
+$r->post('/settings/sign-in/setup/finish', [$SSO, 'setupFinish']);
+$r->post('/settings/sign-in/setup/cancel', [$SSO, 'setupCancel']);
+$r->post('/settings/sign-in/manual', [$SSO, 'manual']);
+$r->post('/settings/sign-in/forget', [$SSO, 'forget']);
+$r->post('/settings/sign-in/rotate', [$SSO, 'rotate']);
+$r->post('/settings/sign-in/test', [$SSO, 'test']);
+$r->post('/settings/sign-in/link/{id}', [$SSO, 'link']);
+$r->post('/users/{id}/m365-unlink', [$SSO, 'unlink']);
 $r->get('/settings/planning', [SettingsController::class, 'planning']);
 $r->post('/settings/asset-types', [\Align\Controllers\AssetTypeController::class, 'create']); // 2.25.0
 $r->post('/settings/asset-types/{id}', [\Align\Controllers\AssetTypeController::class, 'update']);

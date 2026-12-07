@@ -34,7 +34,10 @@
               </select>
             </form>
           </td>
-          <td class="align-middle"><?= $u['totp_enabled'] ? '<span class="badge text-bg-success">on</span>' : '<span class="badge text-bg-light border">off</span>' ?></td>
+          <td class="align-middle"><?= $u['totp_enabled'] ? '<span class="badge text-bg-success">on</span>' : '<span class="badge text-bg-light border">off</span>' ?>
+            <?php /* 2.43.0 the Microsoft 365 account this person signs in with (Settings → Sign-in) */ ?>
+            <?php if ($u['m365_blocked_at']): ?><span class="badge text-bg-danger" title="<?= e((string) $u['m365_upn']) ?>"><i class="fab fa-microsoft me-1"></i><?= $u['m365_block_reason'] === 'deleted' ? 'deleted' : 'blocked' ?></span>
+            <?php elseif ($u['m365_oid']): ?><span class="badge text-bg-info" title="<?= e('Signs in with Microsoft 365 as ' . $u['m365_upn']) ?>"><i class="fab fa-microsoft me-1"></i>linked</span><?php endif; ?></td>
           <td class="align-middle small"><?= e(rel_time($u['last_login_at'])) ?></td>
           <td class="text-end text-nowrap">
             <?php foreach (['reset' => 'Reset password', 'toggle' => $u['is_active'] ? 'Disable' : 'Enable'] + ($u['totp_enabled'] ? ['reset_2fa' => 'Remove 2FA'] : []) as $a => $label): ?>
@@ -42,6 +45,11 @@
                 <input type="hidden" name="action" value="<?= $a ?>"><button class="btn btn-xs btn-default" data-confirm="<?= e($label) ?> for <?= e($u['email']) ?>?<?= $a === 'reset_2fa' ? ' This also gives them a one-time password, which you pass on.' : '' ?>"><?= e($label) ?></button>
               </form>
             <?php endforeach; ?>
+            <?php if ($u['m365_oid']): ?>
+              <form method="post" action="/users/<?= (int) $u['id'] ?>/m365-unlink" class="d-inline"><?= csrf_field() ?>
+                <button class="btn btn-xs btn-default" data-confirm="<?= e('Unlink ' . $u['email'] . ' from Microsoft 365 account ' . $u['m365_upn'] . '? Their sessions end; their next Microsoft sign-in links the account again (by email).') ?>" data-confirm-ok="Unlink">Unlink Microsoft</button>
+              </form>
+            <?php endif; ?>
           </td>
         </tr>
       <?php endforeach; ?>
