@@ -44,7 +44,7 @@ IDs. Keep that kind of information out of notes, meeting notes and documents.
 
 - Content Security Policy: no inline scripts, `object-src 'none'`, `frame-ancestors 'none'`
 - `X-Frame-Options: DENY` and `nosniff`
-- `Referrer-Policy: same-origin`, and `no-referrer` on secret-link pages (invites, onboarding, signing, calendar feeds; 2.2.1)
+- `Referrer-Policy: same-origin`, and `no-referrer` on secret-link pages (invites, onboarding, signing, calendar feeds; 2.2.1; document acknowledgments, compliance questions and (2.44.0) document details sent to the client). Those links are also kept out of the web server's access log.
 - `Permissions-Policy`
 - COOP and CORP set to `same-origin`
 - `Cache-Control: no-store` on every page, so client data isn't cached by browsers or proxies

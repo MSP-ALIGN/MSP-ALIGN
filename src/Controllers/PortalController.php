@@ -252,7 +252,6 @@ final class PortalController
 
     // ---- Pages --------------------------------------------------------------------------------
 
-    /** Home: a summary of each section this user may see (each part checks its own permission). */
     /**
      * 2.40.0 Opens one of the signed-in portal user's compliance question links (their client, their email, still
      * open): the token is decrypted here, on click, never put on a page, and the user is redirected to it.
@@ -268,6 +267,22 @@ final class PortalController
         redirect('/portal/answers/' . $t);
     }
 
+    /**
+     * 2.44.0 Opens one of the signed-in portal user's answers-for-documents links (their client, their email, still
+     * open): the token is decrypted here, on click, never put on a page, and the user is redirected to it.
+     */
+    public static function details(int $id): void
+    {
+        $pu = PortalAuth::require();
+        $t = \Align\Docs\ClientFields::portalToken($pu, $id);
+        if ($t === null) {
+            flash('error', 'Those details are no longer open.');
+            redirect('/portal');
+        }
+        redirect('/portal/details/' . $t);
+    }
+
+    /** Home: a summary of each section this user may see (each part checks its own permission). */
     public static function home(): void
     {
         $pu = PortalAuth::require();
@@ -318,6 +333,7 @@ final class PortalController
         $data['signWaiting'] = \Align\Docs\Signing::waitingFor($pu); // 2.34.0: whatever section permissions say, it's addressed to them
         $data['ackWaiting'] = \Align\Docs\Acknowledging::waitingFor($pu); // (2.34.0) the same for acknowledgments
         $data['questionsWaiting'] = \Align\Compliance\ClientQuestions::forPortalUser($pu); // (2.40.0) compliance questions sent to this user's address
+        $data['detailsWaiting'] = \Align\Docs\ClientFields::forPortalUser($pu); // (2.44.0) answers for documents sent to this user's address
         self::render('home', $data + ['title' => 'Home', 'nav' => 'home'], $pu);
     }
 

@@ -137,6 +137,17 @@ final class Todo
             } catch (\Throwable) {
                 // before the 2.40.0 migration has run
             }
+            try {
+                foreach (\Align\Docs\ClientFields::waitingAll() as $w) { // 2.44.0 answers for documents from the client
+                    $n = (int) $w['n'];
+                    $out[] = ['key' => "cfield-{$w['client_id']}", 'category' => 'clients', 'icon' => 'fa-inbox', 'tone' => 'info',
+                        'title' => $plural($n, 'document answer', 'document answers') . " from {$w['client_name']}",
+                        'detail' => 'The client answered questions for its documents. Accept or decline each before it counts.',
+                        'link' => '/clients/' . (int) $w['client_id'] . '/document-answers#client-answers', 'action' => 'Review', 'count' => $n];
+                }
+            } catch (\Throwable) {
+                // before the 2.44.0 migration has run
+            }
             foreach ($subs as $s) {
                 $n = (int) $s['n'];
                 $what = $s['kind'] === 'license' ? $plural($n, 'suggested license', 'suggested licenses') : $plural($n, 'suggested budget item', 'suggested budget items');

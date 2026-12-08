@@ -80,6 +80,7 @@ $ansSuggested = count(array_filter($answerValues, fn($v) => $v['suggested'] !== 
       </div>
     <?php endif; ?>
     <p class="mb-2">Who fills each role at <?= e($client['name']) ?>, its outside contacts, its tools and practices: answered once, used by every document made from a template. Values Align knows from the client's connections (Microsoft 365, Client mapping, devices) fill in until someone types an answer. When an answer changes, Draft documents update; Active ones show <b>Update available</b>.</p>
+    <?php if ($cfWaiting ?? 0): /* 2.44.0 */ ?><p class="small mb-2 text-warning-emphasis" data-client-waiting><i class="fas fa-inbox me-1"></i><a href="/clients/<?= (int) $client['id'] ?>/document-answers#client-answers"><?= $cfWaiting ?> <?= $cfWaiting === 1 ? 'answer' : 'answers' ?> from <?= e($client['name']) ?></a> <?= $cfWaiting === 1 ? 'waits' : 'wait' ?> for you to accept.</p><?php endif; ?>
     <?php if ($ansSuggested): ?><p class="small mb-2 text-warning-emphasis"><i class="fas fa-wand-magic-sparkles me-1"></i><?= $ansSuggested ?> AI <?= $ansSuggested === 1 ? 'suggestion waits' : 'suggestions wait' ?> to be confirmed in the form.</p><?php endif; ?>
     <div class="row g-2 small">
       <?php foreach (\Align\Docs\Fields::FIELDS as $k => [$label]): if ($answerValues[$k]['value'] === '') continue; ?>

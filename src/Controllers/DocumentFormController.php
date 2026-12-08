@@ -8,6 +8,7 @@ use Align\Ai\AiException;
 use Align\Audit;
 use Align\Auth;
 use Align\DB;
+use Align\Docs\ClientFields;
 use Align\Docs\Documents;
 use Align\Docs\Facts;
 use Align\Docs\Fields;
@@ -26,6 +27,9 @@ use Align\View;
  *                                                or go back to the document (doc=) or the form
  *  POST /clients/{id}/document-answers/suggest   "Suggest answers with AI" for the empty fields
  *  POST /clients/{id}/document-answers/dismiss   drop one AI suggestion
+ *  POST /clients/{id}/document-answers/ask       (2.44.0) send the ticked questions to a client contact (Docs\ClientFields)
+ *  POST /clients/{id}/document-answers/review    (2.44.0) accept or decline the client's answers (one, or all waiting)
+ *  POST /clients/{id}/document-answers/cancel    (2.44.0) cancel a request sent to the client (its link stops working)
  *  POST /documents/{id}/fields                   "Update available" on an Active page: its Draft copy with the new answers
  *  POST /documents/{id}/reviewed                 "Reviewed, no changes" on an Active page
  *  POST /documents/{id}/owner                    set a document's owner
@@ -86,6 +90,12 @@ final class DocumentFormController
             'values' => Fields::values($id),
             'canEdit' => Auth::can('tech'),
             'aiUsable' => Ai::usable('drafts'),
+            // 2.44.0 sending questions to the client, and their answers waiting for review (the full form only)
+            'clientSend' => !$tpl && !$doc && !$rebuild,
+            'asked' => ClientFields::asked($id),
+            'clientWaiting' => ClientFields::waiting($id),
+            'requests' => !$tpl && !$doc && !$rebuild ? ClientFields::forClient($id) : [],
+            'contacts' => Auth::can('tech') ? \Align\Docs\Signing::contacts($id) : [],
             'existing' => $tpl && !$rebuild ? DB::one("SELECT id, title, status FROM documents WHERE client_id = ? AND template_id = ? AND status <> 'archived' ORDER BY status = 'draft' DESC, id DESC LIMIT 1", [$id, (int) $tpl['id']]) : null,
         ]);
     }
@@ -194,6 +204,90 @@ final class DocumentFormController
         ClientController::load($id);
         Fields::dismiss($id, post('key'));
         redirect(self::formUrl($id));
+    }
+
+    /**
+     * 2.44.0 Sends the ticked questions (fields[], Docs\ClientFields::SENDABLE only) to one of the client's own contacts
+     * with an email address: emailed (action=send) or a link for staff to send themselves (action=link, shown once).
+     */
+    public static function ask(int $id): void
+    {
+        Auth::requireRole('tech');
+        $client = ClientController::load($id);
+        $keys = is_array($_POST['fields'] ?? null) ? $_POST['fields'] : [];
+        $linkOnly = post('action') === 'link';
+        $c = DB::one("SELECT name, email FROM contacts WHERE id = ? AND client_id = ? AND archived_at IS NULL AND email IS NOT NULL AND email <> ''", [(int) post('contact_id'), $id]);
+        $res = $c ? ClientFields::send($id, $keys, (string) $c['name'], (string) $c['email'], post('message'), $linkOnly) : 'Choose one of the client\'s contacts to ask.';
+        if (is_string($res)) {
+            flash('error', $res);
+            redirect("/clients/$id/document-answers#client-send");
+        }
+        $n = (int) DB::value('SELECT COUNT(*) FROM client_field_answers WHERE request_id = ?', [$res[0]]);
+        Audit::log('document.answers_ask', $client['name'] . ": $n question(s) to " . $c['email'] . ($linkOnly ? ' (link only)' : ''));
+        // The link is shown once, in this message only (never logged); the portal still lists it for a portal user
+        flash('success', $linkOnly ? 'Link created (works for ' . ClientFields::LINK_DAYS . ' days). Send it to ' . $c['email'] . ' yourself: ' . $res[1]
+            : 'Sent ' . $n . ' ' . ($n === 1 ? 'question' : 'questions') . ' to ' . $c['email'] . '. Their answers will wait here for you to accept.');
+        redirect("/clients/$id/document-answers#client-send");
+    }
+
+    /**
+     * 2.44.0 Accepts or declines the client's answers: one (answer_id), or all of the ones the page showed (all=1 with
+     * ids[]; (review) never an answer that arrived after the page loaded, and Accept all leaves out answers to a field
+     * that changed since it was sent, for a person to look at). Accepted answers are saved like typed answers, then
+     * the client's Draft documents are updated once.
+     */
+    public static function review(int $id): void
+    {
+        Auth::requireRole('tech');
+        $client = ClientController::load($id);
+        $accept = post('accept') === '1';
+        if (post('all') === '1') {
+            $shown = array_map('intval', array_filter(is_array($_POST['ids'] ?? null) ? $_POST['ids'] : [], 'is_scalar'));
+            $ids = array_map(fn($a) => (int) $a['id'], array_filter(ClientFields::waiting($id), fn($a) => in_array((int) $a['id'], $shown, true) && (!$accept || !$a['changed'])));
+        } else {
+            $ids = [(int) post('answer_id')];
+        }
+        $done = 0;
+        $changes = [];
+        foreach ($ids as $aid) {
+            $c = ClientFields::review($id, $aid, $accept);
+            if ($c !== null) {
+                $done++;
+                // (review) two answers to one field: the first old value and the last new one
+                foreach ($c as $k => [$old, $new]) {
+                    $changes[$k] = [$changes[$k][0] ?? $old, $new];
+                }
+            }
+        }
+        if (!$done) {
+            flash('error', 'That answer was already reviewed.');
+            redirect("/clients/$id/document-answers#client-answers");
+        }
+        $updated = [];
+        if ($changes) {
+            Audit::log('document.answers', $client['name'] . ' (client answers): ' . implode(', ', array_map(fn($k) => Fields::FIELDS[$k][0], array_keys($changes))));
+            $updated = Fields::updateDrafts($id);
+            if ($updated) {
+                Audit::log('document.answers_drafts', $client['name'] . ': ' . implode('; ', array_map(fn($t) => mb_substr($t, 0, 80), $updated)));
+            }
+            DocumentFactsController::offer($id, $changes);
+        }
+        Audit::log('document.answers_review', $client['name'] . ": $done client answer(s) " . ($accept ? 'accepted' : 'declined'));
+        flash('success', $accept ? "Accepted $done " . ($done === 1 ? 'answer' : 'answers') . '.' . ($updated ? ' Updated ' . count($updated) . ' draft ' . (count($updated) === 1 ? 'document' : 'documents') . '.' : '')
+            : "Declined $done " . ($done === 1 ? 'answer' : 'answers') . ': the answers are unchanged.');
+        redirect("/clients/$id/document-answers#client-answers");
+    }
+
+    /** 2.44.0 Cancels an open request sent to the client. */
+    public static function cancel(int $id): void
+    {
+        Auth::requireRole('tech');
+        $client = ClientController::load($id);
+        if (ClientFields::cancel($id, (int) post('request_id'))) {
+            Audit::log('document.answers_ask_cancel', $client['name'] . ': request #' . (int) post('request_id'));
+            flash('success', 'Cancelled: the link no longer works.');
+        }
+        redirect("/clients/$id/document-answers#client-send");
     }
 
     /** A document for the actions below: the client's page, or a 404. */
