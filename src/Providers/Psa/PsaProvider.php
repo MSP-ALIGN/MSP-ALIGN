@@ -58,6 +58,7 @@ interface PsaProvider
         'domains' => 'Read domains', // 2.28.0 (PsaDomains)
         'domains.create' => 'Add domains', // 2.28.0
         'invoices' => 'Read invoices',
+        'recurring_invoices' => 'Read recurring invoices', // 2.45.0 (PsaRecurringInvoices)
         'tickets' => 'Read tickets',
         'sla' => 'Ticket SLA results',
         'tickets.create' => 'Create tickets',

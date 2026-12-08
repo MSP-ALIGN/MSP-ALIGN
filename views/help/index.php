@@ -81,6 +81,7 @@ $guide = function (string $id, string $icon, string $title, string $who, array $
   <p class="text-muted small">The biggest recent additions. Full release notes for each version are under <?= $isAdmin ? '<a href="/settings/system">Settings → Updates &amp; backups</a>' : 'Settings → Updates &amp; backups (admins)' ?>.</p>
   <div class="list-group mb-3">
     <?php foreach ([
+        ['2.45.0', 'fa-file-invoice-dollar', 'Recurring invoices read straight from ITFlow', 'The managed-services estimate on each budget reads ITFlow\'s recurring invoices themselves: each active one counts at its amount a month, a third of it if quarterly or a twelfth if yearly. New ones count at once, paused and archived ones drop out, and the budget line says how often each bills. Before, a quarterly one counted three times too high.', 'budget', 'tech'],
         ['2.44.0', 'fa-paper-plane', 'Send document questions to the client', 'On the client\'s <b>Answers for documents</b> form, tick <b>Ask the client</b> on the questions only they know (security lead, legal counsel, cyber insurance, the bank\'s fraud line, the data they hold) and send them to a contact. They get a private link, no sign-in, showing what you have now to confirm or correct. Their answers wait on the form until a tech accepts them; accepted answers update the client\'s draft documents.', 'document-form', 'tech'],
         ['2.43.0', 'fa-key', 'ITFlow API key in a header', 'Align sends the ITFlow API key in the <b>X-API-Key</b> header, as current ITFlow expects, instead of in the address of each request (where web server logs kept it). Nothing to change in Align, but it needs <b>ITFlow 26.12 or later</b>: update ITFlow first.', 'integration', 'admin'],
         ['2.43.0', 'fa-right-to-bracket', 'Sign in with Microsoft 365', 'Admins can have staff sign in with their Microsoft 365 work account (Settings → Sign-in): Align creates its own sign-in app, an admin tests it, chooses a break-glass admin and turns it on. From then on staff sign in with Microsoft only, Microsoft\'s sign-in and MFA replace Align\'s code, and an account blocked or deleted in Microsoft 365 (or whose sessions are revoked in Entra ID) is signed out of Align within 5 minutes.', 'signin', 'admin'],
@@ -363,6 +364,7 @@ $guide = function (string $id, string $icon, string $title, string $who, array $
   <?= $guide('budget', 'fa-coins', 'Build a client\'s budget', 'tech', [
       'Open the client\'s <b>Budget</b>. Hardware, licensing and projects fill in automatically.',
       'Add a <b>Managed services</b> line with your agreement amount (or let the ' . psa_name() . ' invoice estimate stand), plus internet, phones, cloud and other running costs.',
+      '(2.45.0) With ITFlow, the estimate reads its recurring invoices: each active one at its amount a month, a third of it if quarterly, a twelfth if yearly; paused (unless resuming within a month) and archived ones are left out. The line says how often each bills, e.g. <i>2 monthly, 1 quarterly</i>. If ITFlow won\'t list them, Integrations → Sync history says why and the estimate is worked out from invoices.',
       'The budget year (calendar or fiscal) and whether the plan starts this year or next are under <b>Settings → Planning &amp; lifecycle</b>.',
   ], ['Budgets' => '/budget']) ?>
   <?= $guide('backups', 'fa-database', 'Check a client\'s backups', 'viewer', [
@@ -749,7 +751,7 @@ $guide = function (string $id, string $icon, string $title, string $who, array $
             <tr><th>Network gear, printers, UPS…</th><td><?= e(psa_name()) ?> assets, <b>two-way</b>: edits in either place sync</td></tr>
             <tr><th>Licenses</th><td><?= e(psa_name()) ?> (read-only); prices and contracts in Align</td></tr>
             <tr><th>Vendors &amp; domains</th><td><?= e(psa_name()) ?>, <b>two-way</b> with two-way sync on: vendors added, edited, retired or restored in Align, and domains added in Align, go there too (2.28.0)</td></tr>
-            <tr><th>Managed services estimate</th><td><?= e(psa_name()) ?> recurring invoices, each by its own frequency (monthly, yearly); without them, all invoices of the last 3 months</td></tr>
+            <tr><th>Managed services estimate</th><td><?= e(psa_name()) ?> recurring invoices, each by its own frequency (monthly, quarterly, yearly; read from ITFlow itself since 2.45.0); without them, all invoices of the last 3 months</td></tr>
             <tr><th>Warranties</th><td>Dell / Lenovo lookups, or the <?= e(psa_name()) ?> warranty date</td></tr>
             <tr><th>Service levels (SLA)</th><td><?= e(psa_name()) ?> tickets and SLA results, hourly; only numbers, subjects, priorities and times are copied</td></tr>
             <tr><th>New user &amp; termination requests</th><td>Sent from onboarding or the portal; become <?= e(psa_name()) ?> tickets (or an email without <?= e(psa_name()) ?>)</td></tr>

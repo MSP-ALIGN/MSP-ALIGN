@@ -61,7 +61,7 @@ if (in_array($path, ['/mock/vendor-edit', '/mock/vendor-delete', '/mock/vendor-a
     $json(['ok' => true]);
     return;
 }
-// 2.28.0 ITFlow leads, domains and vendor-write failures for a test
+// 2.28.0 ITFlow leads, domains and vendor-write failures for a test (2.45.0 and its recurring invoices: rows, "403" or null)
 if (in_array($path, ['/mock/client-lead', '/mock/domain-add', '/mock/itflow-flags'], true)) {
     $in = json_decode((string) file_get_contents('php://input'), true) ?: [];
     $st = $loadState();
@@ -69,7 +69,7 @@ if (in_array($path, ['/mock/client-lead', '/mock/domain-add', '/mock/itflow-flag
         '/mock/client-lead' => $st['lead_clients'][(string) (int) $in['client_id']] = ['client_id' => (int) $in['client_id'], 'client_name' => (string) $in['name'], 'client_archived_at' => null, 'client_lead' => (int) ($in['lead'] ?? 1)],
         '/mock/domain-add' => $st['domains'][] = ['domain_id' => (int) $in['domain_id'], 'domain_client_id' => (int) $in['client_id'], 'domain_name' => (string) $in['name'],
             'domain_expire' => $in['expire'] ?? null, 'domain_archived_at' => $in['archived'] ?? null],
-        default => $st = array_merge($st, array_intersect_key($in, array_flip(['vendor_write_404', 'vendor_write_fail', 'domain_write_404', 'domains_old_itflow']))),
+        default => $st = array_merge($st, array_intersect_key($in, array_flip(['vendor_write_404', 'vendor_write_fail', 'domain_write_404', 'domains_old_itflow', 'recurring_invoices']))),
     };
     $saveState($st);
     $json(['ok' => true]);
@@ -1882,6 +1882,22 @@ switch (true) {
             }
             $inv[] = ['invoice_id' => $n++, 'invoice_client_id' => 4, 'invoice_date' => date('Y-m-d', strtotime('-10 days')), 'invoice_amount' => 2400.00, 'invoice_status' => 'Sent', 'invoice_recurring_invoice_id' => 41];
             $rows = array_slice($inv, $offset, $limit);
+        } elseif ($path === '/api/v1/recurring_invoices/read.php') {
+            // 2.45.0 ITFlow 26.11+ lists recurring invoices. Off (404, as an older ITFlow) unless a test sets
+            // recurring_invoices with /mock/itflow-flags: a list of rows, "403" (refused) or "500" (a server error)
+            $ri = $loadState()['recurring_invoices'] ?? null;
+            if (!is_array($ri)) {
+                http_response_code(in_array($ri, ['403', '500'], true) ? (int) $ri : 404);
+                if ($ri === '500') {
+                    echo 'Internal Server Error';
+                } elseif ($ri === '403') {
+                    $json(['success' => 'False', 'message' => 'This needs Read on Sales.']);
+                } else {
+                    echo 'Not found';
+                }
+                break;
+            }
+            $rows = array_slice($ri, $offset, $limit);
         } elseif ($path === '/api/v1/tickets/read.php') {
             $st = $loadState();
             $all = mockTickets($st);

@@ -34,6 +34,8 @@ final class Itflow
     private HttpClient $http;
     /** Paging per resource: pages read in a row, the last offset and a hash of its rows. */
     private array $paging = [];
+    /** 2.45.0 The HTTP code (403 or 404) when the last recurringInvoices() call was refused, else null. */
+    private ?int $recurringRefused = null;
 
     /** $interactive: a user waits on a page save, so one short attempt (the poller retries later). */
     public function __construct(private string $baseUrl, private string $apiKey, bool $interactive = false)
@@ -172,6 +174,31 @@ final class Itflow
     public function invoices(): array
     {
         return $this->readAll('invoices');
+    }
+
+    /**
+     * (2.45.0) Every recurring invoice the key can see (recurring_invoices/read.php: frequency, amount after discount,
+     * status, pause end, archived), or null when this ITFlow won't list them: 404 (a version before the endpoint) or
+     * 403 (the key's user has no Sales access). Rows as ITFlow sends them: untrusted.
+     */
+    public function recurringInvoices(): ?array
+    {
+        $this->recurringRefused = null;
+        try {
+            return $this->readAll('recurring_invoices');
+        } catch (\RuntimeException $e) {
+            if ($e->getPrevious() instanceof HttpException && in_array($e->getPrevious()->getCode(), [403, 404], true)) {
+                $this->recurringRefused = $e->getPrevious()->getCode();
+                return null;
+            }
+            throw $e;
+        }
+    }
+
+    /** 2.45.0 The HTTP code that made the last recurringInvoices() return null (403 or 404), or null. */
+    public function recurringRefusedWith(): ?int
+    {
+        return $this->recurringRefused;
     }
 
     /** One page of tickets, oldest first (ITFlow orders by ticket_id). Includes the SLA fields on ITFlow 26.08+. */
