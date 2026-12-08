@@ -287,6 +287,9 @@ $r->get('/clients/{id}/document-answers', [$DF, 'form']);
 $r->post('/clients/{id}/document-answers', [$DF, 'save']);
 $r->post('/clients/{id}/document-answers/suggest', [$DF, 'suggest']);
 $r->post('/clients/{id}/document-answers/dismiss', [$DF, 'dismiss']);
+$r->post('/clients/{id}/document-answers/ask', [$DF, 'ask']); // 2.44.0 questions for the client (Docs\ClientFields)
+$r->post('/clients/{id}/document-answers/review', [$DF, 'review']);
+$r->post('/clients/{id}/document-answers/cancel', [$DF, 'cancel']);
 $r->post('/documents/{id}/fields', [$DF, 'update']);
 $r->post('/documents/{id}/reviewed', [$DF, 'reviewed']);
 $r->post('/documents/{id}/owner', [$DF, 'owner']);
@@ -591,6 +594,9 @@ $DAK = \Align\Controllers\DocAckController::class;
 $r->get('/portal/answers-open/{id}', [PortalController::class, 'answers']); // 2.40.0 a portal user's own question link
 $r->get('/portal/answers/{token:str}', [\Align\Controllers\ClientAnswerController::class, 'show']); // 2.40.0 compliance questions for the client
 $r->post('/portal/answers/{token:str}', [\Align\Controllers\ClientAnswerController::class, 'save']);
+$r->get('/portal/details-open/{id}', [PortalController::class, 'details']); // 2.44.0 a portal user's own document details link
+$r->get('/portal/details/{token:str}', [\Align\Controllers\ClientFieldsController::class, 'show']); // 2.44.0 answers for documents, for the client
+$r->post('/portal/details/{token:str}', [\Align\Controllers\ClientFieldsController::class, 'save']);
 $r->get('/portal/docack/{token:str}', [$DAK, 'show']);
 $r->post('/portal/docack/{token:str}', [$DAK, 'acknowledge']);
 $r->get('/portal/docack/{token:str}/file', [$DAK, 'file']);

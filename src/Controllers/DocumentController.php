@@ -111,6 +111,7 @@ final class DocumentController
             'factsPending' => Auth::can('tech') ? DocumentFactsController::pending($id) : null,
             'overview' => \Align\Docs\Overview::forClient($id), // 2.41.0 required documents across the client's frameworks
             'answerValues' => \Align\Docs\Fields::values($id), // 2.41.0 answers for documents
+            'cfWaiting' => count(\Align\Docs\ClientFields::waiting($id)), // 2.44.0 the client's answers waiting for review
             'owners' => Auth::can('tech') ? \Align\Docs\Overview::owners() : [],
         ]);
     }
