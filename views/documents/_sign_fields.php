@@ -28,7 +28,7 @@ use Align\Docs\Signing;
   <label class="form-check-label" for="sg-counter">I countersign after they've signed</label></div>
 <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="resign" value="1" id="sg-resign">
   <label class="form-check-label" for="sg-resign">Ask again when this document changes</label>
-  <div class="form-text">When the signed document changes later, it shows <b>Needs signing again</b> with a <b>Send again</b> button. Nothing is emailed until you press it.</div></div>
+  <div class="form-text">When changes to the signed document are published later, it shows <b>Needs signing again</b> with a <b>Send the new version</b> button. Nothing is emailed until you press it.</div></div>
 <div class="row g-2">
   <div class="col-sm-4"><label for="sg-days">Links work for (days)</label><input id="sg-days" type="number" name="days" class="form-control" min="1" max="<?= Signing::MAX_DAYS ?>" value="<?= Signing::DEFAULT_DAYS ?>"></div>
   <div class="col-sm-8"><label for="sg-msg">Message <small class="text-muted">(optional)</small></label><textarea id="sg-msg" name="message" class="form-control" rows="2" maxlength="4000"></textarea></div>

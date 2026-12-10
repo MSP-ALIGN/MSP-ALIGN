@@ -2,7 +2,8 @@
 /**
  * 2.30.0 Update a client document with AI: keep its structure and wording, or move it onto one of Align's templates
  * (the best match preselected), using the facts of one of the client's compliance reviews (or none). 2.38.1 Where it
- * goes ($target, Draft::target): this Draft page, its existing Draft copy, or a new draft (null).
+ * goes ($target, Draft::target): this page's working draft (2.47.0, Draft or Published), an uploaded file's Draft
+ * copy, or a new draft (null).
  * @var array $client, $doc; ?array $target; $templates (Templates::all), $reviews (id => row); ?int $best; int $pick, $remaining;
  *      bool $usable, $readable; ?string $why
  * Security: titles, template names and people's names are escaped; the form posts with a CSRF token. Template and
@@ -22,12 +23,12 @@ $did = (int) $doc['id'];
     <div class="card">
       <div class="card-body">
         <?php /* 2.38.1 where the update goes */ if ($target && (int) $target['id'] === $did): ?>
-          <p class="small text-muted">AI updates this draft as a new version. The text before stays in its history, where Restore puts it back. AI uses
+          <p class="small text-muted">AI updates this document's draft. The text before stays in its history, where Restore puts it back<?= $doc['status'] === 'active' ? ', and the client sees the published version until you press <b>Publish changes</b>' : '' ?>. AI uses
         <?php elseif ($target): ?>
           <p class="small text-muted">AI updates the draft copy <a href="/documents/<?= (int) $target['id'] ?>"><?= e($target['title']) ?></a> as a new version (the text before stays in its history). <b><?= e($doc['title']) ?></b> itself isn't changed. AI uses
         <?php else: ?>
-          <p class="small text-muted">AI writes an updated copy of <b><?= e($doc['title']) ?></b> as a new draft document; the next update goes into that copy while it is a Draft. This document isn't changed. AI uses
-        <?php endif; ?> only what the document, the review's facts and Align's details about <?= e($client['name']) ?> say, and marks anything it doesn't know as <b>[To confirm: …]</b>. Check every part before you publish the draft.</p>
+          <p class="small text-muted">AI writes the uploaded file <b><?= e($doc['title']) ?></b> as a new written draft document; the next update goes into that draft while it is one. The file isn't changed. AI uses
+        <?php endif; ?> only what the document, the review's facts and Align's details about <?= e($client['name']) ?> say, and marks anything it doesn't know as <b>[To confirm: …]</b>. Check every part before you publish it.</p>
         <?php if (!$usable): ?>
           <div class="alert alert-secondary py-2 mb-0"><i class="fas fa-circle-info me-1"></i><?= e($why ?? 'AI isn\'t available.') ?></div>
         <?php elseif (!$readable): ?>

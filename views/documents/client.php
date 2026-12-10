@@ -33,7 +33,7 @@ $canFacts = Auth::can('tech');
             <?php if ($d || !$canFacts): ?><span class="badge text-bg-<?= $at ?> me-1"><?= e($al) ?></span><?php endif; ?>
             <?php if ($canFacts): ?>
               <?php if (!$d): ?><a class="btn btn-xs btn-primary" href="/clients/<?= (int) $client['id'] ?>/document-answers?template=<?= (int) $r['id'] ?>" data-fill-form>Fill the form</a>
-              <?php elseif ($r['action'] === 'update'): ?><form method="post" action="/documents/<?= (int) $d['id'] ?>/fields" class="d-inline"><?= csrf_field() ?><button class="btn btn-xs btn-warning" title="<?= e(implode('; ', array_map(fn($k, $c) => \Align\Docs\Fields::FIELDS[$k][0] . ': ' . $c[0] . ' → ' . $c[1], array_keys($d['stale']), $d['stale']))) ?>">Make the update draft</button></form>
+              <?php elseif ($r['action'] === 'update'): ?><form method="post" action="/documents/<?= (int) $d['id'] ?>/fields" class="d-inline"><?= csrf_field() ?><button class="btn btn-xs btn-warning" title="<?= e(implode('; ', array_map(fn($k, $c) => \Align\Docs\Fields::FIELDS[$k][0] . ': ' . $c[0] . ' → ' . $c[1], array_keys($d['stale']), $d['stale']))) ?>">Update the draft</button></form>
               <?php elseif (in_array($r['action'], ['blanks', 'activate', 'publish'], true)): ?><a class="btn btn-xs btn-default" href="/documents/<?= (int) $d['id'] ?>">Open</a>
               <?php endif; ?>
               <?php if ($d && $d['status'] === 'active'): /* (2.41.0 review) also with an update waiting */ ?><form method="post" action="/documents/<?= (int) $d['id'] ?>/reviewed" class="d-inline"><?= csrf_field() ?><button class="btn btn-xs btn-default" data-reviewed>Mark reviewed</button></form><?php endif; ?>

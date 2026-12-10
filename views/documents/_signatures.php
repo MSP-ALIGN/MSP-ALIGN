@@ -1,7 +1,7 @@
 <?php
 /**
  * 2.34.0 A client document's signatures (Docs\Signing), on the document page (written or uploaded): "Send for
- * signature", each request's status and signers, and its actions (remind, send again, cancel, countersign, the signed
+ * signature", each request's status and signers, and its actions (remind, send new links, send the new version, cancel, countersign, the signed
  * PDF), "Needs signing again" when a signed document changed, and the send and countersign windows.
  * The actions row ([data-doc-requests]) also holds (2.34.0) "Ask staff to acknowledge", whose window and requests are
  * documents/_acknowledgments.
@@ -27,10 +27,10 @@ $countersignOpen = array_values(array_filter($signatures, fn($r) => $r['status']
     <?php endif; ?>
     <?php if ($resign): ?>
       <div class="alert alert-warning py-2 px-2 mb-2" data-needs-resign>
-        <b>Needs signing again.</b> The document changed after it was signed. Nothing is sent by itself.
+        <b>Needs signing again.</b> A newer version was published after it was signed. Nothing is sent by itself.
         <?php if ($canEdit): ?>
           <form method="post" action="/documents/<?= $id ?>/signatures/<?= (int) $resign['id'] ?>/again" class="mt-1"><?= csrf_field() ?>
-            <button class="btn btn-xs btn-warning" data-confirm="Send the document as it is now to the same people to sign again?" data-confirm-danger="0" data-confirm-ok="Send again"><i class="fas fa-rotate me-1"></i>Send again</button></form>
+            <button class="btn btn-xs btn-warning" data-confirm="Send the published version to the same people to sign again?" data-confirm-danger="0" data-confirm-ok="Send the new version"><i class="fas fa-rotate me-1"></i>Send the new version</button></form>
         <?php endif; ?>
       </div>
     <?php endif; ?>
@@ -60,7 +60,7 @@ $countersignOpen = array_values(array_filter($signatures, fn($r) => $r['status']
             <a class="btn btn-xs btn-success" href="/documents/<?= $id ?>/signatures/<?= $rid ?>/pdf"><i class="fas fa-download me-1"></i>Signed PDF</a>
           <?php elseif ($r['status'] === 'completed' && !empty($r['source_changed'])): /* (2.34.0 review) */ ?>
             <span class="text-danger" data-source-changed>The document's file changed after it was sent: send it again.</span>
-            <?php if ($canEdit): ?><form method="post" action="/documents/<?= $id ?>/signatures/<?= $rid ?>/again"><?= csrf_field() ?><button class="btn btn-xs btn-warning" data-confirm="Send the document as it is now to the same people to sign again?" data-confirm-danger="0" data-confirm-ok="Send again"><i class="fas fa-rotate me-1"></i>Send again</button></form><?php endif; ?>
+            <?php if ($canEdit): ?><form method="post" action="/documents/<?= $id ?>/signatures/<?= $rid ?>/again"><?= csrf_field() ?><button class="btn btn-xs btn-warning" data-confirm="Send the published version to the same people to sign again?" data-confirm-danger="0" data-confirm-ok="Send the new version"><i class="fas fa-rotate me-1"></i>Send the new version</button></form><?php endif; ?>
           <?php elseif ($r['status'] === 'completed'): ?><span class="text-muted">The signed PDF is being made.</span><?php endif; ?>
           <a class="btn btn-xs btn-default" href="/documents/<?= $id ?>/signatures/<?= $rid ?>/pdf?sent=1" title="The PDF as it was sent to sign">PDF sent</a>
           <?php if ($canEdit): ?>
@@ -68,7 +68,7 @@ $countersignOpen = array_values(array_filter($signatures, fn($r) => $r['status']
               <form method="post" action="/documents/<?= $id ?>/signatures/<?= $rid ?>/remind"><?= csrf_field() ?><button class="btn btn-xs btn-default"><i class="fas fa-bell me-1"></i>Remind</button></form>
             <?php endif; ?>
             <?php if (in_array($r['status'], ['sent', 'expired'], true)): ?>
-              <form method="post" action="/documents/<?= $id ?>/signatures/<?= $rid ?>/resend"><?= csrf_field() ?><button class="btn btn-xs btn-default" data-confirm="Send new links to everyone who hasn't signed? The earlier links stop working." data-confirm-danger="0" data-confirm-ok="Send again"><i class="fas fa-paper-plane me-1"></i>Send again</button></form>
+              <form method="post" action="/documents/<?= $id ?>/signatures/<?= $rid ?>/resend"><?= csrf_field() ?><button class="btn btn-xs btn-default" data-confirm="Send new links to everyone who hasn't signed? The earlier links stop working." data-confirm-danger="0" data-confirm-ok="Send new links"><i class="fas fa-paper-plane me-1"></i>Send new links</button></form>
             <?php endif; ?>
             <?php if ($r['status'] === 'countersign'): ?>
               <button type="button" class="btn btn-xs btn-warning" data-bs-toggle="modal" data-bs-target="#modal-countersign-<?= $rid ?>"><i class="fas fa-pen-nib me-1"></i>Countersign</button>

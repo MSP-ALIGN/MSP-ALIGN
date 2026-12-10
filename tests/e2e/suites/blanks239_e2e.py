@@ -56,7 +56,7 @@ try:
     E = legacy_doc("encryption-policy")
     ok("Security lead ([name, title])" in body(E), "without client details the security lead blank stays")
     t = tech.get(B + f"/documents/{E}").text
-    ok(not errs(t) and 'id="doc-guide"' in t and "Add client details" in t and 'id="doc-fill-facts"' not in t, "the editor has the Blanks / Outline card and links to the client details")
+    ok(not errs(t) and 'id="doc-guide"' in t and "Fill in the answers for documents" in t and 'id="doc-fill-facts"' not in t, "the editor has the Blanks / Outline card and links to the client details")
 
     # ---- the client details card
     t = tech.get(B + f"/clients/{C}/documents").text

@@ -37,9 +37,13 @@ def cleanup():
 cleanup()
 # ---- documents from before: Active and Archived pages became published v1 with their text; drafts and files didn't
 # (the suites' own fixtures are added after the migration ran, so it runs again here: it is safe to repeat)
+for st in ("active", "archived", "draft"):  # documents as they were before 2.47.0 (no published text)
+    q("insert into documents (client_id, title, category, kind, status, body_html, created_by) values (%s, %s, 'policy', 'page', %s, %s, 1)", C, f"Zz247 Legacy {st}", st, f"<p>Zz247 legacy {st}</p>")
 mig = php('$f = require APP_ROOT . "/db/migrations/108_document_publishing.php"; $f(); echo "ran";')
 ok(mig.stdout.strip() == "ran", "the migration can run again: " + mig.stderr[:200])
-rows = q("select kind, status, published_version, published_html is not null as has, published_html = body_html as same from documents where title not like '%%Zz247%%'")
+# (a document whose earlier draft copy migration 109 folded in has that copy as its draft: checked further down)
+rows = q("select id, title, kind, status, published_version, published_html is not null as has, published_html = body_html as same from documents d where (title not like '%%Zz247%%' or title like 'Zz247 Legacy %%')"
+         " and not exists (select 1 from document_versions v where v.document_id = d.id and v.note like 'Before the draft copy%%')")
 ok(all(r["published_version"] == 1 and r["has"] and r["same"] for r in rows if r["kind"] == "page" and r["status"] in ("active", "archived")) and rows,
    "existing Active and Archived written documents are published v1 with their current text")
 ok(all(r["published_version"] == 0 and not r["has"] for r in rows if r["kind"] == "file" or r["status"] == "draft"), "drafts and uploaded files have no published text")
@@ -164,6 +168,43 @@ try:
     ok(str(doc(D)["review_due"]) == nxt and r.url.endswith(f"/documents/{D}"), "Mark reviewed on the document moves the next review on")
     vt = page(D, login("viewer@example.com", "ViewerPassword123!"))
     ok("Published v3" in vt and 'id="doc-publish-btn"' not in vt, "a viewer sees the status, with no Publish")
+
+    # ---- the documents overview: a published document with unpublished changes says so
+    act = lambda d: php("$m = new ReflectionMethod(Align\\Docs\\Overview::class, 'action'); $m->setAccessible(true); echo $m->invoke(null, json_decode('" + json.dumps(d) + "', true), '2026-06-01', '2026-07-01');").stdout.strip()
+    base = {"status": "active", "stale": [], "blanks": 0, "review_due": "2027-01-01"}
+    ok(act({**base, "pending": True}) == "publish" and act({**base, "pending": False}) == "ok" and act({**base, "pending": True, "stale": {"x": ["a", "b"]}}) == "update",
+       "the overview's next step: Unpublished changes for a pending draft (after Update available)")
+
+    # ---- the draft copies from before fold into their documents (migration 109)
+    S1 = add_doc("Zz247 Fold source", "<p>Zz247 fold published</p>", "active")
+    q("update documents set published_html = body_html, published_version = 2, version = 5 where id = %s", S1)
+    q("insert into documents (client_id, title, category, kind, status, body_html, ai_source_id, created_by) values (%s, 'Zz247 Fold source (draft Jan 1, 2026)', 'policy', 'page', 'draft', '<p>Zz247 old copy</p>', %s, 1)", C, S1)
+    OLDC = q("select max(id) id from documents where title like 'Zz247 Fold source (draft%%'")[0]["id"]
+    q("insert into documents (client_id, title, category, kind, status, body_html, ai_source_id, created_by) values (%s, 'Zz247 Fold source (AI draft Feb 1, 2026)', 'policy', 'page', 'draft', '<p>Zz247 newest copy</p>', %s, 1)", C, S1)
+    NEWC = q("select id from documents where title = 'Zz247 Fold source (AI draft Feb 1, 2026)'")[0]["id"]
+    S2 = add_doc("Zz247 Busy source", "<p>Zz247 busy published</p>", "active")
+    q("update documents set published_html = body_html, published_version = 1, body_html = '<p>Zz247 busy unpublished</p>' where id = %s", S2)
+    q("insert into documents (client_id, title, category, kind, status, body_html, ai_source_id, created_by) values (%s, 'Zz247 Busy source (draft)', 'policy', 'page', 'draft', '<p>Zz247 busy copy</p>', %s, 1)", C, S2)
+    BUSYC = q("select id from documents where title = 'Zz247 Busy source (draft)'")[0]["id"]
+    # a never-published source (a Draft) with two copies: after the first fold, its older copy must not follow
+    S3 = add_doc("Zz247 Draft source", "<p>Zz247 draft own</p>", "draft")
+    for t3 in ("Zz247 Draft source (draft A)", "Zz247 Draft source (draft B)"):
+        q("insert into documents (client_id, title, category, kind, status, body_html, ai_source_id, created_by) values (%s, %s, 'policy', 'page', 'draft', %s, %s, 1)", C, t3, "<p>" + t3 + "</p>", S3)
+    for _ in range(2):  # safe to run again
+        mig = php('$f = require APP_ROOT . "/db/migrations/109_fold_draft_copies.php"; $f(); echo "ran";')
+        ok(mig.stdout.strip() == "ran", "migration 109 runs: " + mig.stderr[:200])
+    s1, newc, oldc = doc(S1), doc(NEWC), doc(OLDC)
+    ok(s1["body_html"] == "<p>Zz247 newest copy</p>" and s1["published_html"] == "<p>Zz247 fold published</p>" and s1["published_version"] == 2 and s1["status"] == "active" and s1["version"] == 6,
+       "the newest copy's text becomes the document's draft; its published text and version stay")
+    vs = q("select note, body_html from document_versions where document_id = %s order by id", S1)
+    ok(vs[-2]["body_html"] == "<p>Zz247 fold published</p>" and vs[-2]["note"].startswith("Before the draft copy") and ("#%d" % NEWC) in vs[-1]["note"], "the history keeps the draft before and names the copy")
+    ok(newc["status"] == "archived" and q("select 1 from document_versions where document_id = %s and note like 'Archived: its text is now the draft of #%s%%'", NEWC, S1) and oldc["status"] == "draft",
+       "the copy is archived with a note; an older copy is left as it is")
+    ok(doc(S2)["body_html"] == "<p>Zz247 busy unpublished</p>" and doc(BUSYC)["status"] == "draft", "a document with unpublished changes of its own keeps them and its copy")
+    ok(doc(S3)["body_html"] == "<p>Zz247 Draft source (draft B)</p>" and q("select status from documents where title = 'Zz247 Draft source (draft A)'")[0]["status"] == "draft",
+       "running it again doesn't fold an older copy over a document already folded")
+    t = page(S1)
+    ok("Published v2 · unpublished changes" in t and "data-pending-banner" in t, "the folded document shows its unpublished changes, ready to publish")
 
     # ---- in a browser: typing shows unpublished changes; Publish publishes what was typed
     from playwright.sync_api import sync_playwright

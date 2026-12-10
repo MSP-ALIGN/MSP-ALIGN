@@ -36,7 +36,7 @@ $hidden = fn() => ($tpl ? '<input type="hidden" name="template" value="' . (int)
   </div>
   <div class="card-body">
     <?php if ($rebuild): ?>
-      <p class="mb-2">Answer the questions below, then <b>Save and rebuild</b> makes a new draft from the template “<?= e($tpl['name']) ?>” with these answers. “<?= e($rebuild['title']) ?>” stays exactly as it is, so you can copy anything from it you want to keep.</p>
+      <p class="mb-2">Answer the questions below, then <b>Save and rebuild</b> rebuilds the draft of “<?= e($rebuild['title']) ?>” from the template “<?= e($tpl['name']) ?>” with these answers. The text before stays in its history (Restore puts it back)<?= $rebuild['status'] === 'active' ? ', and the client sees the published version until you publish' : '' ?>.</p>
     <?php elseif ($tpl): ?>
       <p class="mb-2">These answers fill “<?= e($tpl['name']) ?>”. They're shared with every document of <?= e($client['name']) ?> that uses them, so you answer each one once.
         <?php if ($existing): ?><br><span class="text-muted small"><?= e($client['name']) ?> already has “<a href="/documents/<?= (int) $existing['id'] ?>"><?= e($existing['title']) ?></a>” (<?= e(\Align\Docs\Documents::STATUSES[$existing['status']][0] ?? $existing['status']) ?>) from this template. Saving updates the answers in its drafts; <b>Save and make the draft</b> makes another one.</span><?php endif; ?></p>

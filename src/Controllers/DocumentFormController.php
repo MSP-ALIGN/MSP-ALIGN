@@ -23,14 +23,14 @@ use Align\View;
  *  GET  /clients/{id}/document-answers           the form: every field, or one template's (?template=) or one
  *                                                document's (?doc=) fields; ?rebuild= an older document to rebuild
  *  POST /clients/{id}/document-answers           save the answers; then (go=create) make the template's draft,
- *                                                (go=rebuild) a new draft rebuilt from an older document's template,
+ *                                                (go=rebuild) rebuild an older document's draft from its template (2.47.0),
  *                                                or go back to the document (doc=) or the form
  *  POST /clients/{id}/document-answers/suggest   "Suggest answers with AI" for the empty fields
  *  POST /clients/{id}/document-answers/dismiss   drop one AI suggestion
  *  POST /clients/{id}/document-answers/ask       (2.44.0) send the ticked questions to a client contact (Docs\ClientFields)
  *  POST /clients/{id}/document-answers/review    (2.44.0) accept or decline the client's answers (one, or all waiting)
  *  POST /clients/{id}/document-answers/cancel    (2.44.0) cancel a request sent to the client (its link stops working)
- *  POST /documents/{id}/fields                   "Update available" on an Active page: its Draft copy with the new answers
+ *  POST /documents/{id}/fields                   "Update available": the new answers go into the page's own draft (2.47.0)
  *  POST /documents/{id}/reviewed                 "Reviewed, no changes" on an Active page
  *  POST /documents/{id}/owner                    set a document's owner
  *
@@ -66,8 +66,8 @@ final class DocumentFormController
         if ($rebuild && !$tpl && $rebuild['template_id']) {
             $tpl = self::template((int) $rebuild['template_id']);
         }
-        if ($rebuild && !$tpl) {
-            $rebuild = null; // nothing to rebuild it from
+        if ($rebuild && (!$tpl || $rebuild['status'] === 'archived')) {
+            $rebuild = null; // nothing to rebuild it from, or (2.47.0) archived: never changed
         }
         // Which fields: the template's or the document's; all of them otherwise
         $keys = null;
@@ -150,11 +150,32 @@ final class DocumentFormController
         $tpl = self::template((int) post('template'));
         if ($go === 'rebuild' && ($old = self::clientDoc($id, (int) post('rebuild')))) {
             $tpl = $tpl ?? self::template((int) $old['template_id']);
+            if ($old['status'] === 'archived') {
+                flash('warning', $msg . ' The document is archived, so it wasn\'t rebuilt.');
+                redirect('/documents/' . (int) $old['id']);
+            }
             if ($tpl) {
-                $title = preg_replace('/\s*\((?:rebuilt|AI draft)[^()]*\)\s*$/u', '', (string) $old['title']) . ' (rebuilt ' . \Align\Fmt::date(date('Y-m-d')) . ')';
-                $newId = DocumentController::make($client, $tpl, $title, (string) $old['category'], 'Rebuilt with the form from #' . (int) $old['id'] . ' (' . mb_substr((string) $old['title'], 0, 120) . ')');
-                flash('success', $msg . ' A new draft was made from the template; "' . $old['title'] . '" is kept as it is.');
-                redirect("/documents/$newId");
+                // (2.47.0) into the document's own draft: the text before is in its history, and a published
+                // document keeps its published text until someone publishes the rebuilt draft
+                $body = Html::clean(Documents::fill((string) $tpl['body_html'], $client));
+                $done = DB::transaction(function () use ($old, $body, $tpl) {
+                    $d = DB::one("SELECT * FROM documents WHERE id = ? AND status <> 'archived' FOR UPDATE", [(int) $old['id']]);
+                    if (!$d) {
+                        return false;
+                    }
+                    Documents::snapshot($d, 'manual', 'Before rebuilding with the form');
+                    Facts::store($d, $body, 'Rebuilt with the form from the template ' . mb_substr((string) $tpl['name'], 0, 120));
+                    DB::run('UPDATE documents SET template_id = ? WHERE id = ?', [(int) $tpl['id'], (int) $d['id']]);
+                    return true;
+                });
+                if (!$done) {
+                    flash('warning', $msg . ' The document was archived, so it wasn\'t rebuilt.');
+                    redirect('/documents/' . (int) $old['id']);
+                }
+                Audit::log('document.rebuild', "{$client['name']}: #" . (int) $old['id'] . " from template {$tpl['name']}");
+                flash('success', $msg . ' The draft was rebuilt from the template with these answers. The text before is in its history: Restore puts it back.'
+                    . ($old['status'] === 'active' ? ' The client sees the published version until you publish.' : ''));
+                redirect('/documents/' . (int) $old['id']);
             }
         }
         if ($go === 'create' && $tpl) {
@@ -303,66 +324,37 @@ final class DocumentFormController
     }
 
     /**
-     * "Update available": an Active page's new answers go into its Draft copy (the one already made from it, else a
-     * new one: Ai\Drafts\Draft::target's rule, documents.ai_source_id); the Active page is never changed. A Draft page
-     * itself is brought up to date in place. Redirects to the draft.
+     * "Update available": the page's new answers go into its own working draft (2.47.0: a published document is
+     * updated in its draft too, instead of a separate draft copy; the published text stays as it is until someone
+     * publishes, Docs\Publishing). Docs\Facts::store keeps the published text of a document from before 2.47.0 first.
+     * Redirects to the document.
      */
     public static function update(int $id): void
     {
         Auth::requireRole('tech');
         $doc = self::doc($id);
-        $cid = (int) $doc['client_id'];
-        $client = ClientController::load($cid);
-        $shown = Fields::shown($cid);
+        $client = ClientController::load((int) $doc['client_id']);
+        $shown = Fields::shown((int) $doc['client_id']);
         if ($doc['status'] === 'archived') {
             flash('info', 'Archived documents are never changed.');
             redirect("/documents/$id");
         }
-        if ($doc['status'] === 'draft') {
-            $n = DB::transaction(function () use ($id, $shown) {
-                $d = DB::one("SELECT * FROM documents WHERE id = ? AND status = 'draft' FOR UPDATE", [$id]);
-                [$html, $n] = $d ? Fields::refresh((string) $d['body_html'], $shown) : ['', 0];
-                if ($n > 0) {
-                    Facts::store($d, Html::clean($html), 'Answers updated');
-                }
-                return $n;
-            });
-            flash($n ? 'success' : 'info', $n ? "Updated $n " . ($n === 1 ? 'answer' : 'answers') . ' in this draft.' : 'This draft already shows the current answers.');
-            redirect("/documents/$id");
-        }
-        [$draftId, $made] = DB::transaction(function () use ($doc, $client, $shown, $cid, $id) {
-            $src = DB::one("SELECT * FROM documents WHERE id = ? AND client_id = ? AND status = 'active' FOR UPDATE", [$id, $cid]);
-            if (!$src) {
-                return [0, false];
+        $n = DB::transaction(function () use ($id, $shown) {
+            $d = DB::one("SELECT * FROM documents WHERE id = ? AND status <> 'archived' FOR UPDATE", [$id]);
+            [$html, $n] = $d ? Fields::refresh((string) $d['body_html'], $shown) : ['', 0];
+            if ($n > 0) {
+                Facts::store($d, Html::clean($html), 'Answers updated');
             }
-            $copy = \Align\Ai\Drafts\Draft::target($src);
-            if ($copy) {
-                $copy = DB::one("SELECT * FROM documents WHERE id = ? AND status = 'draft' FOR UPDATE", [(int) $copy['id']]);
-            }
-            if ($copy) {
-                [$html, $n] = Fields::refresh((string) $copy['body_html'], $shown);
-                if ($n > 0) {
-                    Facts::store($copy, Html::clean($html), 'Answers updated');
-                }
-                return [(int) $copy['id'], false];
-            }
-            [$html] = Fields::refresh((string) $src['body_html'], $shown);
-            $title = preg_replace('/\s*\(draft [^()]*\)\s*$/u', '', (string) $src['title']) . ' (draft ' . \Align\Fmt::date(date('Y-m-d')) . ')';
-            $newId = DB::insert('documents', [
-                'client_id' => $cid, 'title' => mb_substr($title, 0, 255), 'category' => $src['category'], 'kind' => 'page', 'status' => 'draft',
-                'body_html' => Html::clean($html), 'template_id' => $src['template_id'], 'ai_source_id' => $id, 'portal_shared' => 0,
-                'review_due' => $src['review_due'], 'owner_id' => $src['owner_id'], 'created_by' => Auth::id(), 'updated_by' => Auth::id(),
-            ]);
-            Documents::snapshot(Documents::load($newId), 'created', 'Draft with updated answers, from #' . $id . ' (' . mb_substr((string) $src['title'], 0, 120) . ')');
-            return [$newId, true];
+            return $n;
         });
-        if (!$draftId) {
-            flash('info', 'That document is no longer published.');
-            redirect("/documents/$id");
+        if ($n) {
+            Audit::log('document.answers_update', "{$client['name']}: #$id ($n)");
         }
-        Audit::log('document.answers_update', "{$client['name']}: #$id → #$draftId" . ($made ? ' (new draft)' : ''));
-        flash('success', $made ? 'A draft with the new answers was made. The published document stays as it is until you publish the draft.' : 'The draft made from this document now has the new answers.');
-        redirect("/documents/$draftId");
+        $published = $doc['status'] === 'active';
+        flash($n ? 'success' : 'info', $n
+            ? "Updated $n " . ($n === 1 ? 'answer' : 'answers') . ' in the draft.' . ($published ? ' Check it, then press Publish changes: the client sees the published version until then.' : '')
+            : 'The draft already shows the current answers.');
+        redirect("/documents/$id");
     }
 
     /** Where an overview action goes back to: the client's Documents page, or the document (back=doc). */

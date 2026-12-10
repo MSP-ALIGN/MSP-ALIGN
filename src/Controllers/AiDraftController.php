@@ -18,8 +18,8 @@ use Align\View;
  * facts the review read; from a client document, update it with AI, either keeping its own structure and wording or
  * moving it onto one of Align's templates. A draft from a review is a new document (a Draft, not shared in the
  * portal). 2.38.1 An update goes into the same document when it is a Draft page (a new version; the old text stays in
- * its history), else into the one Draft copy written from it, else a new copy: an Active document or an uploaded file
- * is never changed. Techs and admins.
+ * its history). (2.47.0) A published page is updated in its own working draft too (its published text changes only
+ * when someone publishes); an uploaded file is never changed: its update is a Draft page copy. Techs and admins.
  *
  * Security assumptions: every handler checks the role first (Auth::requireRole('tech')); POSTs are CSRF-checked by
  * the router. The client comes from the URL and must exist (ClientController::load); a review and a source document
@@ -134,7 +134,8 @@ final class AiDraftController
 
     /**
      * Writes the updated document (post mode refresh or move) and opens it. 2.38.1 Into this document when it is a
-     * Draft page, else into its Draft copy, else a new draft (Draft::target / Draft::put). Techs and admins; audited.
+     * page (its working draft, 2.47.0), else into an uploaded file's Draft copy, else a new draft (Draft::target /
+     * Draft::put). Techs and admins; audited.
      */
     public static function update(int $id, int $did): void
     {
@@ -183,10 +184,11 @@ final class AiDraftController
         $from = $review ? ' (review #' . (int) $review['id'] . ')' : '';
         $note = $tpl ? "AI: #$did {$doc['title']} moved onto template {$tpl['name']}$from" : Draft::changeNote("AI update$from", $body);
         $read = $target ? (int) $target['version'] : null; // 2.38.1 edits made while AI wrote are never replaced
+        $readBody = $target ? (string) $target['body_html'] : null; // (2.47.0) only a change to the text counts
         try {
             [$new, $how] = $tpl
-                ? Draft::put($client, $doc, $body, (int) $tpl['id'], $note, (string) $tpl['name'], (string) $tpl['category'], $read)
-                : Draft::put($client, $doc, $body, null, $note, (string) $doc['title'], (string) $doc['category'], $read);
+                ? Draft::put($client, $doc, $body, (int) $tpl['id'], $note, (string) $tpl['name'], (string) $tpl['category'], $read, $readBody)
+                : Draft::put($client, $doc, $body, null, $note, (string) $doc['title'], (string) $doc['category'], $read, $readBody);
         } catch (AiException $e) {
             self::failed($client, (string) $doc['title'], $e);
             redirect("/clients/$id/documents");
@@ -228,13 +230,15 @@ final class AiDraftController
 
     /**
      * Opens the draft with a reminder to check it. 2.38.1 $how (Draft::put): 'updated' this document, 'copy' its
-     * existing draft copy, 'new' a new draft document, 'changed' a new one because the draft was edited meanwhile.
+     * existing draft copy, 'new' a new draft document, 'changed' a new one because the draft was edited meanwhile,
+     * (2.47.0) 'kept' the document was edited meanwhile, so AI's version is in its history only.
      */
     private static function done(int $new, string $how = 'new'): never
     {
         $check = ' Check every part and fill in each [To confirm: …] before you publish it.';
         flash('success', match ($how) {
-            'updated' => 'AI updated this draft.' . $check . ' The text before is in its history: Restore puts it back.',
+            'updated' => 'AI updated the draft.' . $check . ' The text before is in its history: Restore puts it back.',
+            'kept' => 'The draft was edited while AI was writing, so your edits were kept and AI\'s version was saved in the history: in History, under Show all saves, press Restore on it to use it.',
             'copy' => 'AI updated the draft copy of this document (the document itself isn\'t changed).' . $check . ' The text before is in its history.',
             'changed' => 'The draft was edited while AI was writing, so AI\'s version was saved as a new draft document and the edits were kept.' . $check,
             default => 'AI wrote a new draft document.' . $check . ' It isn\'t shared in the portal.',

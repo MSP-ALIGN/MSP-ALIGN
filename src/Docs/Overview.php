@@ -12,8 +12,8 @@ use Align\DB;
  * the client's frameworks), where each stands and what to do next, and "Reviewed, no changes" for an Active one.
  *
  * Next actions, in order: no document → fill the form (a draft from the template); a Draft with blanks → fill the
- * blanks; a Draft without → make it Active; an Active one whose answers changed since it was filled → update
- * available; review overdue or due within Tasks::SOON_DAYS → review it; otherwise up to date.
+ * blanks; a Draft without → ready to publish; a published one whose draft hasn't the changed answers yet → update
+ * available; (2.47.0) a published one with unpublished changes → publish them; review overdue or due within Tasks::SOON_DAYS → review it; otherwise up to date.
  *
  * "Reviewed, no changes" moves the document's next review date on by the client's policy review interval (its
  * policy_review task, else 12 months) and adds a history entry. When every required document exists, is Active and
@@ -75,7 +75,9 @@ final class Overview
                 $r['doc']['owner_id'] = $d['owner_id'] ?? null;
                 $r['doc']['owner_name'] = $d['owner_name'] ?? null;
                 $r['doc']['blanks'] = Blanks::count($body);
-                $r['doc']['stale'] = $r['doc']['status'] === 'active' ? Fields::staleFor($body, $clientId) : [];
+                // (2.47.0) an update goes into the working draft, so it's the draft that is checked: once the draft
+                // has the new answers, the next step is publishing it
+                $r['doc']['stale'] = $r['doc']['status'] === 'active' ? Fields::staleFor((string) ($d['body_html'] ?? ''), $clientId) : [];
             }
             $r['action'] = self::action($r['doc'], $today, $soon);
         }

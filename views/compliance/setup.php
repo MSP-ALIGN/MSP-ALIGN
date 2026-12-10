@@ -114,7 +114,7 @@ $badge = function (string $s) use ($st): string {
     <?php $word = \Align\Docs\Related::word((string) $fw['slug']); /* (2.40.0 review) the same wording as the checklist (2.38.2) */ ?>
     <?= \Align\View::fetch('documents/_related', ['client' => $client, 'rows' => $related, 'heading' => 'Documents for ' . $fw['name'],
         'word' => $word, 'note' => \Align\Docs\Related::FRAMEWORK_NOTE[(string) $fw['slug']] ?? null,
-        'intro' => ($word === 'expected' ? 'The written documents usually expected for ' : 'The written documents ') . $fw['name'] . ($word === 'expected' ? '' : ' calls for') . '. Create each from its template, fill in the blanks and make it Active.',
+        'intro' => ($word === 'expected' ? 'The written documents usually expected for ' : 'The written documents ') . $fw['name'] . ($word === 'expected' ? '' : ' calls for') . '. Create each from its template, fill in the blanks and publish it.',
         'none' => 'Optional documents that cover some of its items.', 'canEdit' => $canEdit, 'ai' => $canEdit && \Align\Ai\Ai::usable('drafts'),
         'review' => $canEdit ? \Align\Docs\Related::reviewFor($id) : 0]) ?>
     <a class="btn btn-primary" href="<?= e("$base?step=5") ?>">Continue <i class="fas fa-arrow-right ms-1"></i></a>

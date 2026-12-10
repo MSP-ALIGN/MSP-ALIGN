@@ -85,13 +85,13 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
       <i class="fas fa-arrows-rotate"></i>
       <span class="me-auto"><b><?= $doc['status'] === 'active' ? 'Update available' : 'Answers changed' ?>:</b>
         <?= e(implode('; ', array_map(fn($k, $c) => \Align\Docs\Fields::FIELDS[$k][0] . ': ' . $c[0] . ' → ' . $c[1], array_keys($stale), $stale))) ?>.
-        <?= $doc['status'] === 'active' ? '<span class="small">This published document stays as it is; the update goes into a draft.</span>' : '' ?></span>
-      <?php if ($canEdit): ?><form method="post" action="/documents/<?= $id ?>/fields"><?= csrf_field() ?><button class="btn btn-sm btn-warning"><?= $doc['status'] === 'active' ? 'Make a draft with the update' : 'Update this draft' ?></button></form><?php endif; ?>
+        <?= $doc['status'] === 'active' ? '<span class="small">The update goes into the draft; the client sees the published version until you publish.</span>' : '' ?></span>
+      <?php if ($canEdit): ?><form method="post" action="/documents/<?= $id ?>/fields"><?= csrf_field() ?><button class="btn btn-sm btn-warning">Update the draft</button></form><?php endif; ?>
     </div>
   <?php endif; ?>
   <?php if ($client && $rebuildable && $canEdit): /* 2.41.0 made before its template had named fields */ ?>
     <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" data-rebuild>
-      <i class="fas fa-list-check"></i><span class="me-auto">This document was made before its template had a form. <b>Rebuild with form</b> makes a new draft from the template with the client's answers; this one is kept as it is.</span>
+      <i class="fas fa-list-check"></i><span class="me-auto">This document was made before its template had a form. <b>Rebuild with form</b> rebuilds the draft from the template with the client's answers; the text before stays in its history<?= $doc['status'] === 'active' ? ' and the client sees the published version until you publish' : '' ?>.</span>
       <a class="btn btn-sm btn-primary" href="/clients/<?= (int) $client['id'] ?>/document-answers?rebuild=<?= $id ?>">Rebuild with form</a>
     </div>
   <?php endif; ?>
@@ -156,9 +156,9 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
             <?php if ($canEdit && $doc['client_id']): ?>
               <div class="px-3 pt-2 small">
                 <?php if (($factCount ?? 0) > 0): ?>
-                  <button type="button" class="btn btn-xs btn-default" id="doc-fill-facts"><i class="fas fa-id-badge me-1"></i>Fill from client details</button>
+                  <button type="button" class="btn btn-xs btn-default" id="doc-fill-facts"><i class="fas fa-id-badge me-1"></i>Fill names from the answers</button>
                 <?php else: ?>
-                  <a href="/clients/<?= (int) $doc['client_id'] ?>/documents#doc-facts"><i class="fas fa-id-badge me-1"></i>Add client details</a> <span class="text-muted">to fill the security lead and other roles in every document.</span>
+                  <a href="/clients/<?= (int) $doc['client_id'] ?>/document-answers"><i class="fas fa-id-badge me-1"></i>Fill in the answers for documents</a> <span class="text-muted">to fill the security lead and other roles in every document.</span>
                 <?php endif; ?>
               </div>
             <?php endif; ?>
