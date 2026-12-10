@@ -115,6 +115,18 @@ document.addEventListener('DOMContentLoaded', () => {
   if (!app) return;
 
   // ---- Document editor ---------------------------------------------------------
+  // (2.46.0) A signed document opens on the signed text; Edit (or someone else changing the text) swaps in the editor
+  const leaveSigned = (focus) => {
+    const signed = document.getElementById('doc-signed');
+    if (!signed || signed.classList.contains('d-none')) return;
+    signed.classList.add('d-none');
+    document.getElementById('doc-editor-wrap').classList.remove('d-none');
+    const guide = document.getElementById('doc-guide');
+    if (guide) guide.classList.remove('d-none');
+    if (focus) quill.focus();
+  };
+  const editSigned = document.querySelector('[data-doc-edit]');
+  if (editSigned) editSigned.addEventListener('click', () => leaveSigned(true));
   const id = app.dataset.id;
   const csrf = app.dataset.csrf;
   let version = parseInt(app.dataset.version, 10);
@@ -295,6 +307,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return false;
     }
     const sel = quill.getSelection();
+    if (!j.signed) leaveSigned(false); // (2.46.0) changed since it was signed: the signed text is no longer current
     setHtml(j.body);
     renderGuide(); // (2.39.0) a silent load fires no text-change
     if (sel) quill.setSelection(Math.min(sel.index, quill.getLength() - 1), 0, 'silent');

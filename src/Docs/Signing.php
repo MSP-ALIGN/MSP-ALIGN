@@ -167,6 +167,37 @@ final class Signing
     }
 
     /**
+     * 2.46.0 The document's body with its approval block filled in with the signatures (SignBlock::signedHtml), when
+     * its current text is what was signed: the newest completed signature request for a written document whose
+     * content fingerprint matches. Null otherwise (not signed, changed since, an uploaded file, or a request from
+     * before 2.38.1 that printed no approval block). For the document page and its printouts (staff and portal).
+     */
+    public static function signedBody(array $doc): ?string
+    {
+        if (($doc['kind'] ?? 'page') === 'file' || empty($doc['id'])) {
+            return null;
+        }
+        $r = DB::one("SELECT id, doc_content_hash, countersign_signature, sign_slots FROM doc_sign_requests WHERE document_id = ? AND kind = 'signature' AND status = 'completed'
+            AND sign_slots IS NOT NULL ORDER BY id DESC LIMIT 1", [(int) $doc['id']]);
+        if (!$r || !hash_equals((string) $r['doc_content_hash'], self::contentHash($doc))) {
+            return null;
+        }
+        $signed = [];
+        foreach (array_values(self::signers((int) $r['id'])) as $i => $s) {
+            if ($s['status'] === 'signed' && is_array($s['sig'])) {
+                $signed[] = ['who' => $i, 'label' => null, 'name' => (string) $s['name'], 'sig' => $s['sig']]; // name as sent (as the PDF matched it)
+            }
+        }
+        if ($cs = json_decode((string) $r['countersign_signature'], true)) {
+            $signed[] = ['who' => 'counter', 'label' => 'Countersigned by', 'sig' => $cs];
+        }
+        // (2.46.0 review) a filled-in name is matched only when the PDF did (a slot whose name was left as written), so
+        // the page puts the signatures where the signed PDF has them
+        $matched = (bool) array_filter((array) json_decode((string) $r['sign_slots'], true), fn($sl) => is_array($sl) && isset($sl['name'][2]) && (float) $sl['name'][2] === 0.0);
+        return $signed ? SignBlock::signedHtml((string) $doc['body_html'], $signed, $doc['review_due'] ?? null, $matched) : null;
+    }
+
+    /**
      * Why a document can't be sent for signature, or null. Plain text for the person. (2.34.0) $what names the
      * action in the sentences ("sent for signature", or "sent to acknowledge" for Docs\Acknowledging); it's always a
      * fixed phrase from code.
@@ -257,7 +288,9 @@ final class Signing
             return ['file' => $doc['file_name'], 'name' => (string) $doc['file_orig'], 'hash' => hash('sha256', $bytes), 'pages' => $pages];
         }
         $client = $doc['client_name'] ?? DB::value('SELECT name FROM clients WHERE id = ?', [$doc['client_id']]);
-        $sign = $people ? ['block' => SignBlock::find((string) $doc['body_html'], $doc['review_due'] ?? null), 'people' => $people] : null;
+        // 2.46.0 the signers' names, so a block filled in with one of them by hand is still theirs
+        $names = $people ? array_column(array_filter($people, fn($p) => is_int($p['who'])), 'name', 'who') : [];
+        $sign = $people ? ['block' => SignBlock::find((string) $doc['body_html'], $doc['review_due'] ?? null, $names), 'people' => $people] : null;
         $slots = [];
         $bytes = PdfRender::document((string) $doc['title'], trim($client . ' · Version ' . (int) $doc['version'] . ' · ' . Fmt::date(time(), 'long'), ' ·'),
             (string) $doc['body_html'], 'Confidential — prepared for ' . $client, $sign, $slots);
@@ -309,7 +342,7 @@ final class Signing
             throw new \InvalidArgumentException('Email isn\'t set up (Integrations → Email), so the signing links can\'t be sent.');
         }
         // 2.38.1 each signer (in order) and the countersigner get a blank in the document's approval block
-        $people = array_map(fn($i) => ['who' => $i, 'label' => null], array_keys(array_values($signers)));
+        $people = array_map(fn($i, $s) => ['who' => $i, 'label' => null, 'name' => $s['name']], array_keys(array_values($signers)), array_values($signers)); // 2.46.0 name
         if (!empty($opt['countersign'])) {
             $people[] = ['who' => 'counter', 'label' => 'Countersigned by'];
         }

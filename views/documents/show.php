@@ -7,6 +7,15 @@ if ($client) {
 }
 $id = (int) $doc['id'];
 $kindLabel = ['auto' => 'Autosave', 'manual' => 'Saved version', 'restore' => 'Restored', 'created' => 'Created'];
+// 2.46.0 the current text is signed: the page opens on it with the signatures in its approval block; Edit shows the editor
+$signedBody = $client ? \Align\Docs\Signing::signedBody($doc) : null;
+$signedReq = null;
+foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
+    if ($sr['status'] === 'completed') {
+        $signedReq = $sr;
+        break;
+    }
+}
 ?>
 <h1 class="visually-hidden"><?= e($doc['title']) ?></h1>
 <div id="doc-app" data-id="<?= $id ?>" data-version="<?= (int) $doc['version'] ?>" data-can-edit="<?= $canEdit ? '1' : '0' ?>" data-csrf="<?= e(csrf_token()) ?>">
@@ -89,7 +98,20 @@ $kindLabel = ['auto' => 'Autosave', 'manual' => 'Saved version', 'restore' => 'R
             </div>
           </div>
         </div>
-        <div id="doc-editor" class="doc-editor"></div>
+        <?php if ($signedBody !== null): ?>
+          <div id="doc-signed" class="px-3 pb-3" data-doc-signed>
+            <div class="alert alert-success d-flex flex-wrap align-items-center gap-2 small mb-3">
+              <i class="fas fa-file-signature"></i>
+              <span class="me-auto">Signed by <?= e(implode(', ', array_column(array_filter($signedReq['signers'] ?? [], fn($s) => $s['status'] === 'signed'), 'name'))) ?><?= !empty($signedReq['countersign_name']) ? ', countersigned by ' . e($signedReq['countersign_name']) : '' ?><?= !empty($signedReq['completed_at']) ? ' on ' . e(fmt_date($signedReq['completed_at'])) : '' ?>. This is the text they signed.</span>
+              <?php if ($canEdit): ?><button type="button" class="btn btn-sm btn-default" data-doc-edit><i class="fas fa-pen me-1"></i>Edit</button><?php endif; ?>
+            </div>
+            <div class="doc-readonly doc-signed-view"><?= $signedBody /* cleaned when saved; signers' text escaped */ ?></div>
+          </div>
+        <?php endif; ?>
+        <div id="doc-editor-wrap" class="<?= $signedBody !== null ? 'd-none' : '' ?>">
+          <?php if ($signedBody !== null): ?><div class="alert alert-warning small mx-3 mb-2"><i class="fas fa-triangle-exclamation me-1"></i>This text is signed. Changing it means sending it for signature again; the signed copy is kept.</div><?php endif; ?>
+          <div id="doc-editor" class="doc-editor"></div>
+        </div>
         <?php /* Cleaned by Docs\Html::clean when saved; docs.js hands it to the editor */ ?>
         <template id="doc-initial"><?= $doc['body_html'] ?></template>
       </div>
@@ -98,7 +120,7 @@ $kindLabel = ['auto' => 'Autosave', 'manual' => 'Saved version', 'restore' => 'R
     <div class="col-xl-3">
       <?php /* 2.39.0 Blanks left to fill and the section outline: docs.js reads them from the editor (no server data
          but whether the client has details to fill with) and keeps them current as the document changes */ ?>
-      <div class="card card-dark doc-guide" id="doc-guide" data-client="<?= (int) ($doc['client_id'] ?? 0) ?>" data-facts="<?= (int) ($factCount ?? 0) ?>">
+      <div class="card card-dark doc-guide<?= $signedBody !== null ? ' d-none' : '' /* 2.46.0 nothing to fill in signed text; shown with Edit */ ?>" id="doc-guide" data-client="<?= (int) ($doc['client_id'] ?? 0) ?>" data-facts="<?= (int) ($factCount ?? 0) ?>">
         <div class="card-header py-2 d-flex align-items-center">
           <ul class="nav nav-pills nav-sm doc-guide-tabs" role="tablist">
             <li class="nav-item"><button type="button" class="nav-link active py-1 px-2" data-bs-toggle="pill" data-bs-target="#doc-guide-blanks" role="tab" aria-selected="true"><i class="fas fa-pen-to-square me-1"></i>Blanks <span class="badge text-bg-warning ms-1" id="doc-blank-count">0</span></button></li>

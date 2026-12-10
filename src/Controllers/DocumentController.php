@@ -374,7 +374,10 @@ final class DocumentController
         ]);
     }
 
-    /** The current content as JSON (to load another editor's version). Any signed-in staff user. */
+    /**
+     * The current content as JSON (to load another editor's version). Any signed-in staff user. (2.46.0) 'signed':
+     * whether the current text is still what was signed, so a page open on the signed text leaves it when it isn't.
+     */
     public static function content(int $id): void
     {
         Auth::require();
@@ -384,7 +387,8 @@ final class DocumentController
         }
         self::json(['version' => (int) $doc['version'], 'title' => $doc['title'], 'body' => $doc['body_html'],
             'category' => $doc['category'], 'status' => $doc['status'], 'review_due' => $doc['review_due'],
-            'updated_by' => $doc['updated_by_name'], 'updated_ago' => rel_time($doc['updated_at'])]);
+            'updated_by' => $doc['updated_by_name'], 'updated_ago' => rel_time($doc['updated_at']),
+            'signed' => !empty($doc['client_id']) && \Align\Docs\Signing::signedBody($doc) !== null]);
     }
 
     /** One saved version, read-only. Any signed-in staff user; $vid must belong to $id. The view is audited. */

@@ -23,5 +23,5 @@
 <?php if ($doc['kind'] === 'file'): // 2.20.0 an uploaded file ?>
 <div class="card"><div class="card-body"><?= \Align\View::fetch('documents/_file_body', ['src' => '/portal/documents/' . (int) $doc['id'] . '/file', 'f' => $doc]) ?></div></div>
 <?php else: ?>
-<div class="card"><div class="card-body doc-print portal-doc"><?= $doc['body_html'] ?></div></div>
+<div class="card"><div class="card-body doc-print portal-doc"><?= \Align\Docs\Signing::signedBody($doc) ?? $doc['body_html'] /* 2.46.0 signatures in the approval block once signed */ ?></div></div>
 <?php endif; ?>
