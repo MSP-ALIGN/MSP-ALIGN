@@ -101,6 +101,7 @@ try:
     q("insert into documents (client_id, title, category, status, body_html, version) values (%s, %s, 'policy', 'active', %s, 2)",
       C, "Zz234ack Acceptable <Use> Policy", "<h1>Acceptable use</h1><p>Zz234ack staff lock their screens.</p>")
     P = q("select id from documents where title = 'Zz234ack Acceptable <Use> Policy'")[0]["id"]
+    q("update documents set published_html = body_html, published_version = 2 where id = %s", P)  # 2.47.0 published v2
     q("insert into documents (client_id, title, category, status, body_html) values (%s, 'Zz234ack Draft', 'policy', 'draft', '<p>x</p>')", C)
     DRAFT = q("select id from documents where title = 'Zz234ack Draft'")[0]["id"]
     q("insert into documents (client_id, title, category, status, body_html) values (%s, 'Zz234ack Other client policy', 'policy', 'active', '<p>Other</p>')", OTHER)
@@ -123,7 +124,7 @@ try:
     vt = viewer.get(B + f"/documents/{P}").text
     ok("Ask staff to acknowledge" not in vt and "modal-send-ack" not in vt, "viewers don't get the button")
     ok(post(f"/documents/{P}/acknowledgments", {"people[]": [str(AV)]}, s=viewer).status_code == 403, "viewers can't ask (403)")
-    ok("Set the document to Active before sending it for acknowledgment" in flash(ask(DRAFT, [AV]).text), "a draft can't be sent")
+    ok("Publish the document before sending it for acknowledgment" in flash(ask(DRAFT, [AV]).text), "a draft can't be sent")
     ok("Choose at least one person" in flash(ask(P, [CA], "not-an-address").text) and not q("select 1 from doc_sign_requests where document_id = %s", P),
        "another client's contact and an invalid address leave nobody: nothing is sent")
     ok("Choose at least one person" in flash(ask(ODOC, [AV]).text), "this client's contact can't be asked on another client's document")
@@ -286,6 +287,8 @@ try:
     before = len(mails())
     v = q("select version from documents where id = %s", P)[0]["version"]
     tech.post(B + f"/documents/{P}/save", data={"_csrf": csrf(tech, f"/documents/{P}"), "base_version": str(v), "body": "<h1>Acceptable use</h1><p>Zz234ack new wording.</p>"})
+    ok("data-needs-ack-again" not in tech.get(B + f"/documents/{P}").text, "(2.47.0) an edit is a draft: nobody needs to acknowledge it again until it's published")
+    tech.post(B + f"/documents/{P}/publish", data={"_csrf": csrf(tech, f"/documents/{P}"), "base_version": str(v + 1), "note": ""})
     t = tech.get(B + f"/documents/{P}").text
     ok("data-needs-ack-again" in t and f"/acknowledgments/{R['id']}/again" in t and f'id="modal-add-ack-{R["id"]}"' not in t and len(mails()) == before,
        "after a change it needs acknowledging again (no Add people); nothing is emailed")

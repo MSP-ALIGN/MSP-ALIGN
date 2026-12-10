@@ -357,11 +357,11 @@ final class DocumentFormController
             return [$newId, true];
         });
         if (!$draftId) {
-            flash('info', 'That document is no longer Active.');
+            flash('info', 'That document is no longer published.');
             redirect("/documents/$id");
         }
         Audit::log('document.answers_update', "{$client['name']}: #$id → #$draftId" . ($made ? ' (new draft)' : ''));
-        flash('success', $made ? 'A draft with the new answers was made. The Active document stays as it is until you make the draft Active.' : 'The draft made from this document now has the new answers.');
+        flash('success', $made ? 'A draft with the new answers was made. The published document stays as it is until you publish the draft.' : 'The draft made from this document now has the new answers.');
         redirect("/documents/$draftId");
     }
 
@@ -378,7 +378,7 @@ final class DocumentFormController
         $doc = self::doc($id);
         $client = ClientController::load((int) $doc['client_id']);
         if ($doc['status'] !== 'active') {
-            flash('info', 'Only an Active document can be marked reviewed. Make it Active first.');
+            flash('info', 'Only a published document can be marked reviewed. Publish it first.');
             redirect(self::back($doc));
         }
         [$next, $done] = Overview::reviewed($doc);

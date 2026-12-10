@@ -1,14 +1,21 @@
 <?php
 use Align\Compliance\Compliance;
 use Align\Docs\Documents;
+use Align\Docs\Publishing;
 
 if ($client) {
     require __DIR__ . '/../partials/client_header.php';
 }
 $id = (int) $doc['id'];
-$kindLabel = ['auto' => 'Autosave', 'manual' => 'Saved version', 'restore' => 'Restored', 'created' => 'Created'];
-// 2.46.0 the current text is signed: the page opens on it with the signatures in its approval block; Edit shows the editor
-$signedBody = $client ? \Align\Docs\Signing::signedBody($doc) : null;
+$kindLabel = ['auto' => 'Autosave', 'manual' => 'Saved', 'restore' => 'Restored', 'created' => 'Created', 'upload' => 'Uploaded', 'publish' => 'Published'];
+// 2.47.0 the working draft against the published text (Docs\Publishing)
+$pending = Publishing::pending($doc);
+$pubN = Publishing::number($doc);
+$archived = $doc['status'] === 'archived';
+$signedEver = (bool) array_filter($signatures ?? [], fn($sr) => $sr['status'] === 'completed');
+// 2.46.0 the current text is signed: the page opens on it with the signatures in its approval block; Edit shows the
+// editor. (2.47.0) Only while the draft is the published text: with unpublished changes the editor opens on them.
+$signedBody = $client && !$pending ? \Align\Docs\Signing::signedBody($doc) : null;
 $signedReq = null;
 foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
     if ($sr['status'] === 'completed') {
@@ -24,9 +31,13 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
       <?php if ($client): ?><a href="/clients/<?= (int) $client['id'] ?>/documents">Documents</a><?php else: ?><a href="/documents">Documents</a> · <span class="text-muted">Internal</span><?php endif; ?> /
     </div>
     <div class="doc-presence me-3" id="doc-presence" aria-live="polite"></div>
+    <span class="badge text-bg-<?= $pending ? 'warning' : Publishing::LABELS[$doc['status']][1] ?> me-2" id="doc-pub-state" data-status="<?= e($doc['status']) ?>"><?= e(Publishing::label($doc)) ?></span>
     <span class="doc-save-state small me-3" id="doc-state"><?= $canEdit ? 'All changes saved' : 'Read-only' ?></span>
+    <?php if ($canEdit && !$archived): /* 2.47.0 the one way to change what the client sees */ ?>
+      <button type="button" class="btn btn-sm btn-primary me-2" id="doc-publish-btn" data-bs-toggle="modal" data-bs-target="#modal-publish"
+        data-needs-changes="<?= $doc['status'] === 'active' ? '1' : '0' ?>" <?= $doc['status'] === 'active' && !$pending ? 'disabled' : '' ?>><i class="fas fa-upload me-1"></i><?= $doc['status'] === 'active' ? 'Publish changes' : 'Publish' ?></button>
+    <?php endif; ?>
     <div class="btn-group btn-group-sm">
-      <?php if ($canEdit): ?><button type="button" class="btn btn-default" data-bs-toggle="modal" data-bs-target="#modal-checkpoint"><i class="fas fa-bookmark me-1"></i>Save version</button><?php endif; ?>
       <a class="btn btn-default" href="/documents/<?= $id ?>/print" target="_blank"><i class="fas fa-print me-1"></i>Print / PDF</a>
       <?php if ($canEdit && $client && $doc['status'] === 'active' && \Align\Ai\Ai::usable('compliance')): /* 2.30.0 */ ?><a class="btn btn-default" href="/clients/<?= (int) $client['id'] ?>/ai-reviews?doc=<?= $id ?>"><i class="fas fa-wand-magic-sparkles me-1"></i>Review with AI</a><?php endif; ?>
       <?php if ($canEdit && $client && $doc['status'] !== 'archived' && \Align\Ai\Ai::usable('drafts')): /* 2.30.0 */ ?><a class="btn btn-default" href="/clients/<?= (int) $client['id'] ?>/ai-drafts/<?= $id ?>"><i class="fas fa-file-pen me-1"></i>Update with AI</a><?php endif; ?>
@@ -34,13 +45,19 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
         <div class="btn-group">
           <button class="btn btn-default dropdown-toggle" data-bs-toggle="dropdown" aria-label="More"><i class="fas fa-ellipsis-vertical"></i></button>
           <div class="dropdown-menu dropdown-menu-end">
+            <?php if ($client && $doc['status'] === 'active'): /* 2.47.0 the yearly review, from the document too */ ?>
+              <form method="post" action="/documents/<?= $id ?>/reviewed"><?= csrf_field() ?><input type="hidden" name="back" value="doc"><button class="dropdown-item" data-reviewed><i class="fas fa-fw fa-calendar-check me-2"></i>Mark reviewed (no changes)</button></form>
+            <?php endif; ?>
+            <form method="post" action="/documents/<?= $id ?>/archive"><?= csrf_field() ?><input type="hidden" name="archived" value="<?= $archived ? '0' : '1' ?>">
+              <button class="dropdown-item"<?= $archived ? '' : ' data-confirm="' . e('Archive this document? It leaves the client portal and the lists of current documents. You can restore it later.') . '" data-confirm-danger="0" data-confirm-ok="Archive"' ?>><i class="fas fa-fw fa-box-archive me-2"></i><?= $archived ? 'Restore from the archive' : 'Archive' ?></button></form>
+            <div class="dropdown-divider"></div>
             <?php if (\Align\Auth::can('admin')): ?>
               <form method="post" action="/documents/templates"><?= csrf_field() ?><input type="hidden" name="from_document" value="<?= $id ?>"><button class="dropdown-item"><i class="fas fa-fw fa-shapes me-2"></i>Save as a new template</button></form>
             <?php endif; ?>
             <?php if (\Align\Auth::can('admin')): ?>
               <a class="dropdown-item text-danger" href="#" data-bs-toggle="modal" data-bs-target="#modal-delete-doc"><i class="fas fa-fw fa-trash me-2"></i>Delete…</a>
             <?php else: ?>
-              <span class="dropdown-item-text small text-muted">To remove it, set the status to Archived.<br>Only an admin can delete it.</span>
+              <span class="dropdown-item-text small text-muted">To remove it, archive it.<br>Only an admin can delete it.</span>
             <?php endif; ?>
           </div>
         </div>
@@ -54,12 +71,21 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
     <button type="button" class="btn btn-sm btn-default ms-2" id="doc-keep-mine">Keep mine (overwrite)</button>
   </div>
   <div class="alert alert-danger d-none" id="doc-error" role="alert"></div>
+  <?php if ($pending): /* 2.47.0 */ ?>
+    <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2" data-pending-banner>
+      <i class="fas fa-pen-ruler"></i>
+      <span class="me-auto"><b>Unpublished changes.</b> <?= $client ? 'The client portal, printouts and signing' : 'Printouts' ?> still use v<?= $pubN ?><?= $doc['published_at'] ? ', published ' . e(fmt_date($doc['published_at'])) : '' ?><?= $signedEver ? '. It\'s signed: publishing these changes means signing it again' : '' ?>.</span>
+      <a class="btn btn-sm btn-default" href="/documents/<?= $id ?>/print?draft=1" target="_blank"><i class="fas fa-print me-1"></i>Print the draft</a>
+      <?php if ($canEdit): ?><form method="post" action="/documents/<?= $id ?>/discard" data-doc-versioned><?= csrf_field() ?><input type="hidden" name="base_version" value="<?= (int) $doc['version'] ?>">
+        <button class="btn btn-sm btn-default" data-confirm="<?= e('Discard the unpublished changes and go back to v' . $pubN . '? The changes are kept in the history.') ?>" data-confirm-ok="Discard changes"><i class="fas fa-rotate-left me-1"></i>Discard changes</button></form><?php endif; ?>
+    </div>
+  <?php endif; ?>
   <?php if ($client && $stale): /* 2.41.0 answers changed since this page was filled (untouched values only) */ ?>
     <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2" data-update-available>
       <i class="fas fa-arrows-rotate"></i>
       <span class="me-auto"><b><?= $doc['status'] === 'active' ? 'Update available' : 'Answers changed' ?>:</b>
         <?= e(implode('; ', array_map(fn($k, $c) => \Align\Docs\Fields::FIELDS[$k][0] . ': ' . $c[0] . ' → ' . $c[1], array_keys($stale), $stale))) ?>.
-        <?= $doc['status'] === 'active' ? '<span class="small">This Active document stays as it was approved; the update goes into a draft.</span>' : '' ?></span>
+        <?= $doc['status'] === 'active' ? '<span class="small">This published document stays as it is; the update goes into a draft.</span>' : '' ?></span>
       <?php if ($canEdit): ?><form method="post" action="/documents/<?= $id ?>/fields"><?= csrf_field() ?><button class="btn btn-sm btn-warning"><?= $doc['status'] === 'active' ? 'Make a draft with the update' : 'Update this draft' ?></button></form><?php endif; ?>
     </div>
   <?php endif; ?>
@@ -88,9 +114,7 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
               </select>
             </div>
             <div class="col-sm-4 mb-2">
-              <select class="form-select form-select-sm" id="doc-status" aria-label="Status" <?= $canEdit ? '' : 'disabled' ?>>
-                <?php foreach (Documents::STATUSES as $k => [$label]): ?><option value="<?= $k ?>" <?= $doc['status'] === $k ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?>
-              </select>
+              <div class="form-control form-control-sm bg-body-tertiary text-truncate" id="doc-status-label" title="<?= $canEdit ? e('Publish changes what the client sees; Archive is in the ⋯ menu') : '' ?>"><i class="fas fa-fw fa-circle-dot me-1 text-<?= Publishing::LABELS[$doc['status']][1] ?>"></i><?= e(Publishing::LABELS[$doc['status']][0]) ?><?= $pubN && $doc['kind'] === 'page' && $doc['status'] !== 'draft' ? ' v' . $pubN : '' ?></div>
             </div>
             <div class="col-sm-4 mb-2">
               <div class="input-group input-group-sm"><span class="input-group-text">Review by</span>
@@ -109,7 +133,7 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
           </div>
         <?php endif; ?>
         <div id="doc-editor-wrap" class="<?= $signedBody !== null ? 'd-none' : '' ?>">
-          <?php if ($signedBody !== null): ?><div class="alert alert-warning small mx-3 mb-2"><i class="fas fa-triangle-exclamation me-1"></i>This text is signed. Changing it means sending it for signature again; the signed copy is kept.</div><?php endif; ?>
+          <?php if ($signedBody !== null): ?><div class="alert alert-warning small mx-3 mb-2"><i class="fas fa-triangle-exclamation me-1"></i>This text is signed. Changes stay in the draft until you publish them; publishing them means signing it again. The signed copy is kept.</div><?php endif; ?>
           <div id="doc-editor" class="doc-editor"></div>
         </div>
         <?php /* Cleaned by Docs\Html::clean when saved; docs.js hands it to the editor */ ?>
@@ -149,15 +173,15 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
       <div class="card card-dark">
         <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-circle-info me-2"></i>Details</h3></div>
         <div class="card-body small">
-          <div class="mb-1"><span class="text-muted">Version</span> <b id="doc-version-label"><?= (int) $doc['version'] ?></b></div>
+          <div class="mb-1"><span class="text-muted">Published</span> <?php if ($pubN && $doc['status'] !== 'draft'): ?><b>v<?= $pubN ?></b><?= $doc['published_at'] ? ' · ' . e(fmt_date($doc['published_at'])) : '' ?><?php else: ?><span class="text-muted">not yet</span><?php endif; ?></div>
           <div class="mb-1"><span class="text-muted">Last saved</span> <span id="doc-updated"><?= e(rel_time($doc['updated_at'])) ?><?= $doc['updated_by_name'] ? ' by ' . e($doc['updated_by_name']) : '' ?></span></div>
           <div class="mb-1"><span class="text-muted">Created</span> <?= e(fmt_date($doc['created_at'])) ?><?= $doc['created_by_name'] ? ' by ' . e($doc['created_by_name']) : '' ?></div>
           <?php if ($doc['client_id']): ?><div><span class="text-muted">Client</span> <a href="/clients/<?= (int) $doc['client_id'] ?>"><?= e($doc['client_name']) ?></a></div>
             <div class="mt-2 pt-2 border-top d-flex align-items-center">
               <span class="me-auto"><i class="fas fa-door-open me-1 text-muted"></i>Client portal:
-                <b class="<?= $doc['portal_shared'] ? 'text-success' : 'text-muted' ?>"><?= $doc['portal_shared'] ? ($doc['status'] === 'active' ? 'Shared' : 'Shared once Active') : 'Not shared' ?></b></span>
+                <b class="<?= $doc['portal_shared'] ? 'text-success' : 'text-muted' ?>"><?= $doc['portal_shared'] ? ($doc['status'] === 'active' ? 'Shared' : 'Shared once published') : 'Not shared' ?></b></span>
               <?php if ($canEdit): ?><form method="post" action="/documents/<?= $id ?>/portal"><?= csrf_field() ?><input type="hidden" name="shared" value="<?= $doc['portal_shared'] ? '0' : '1' ?>">
-                <button class="btn btn-xs btn-default"<?= $doc['portal_shared'] ? '' : ' data-confirm="' . e('Share this document with ' . $doc['client_name'] . '\'s client portal? Their portal users who can see documents can read it' . ($doc['status'] === 'active' ? ' now.' : ' once it\'s Active.')) . '" data-confirm-danger="0" data-confirm-ok="Share"' ?>><?= $doc['portal_shared'] ? 'Hide' : 'Share' ?></button></form><?php endif; ?>
+                <button class="btn btn-xs btn-default"<?= $doc['portal_shared'] ? '' : ' data-confirm="' . e('Share this document with ' . $doc['client_name'] . '\'s client portal? Their portal users who can see documents can read it' . ($doc['status'] === 'active' ? ' now.' : ' once it\'s published.')) . '" data-confirm-danger="0" data-confirm-ok="Share"' ?>><?= $doc['portal_shared'] ? 'Hide' : 'Share' ?></button></form><?php endif; ?>
             </div>
           <?php endif; ?>
         </div>
@@ -185,33 +209,47 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
       <div class="card card-dark">
         <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-clock-rotate-left me-2"></i>History</h3></div>
         <ul class="list-group list-group-flush small doc-history" id="doc-history">
-          <?php foreach ($versions as $v): ?>
-            <li class="list-group-item py-2">
+          <?php $others = 0; foreach ($versions as $v): $pub = $v['kind'] === 'publish'; $others += $pub ? 0 : 1; /* 2.47.0 published versions first-class; other saves behind "Show all saves" */ ?>
+            <li class="list-group-item py-2<?= $pub ? '' : ' collapse doc-hist-more' ?>"<?= $pub ? ' data-hist-publish' : '' ?>>
               <a href="/documents/<?= $id ?>/versions/<?= (int) $v['id'] ?>" class="d-flex">
-                <span class="me-auto"><b>v<?= (int) $v['version'] ?></b> · <?= e($kindLabel[$v['kind']] ?? $v['kind']) ?></span>
+                <span class="me-auto"><?= $pub ? '<b>v' . (int) $v['pub_version'] . '</b> · Published' : e($kindLabel[$v['kind']] ?? $v['kind']) ?></span>
                 <span class="text-muted"><?= e(rel_time($v['saved_at'])) ?></span>
               </a>
-              <div class="text-muted"><?= e($v['saved_by_name'] ?? '') ?><?= $v['note'] && $v['kind'] !== 'auto' ? ' — ' . e($v['note']) : '' ?></div>
+              <div class="text-muted"><?= e($v['saved_by_name'] ?? '') ?><?= $v['note'] && $v['kind'] !== 'auto' ? ' — ' . e($pub ? (string) preg_replace('/^Published v\d+:?\s*/', '', (string) $v['note']) : $v['note']) : '' ?></div>
             </li>
           <?php endforeach; ?>
+          <?php if (!array_filter($versions, fn($v) => $v['kind'] === 'publish')): ?><li class="list-group-item py-2 text-muted"><?= $doc['kind'] === 'page' && $doc['status'] === 'draft' ? 'Not published yet.' : 'Published before versions were numbered; its saves are below.' ?></li><?php endif; ?>
         </ul>
-        <div class="card-footer small text-muted">Autosaves keep a snapshot every 10 minutes per editor. Use <b>Save version</b> to mark a milestone.</div>
+        <div class="card-footer small text-muted">
+          <?php if ($others): ?><button type="button" class="btn btn-link btn-sm p-0 mb-1" data-bs-toggle="collapse" data-bs-target=".doc-hist-more" aria-expanded="false">Show all saves (<?= $others ?>)</button><br><?php endif; ?>
+          Each publish is kept here. Autosaves are kept every 10 minutes per editor; restoring one puts it back into the draft.</div>
       </div>
     </div>
   </div>
 </div>
 
 <?php if ($canEdit): ?>
-<div class="modal fade" id="modal-checkpoint" tabindex="-1" aria-hidden="true">
+<?php if (!$archived): /* 2.47.0 Publish: the draft becomes what the client portal, printouts and signing use */ ?>
+<div class="modal fade" id="modal-publish" tabindex="-1" aria-labelledby="modal-publish-title" aria-hidden="true">
   <div class="modal-dialog"><div class="modal-content">
-    <div class="modal-header bg-dark"><h5 class="modal-title"><i class="fas fa-bookmark me-2"></i>Save a version</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
-    <div class="modal-body">
-      <label>Note <small class="text-muted">(optional)</small></label>
-      <input class="form-control" id="checkpoint-note" maxlength="255" placeholder="e.g. Approved by client 2026-09-30">
-    </div>
-    <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-primary" id="doc-checkpoint">Save version</button></div>
+    <form method="post" action="/documents/<?= $id ?>/publish" data-doc-versioned><?= csrf_field() ?><input type="hidden" name="base_version" value="<?= (int) $doc['version'] ?>">
+      <div class="modal-header bg-dark"><h5 class="modal-title" id="modal-publish-title"><i class="fas fa-upload me-2"></i>Publish v<?= (int) ($doc['published_version'] ?? 0) + 1 ?></h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body">
+        <p class="small"><?= $client ? 'The client portal' . ($doc['portal_shared'] ? '' : ' (once shared)') . ', printouts and signing will use this text.' : 'Printouts will use this text.' ?> The next review moves to <b><?= e(fmt_date(\Align\Docs\Overview::nextReview($doc['client_id'] ? (int) $doc['client_id'] : null))) ?></b>.</p>
+        <?php if ($signedEver): ?><div class="alert alert-warning small py-2"><i class="fas fa-file-signature me-1"></i>v<?= $pubN ?> is signed. Publishing changes it, so it will need signing again.</div><?php endif; ?>
+        <div class="alert alert-warning small py-2 d-none" data-publish-blanks></div>
+        <label class="form-label" for="publish-note">What changed? <small class="text-muted">(optional, kept in the history)</small></label>
+        <input class="form-control" id="publish-note" name="note" maxlength="200" placeholder="<?= $doc['status'] === 'active' ? 'e.g. Updated the backup section' : 'e.g. First version, approved by the client' ?>">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light me-auto" data-bs-dismiss="modal">Cancel</button>
+        <?php if ($client): ?><button class="btn btn-default" name="then" value="sign"><i class="fas fa-pen-nib me-1"></i>Publish and send for signature</button><?php endif; ?>
+        <button class="btn btn-primary"><i class="fas fa-upload me-1"></i><?= $signedEver || !$client ? 'Publish' : 'Publish only' ?></button>
+      </div>
+    </form>
   </div></div>
 </div>
+<?php endif; ?>
 <div class="modal fade" id="modal-delete-doc" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog"><div class="modal-content">
     <form method="post" action="/documents/<?= $id ?>/delete">

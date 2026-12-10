@@ -139,7 +139,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const $ = (sel) => document.getElementById(sel);
   const state = $('doc-state');
-  const fields = { title: $('doc-title'), category: $('doc-category'), status: $('doc-status'), review_due: $('doc-review') };
+  const fields = { title: $('doc-title'), category: $('doc-category'), review_due: $('doc-review') }; // (2.47.0) status: Publish / Archive
 
   /** The save state next to the title (text only; cls is one of our own text-* classes). */
   const setState = (text, cls) => {
@@ -199,7 +199,6 @@ document.addEventListener('DOMContentLoaded', () => {
       base_version: String(version),
       title: fields.title.value,
       category: fields.category.value,
-      status: fields.status.value,
       review_due: fields.review_due.value,
       body: getHtml(),
     };
@@ -212,7 +211,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showConflict(json);
       } else if (json.ok) {
         version = json.version;
-        $('doc-version-label').textContent = version;
+        if (typeof json.pending === 'boolean') setPending(json.pending, json.label);
         $('doc-updated').textContent = 'just now by you';
         hideConflict();
         $('doc-error').classList.add('d-none');
@@ -260,38 +259,70 @@ document.addEventListener('DOMContentLoaded', () => {
   quill.on('text-change', (delta, old, source) => { if (source === 'user') schedule(); });
   fields.title.addEventListener('input', () => schedule());
   ['category', 'review_due'].forEach((k) => fields[k].addEventListener('change', () => schedule(200)));
-  // (2.39.0) Making a document Active with blanks left asks first. While the dialog is open the select shows the
-  // old status again, so a save that runs meanwhile (autosave, Ctrl+S) can't send Active before the answer.
-  let statusWas = fields.status.value;
-  let asking = false;
-  fields.status.addEventListener('change', async () => {
-    if (asking) { fields.status.value = statusWas; return; } // arrow keys fire a change each: one dialog
-    const to = fields.status.value;
-    const n = to === 'active' && guide ? scanCount() : 0;
-    if (n && typeof alignConfirm === 'function') {
-      fields.status.value = statusWas;
-      asking = true;
-      const ok = await alignConfirm({ title: 'Make it Active with ' + n + (n === 1 ? ' blank' : ' blanks') + ' left to fill?',
-        text: 'Active documents show in the client portal when shared, and can be sent for signature. The Blanks list shows what’s left.', ok: 'Make Active', danger: false });
-      asking = false;
-      if (!ok) return;
-      fields.status.value = to;
-    }
-    statusWas = fields.status.value;
-    schedule(200);
+  // ---- (2.47.0) Publishing: the status line, and Publish / Discard posting the version the person saw ----------
+  const pubState = $('doc-pub-state');
+  const publishBtn = $('doc-publish-btn');
+  /** Shows whether the working draft differs from the published text (label: the server's status text). */
+  const setPending = (pending, label) => {
+    if (pubState && label) pubState.textContent = label;
+    if (pubState) pubState.classList.toggle('text-bg-warning', !!pending);
+    if (publishBtn && publishBtn.dataset.needsChanges === '1') publishBtn.disabled = !pending;
+    document.querySelectorAll('[data-unpublished-note]').forEach((n) => { n.hidden = !pending; }); // the signing dialogs
+  };
+  // Publish and Discard first save what's typed, then send the version that save made (the server refuses an older one)
+  document.querySelectorAll('form[data-doc-versioned]').forEach((form) => {
+    form.addEventListener('submit', async (e) => {
+      if (form.dataset.ready === '1') return;
+      e.preventDefault();
+      clearTimeout(timer);
+      // Save until nothing is left (typing during a save queues another one); about 10 seconds at most
+      for (let i = 0; (dirty || saving) && conflictVersion === null && i < 100; i++) {
+        if (!saving) await save(); else await new Promise((r) => setTimeout(r, 100));
+      }
+      clearTimeout(timer);
+      if (dirty || saving || conflictVersion !== null) return; // not saved: the state line or conflict bar says why
+      form.querySelectorAll('input[name="base_version"]').forEach((i) => { i.value = String(version); });
+      const n = guide ? scanCount() : 0;
+      const blanks = form.querySelector('[data-publish-blanks]');
+      if (blanks && n && !form.dataset.asked) { // (2.39.0) blanks left: say so once in the window, then publish on the next press
+        blanks.textContent = n + (n === 1 ? ' blank is' : ' blanks are') + ' still left to fill (see Blanks). Press Publish again to publish anyway.';
+        blanks.classList.remove('d-none');
+        form.dataset.asked = '1';
+        return;
+      }
+      form.dataset.ready = '1';
+      if (e.submitter && e.submitter.name) { // keep which button was pressed (then=sign)
+        const h = document.createElement('input');
+        h.type = 'hidden'; h.name = e.submitter.name; h.value = e.submitter.value;
+        form.appendChild(h);
+      }
+      form.submit();
+    });
   });
+  // Back from the browser's page cache: the forms must save and take the current version again
+  window.addEventListener('pageshow', (ev) => {
+    if (ev.persisted) document.querySelectorAll('form[data-doc-versioned]').forEach((f) => { delete f.dataset.ready; });
+  });
+  // Enter in "What changed?" publishes only (the first button in the window is "Publish and send for signature")
+  const pubNote = $('publish-note');
+  if (pubNote) {
+    pubNote.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' || ev.isComposing) return;
+      ev.preventDefault();
+      const only = pubNote.form && pubNote.form.querySelector('button.btn-primary[type="submit"], button.btn-primary:not([type])');
+      if (only) only.click();
+    });
+  }
+  // Opened from "Publish and send for signature": the signing window, once published
+  if (new URLSearchParams(window.location.search).get('sign') === '1' && window.bootstrap && document.getElementById('modal-send-sign')) {
+    window.bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-send-sign')).show();
+  }
 
   // Ctrl/Cmd+S saves immediately
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); clearTimeout(timer); save(); }
   });
 
-  const cp = $('doc-checkpoint');
-  if (cp) cp.addEventListener('click', () => {
-    clearTimeout(timer);
-    save({ checkpoint: true, note: $('checkpoint-note').value });
-    if (window.bootstrap && document.getElementById('modal-checkpoint')) window.bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-checkpoint')).hide();
-  });
 
   /**
    * Replaces the editor with the saved version (/content). auto (the live refresh) never replaces typing: when
@@ -313,11 +344,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (sel) quill.setSelection(Math.min(sel.index, quill.getLength() - 1), 0, 'silent');
     fields.title.value = j.title;
     fields.category.value = j.category;
-    fields.status.value = j.status;
-    statusWas = j.status; // (2.39.0) the status the Active question goes back to
+    if (typeof j.pending === 'boolean') setPending(j.pending, j.label); // (2.47.0)
     fields.review_due.value = j.review_due || '';
     version = j.version;
-    $('doc-version-label').textContent = version;
     $('doc-updated').textContent = j.updated_ago + (j.updated_by ? ' by ' + j.updated_by : '');
     dirty = false;
     hideConflict();
@@ -387,12 +416,8 @@ document.addEventListener('DOMContentLoaded', () => {
     blanks = found;
     $('doc-blank-count').textContent = String(found.length);
     $('doc-blank-count').className = 'badge ms-1 ' + (found.length ? 'text-bg-warning' : 'text-bg-success');
-    // The warnings in the Send for signature and acknowledgment dialogs (documents/_blank_warning)
-    document.querySelectorAll('[data-blank-warning]').forEach((w) => {
-      w.hidden = !found.length;
-      w.querySelector('[data-blank-n]').textContent = String(found.length);
-      w.querySelector('[data-blank-word]').textContent = found.length === 1 ? 'blank' : 'blanks';
-    });
+    // (2.47.0) The warnings in the Send for signature and acknowledgment dialogs count the published text, which is
+    // what they send (documents/_blank_warning): the editor's draft doesn't change them.
     const list = $('doc-blanks');
     list.replaceChildren();
     if (!found.length) {

@@ -34,9 +34,9 @@ $canFacts = Auth::can('tech');
             <?php if ($canFacts): ?>
               <?php if (!$d): ?><a class="btn btn-xs btn-primary" href="/clients/<?= (int) $client['id'] ?>/document-answers?template=<?= (int) $r['id'] ?>" data-fill-form>Fill the form</a>
               <?php elseif ($r['action'] === 'update'): ?><form method="post" action="/documents/<?= (int) $d['id'] ?>/fields" class="d-inline"><?= csrf_field() ?><button class="btn btn-xs btn-warning" title="<?= e(implode('; ', array_map(fn($k, $c) => \Align\Docs\Fields::FIELDS[$k][0] . ': ' . $c[0] . ' → ' . $c[1], array_keys($d['stale']), $d['stale']))) ?>">Make the update draft</button></form>
-              <?php elseif ($r['action'] === 'blanks' || $r['action'] === 'activate'): ?><a class="btn btn-xs btn-default" href="/documents/<?= (int) $d['id'] ?>">Open</a>
+              <?php elseif (in_array($r['action'], ['blanks', 'activate', 'publish'], true)): ?><a class="btn btn-xs btn-default" href="/documents/<?= (int) $d['id'] ?>">Open</a>
               <?php endif; ?>
-              <?php if ($d && $d['status'] === 'active'): /* (2.41.0 review) also with an update waiting */ ?><form method="post" action="/documents/<?= (int) $d['id'] ?>/reviewed" class="d-inline"><?= csrf_field() ?><button class="btn btn-xs btn-default" data-reviewed>Reviewed, no changes</button></form><?php endif; ?>
+              <?php if ($d && $d['status'] === 'active'): /* (2.41.0 review) also with an update waiting */ ?><form method="post" action="/documents/<?= (int) $d['id'] ?>/reviewed" class="d-inline"><?= csrf_field() ?><button class="btn btn-xs btn-default" data-reviewed>Mark reviewed</button></form><?php endif; ?>
             <?php endif; ?></td>
         </tr>
       <?php endforeach; ?>
@@ -74,12 +74,12 @@ $ansSuggested = count(array_filter($answerValues, fn($v) => $v['suggested'] !== 
         <p class="mb-2"><b><?= count($factsPending['drafts']) ?> draft <?= count($factsPending['drafts']) === 1 ? 'document still names' : 'documents still name' ?> the old details</b>
           (<?= e(implode(', ', array_map(fn($c, $k) => \Align\Docs\Facts::FIELDS[$k][0] . ': ' . $c[0] . ' → ' . $c[1], $factsPending['changes'], array_keys($factsPending['changes'])))) ?>):
           <?= e(implode(', ', array_map(fn($d) => $d['title'], $factsPending['drafts']))) ?>.</p>
-        <p class="small mb-2">Active and archived documents are never changed: they may have been approved or signed as they are. Make a new version of those when you're ready.</p>
+        <p class="small mb-2">Published and archived documents keep the text the client sees: an update goes into a draft, and nothing changes for the client until someone publishes it.</p>
         <form method="post" action="/clients/<?= (int) $client['id'] ?>/document-facts/drafts" class="d-inline"><?= csrf_field() ?><input type="hidden" name="update" value="1"><button class="btn btn-sm btn-primary">Update the drafts</button></form>
         <form method="post" action="/clients/<?= (int) $client['id'] ?>/document-facts/drafts" class="d-inline ms-1"><?= csrf_field() ?><button class="btn btn-sm btn-light">Leave them</button></form>
       </div>
     <?php endif; ?>
-    <p class="mb-2">Who fills each role at <?= e($client['name']) ?>, its outside contacts, its tools and practices: answered once, used by every document made from a template. Values Align knows from the client's connections (Microsoft 365, Client mapping, devices) fill in until someone types an answer. When an answer changes, Draft documents update; Active ones show <b>Update available</b>.</p>
+    <p class="mb-2">Who fills each role at <?= e($client['name']) ?>, its outside contacts, its tools and practices: answered once, used by every document made from a template. Values Align knows from the client's connections (Microsoft 365, Client mapping, devices) fill in until someone types an answer. When an answer changes, Draft documents update; published ones show <b>Update available</b>.</p>
     <?php if ($cfWaiting ?? 0): /* 2.44.0 */ ?><p class="small mb-2 text-warning-emphasis" data-client-waiting><i class="fas fa-inbox me-1"></i><a href="/clients/<?= (int) $client['id'] ?>/document-answers#client-answers"><?= $cfWaiting ?> <?= $cfWaiting === 1 ? 'answer' : 'answers' ?> from <?= e($client['name']) ?></a> <?= $cfWaiting === 1 ? 'waits' : 'wait' ?> for you to accept.</p><?php endif; ?>
     <?php if ($ansSuggested): ?><p class="small mb-2 text-warning-emphasis"><i class="fas fa-wand-magic-sparkles me-1"></i><?= $ansSuggested ?> AI <?= $ansSuggested === 1 ? 'suggestion waits' : 'suggestions wait' ?> to be confirmed in the form.</p><?php endif; ?>
     <div class="row g-2 small">

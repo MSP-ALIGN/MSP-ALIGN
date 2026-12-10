@@ -27,7 +27,7 @@ $did = (int) $doc['id'];
           <p class="small text-muted">AI updates the draft copy <a href="/documents/<?= (int) $target['id'] ?>"><?= e($target['title']) ?></a> as a new version (the text before stays in its history). <b><?= e($doc['title']) ?></b> itself isn't changed. AI uses
         <?php else: ?>
           <p class="small text-muted">AI writes an updated copy of <b><?= e($doc['title']) ?></b> as a new draft document; the next update goes into that copy while it is a Draft. This document isn't changed. AI uses
-        <?php endif; ?> only what the document, the review's facts and Align's details about <?= e($client['name']) ?> say, and marks anything it doesn't know as <b>[To confirm: …]</b>. Check every part before you set the draft Active.</p>
+        <?php endif; ?> only what the document, the review's facts and Align's details about <?= e($client['name']) ?> say, and marks anything it doesn't know as <b>[To confirm: …]</b>. Check every part before you publish the draft.</p>
         <?php if (!$usable): ?>
           <div class="alert alert-secondary py-2 mb-0"><i class="fas fa-circle-info me-1"></i><?= e($why ?? 'AI isn\'t available.') ?></div>
         <?php elseif (!$readable): ?>

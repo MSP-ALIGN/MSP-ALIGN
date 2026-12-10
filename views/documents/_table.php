@@ -2,7 +2,8 @@
 use Align\Docs\Documents;
 use Align\Docs\Html;
 
-/** @var array $docs  @var bool $showClient (2.20.0: uploaded files show their type, name and size instead of an excerpt) */
+/** @var array $docs  @var bool $showClient (2.20.0: uploaded files show their type, name and size instead of an excerpt)
+ *  (2.47.0) The status is Draft, Published (with "changes" when the working draft differs) or Archived (Docs\Publishing). */
 ?>
 <table class="table table-striped table-borderless table-hover mb-0" id="doc-table">
   <thead class="text-dark"><tr><th>Document</th><?php if ($showClient): ?><th>Client</th><?php endif; ?><th>Category</th><th>Status</th><th>Review due</th><th>Last updated</th></tr></thead>
@@ -17,9 +18,9 @@ use Align\Docs\Html;
       </td>
       <?php if ($showClient): ?><td class="small"><?= $d['client_id'] ? '<a href="/clients/' . (int) $d['client_id'] . '/documents">' . e($d['client_name']) . '</a>' : '<span class="text-muted">Internal</span>' ?></td><?php endif; ?>
       <td class="small"><?= e($cl) ?></td>
-      <td><span class="badge text-bg-<?= Documents::STATUSES[$d['status']][1] ?>"><?= e(Documents::STATUSES[$d['status']][0]) ?></span></td>
+      <td><span class="badge text-bg-<?= \Align\Docs\Publishing::LABELS[$d['status']][1] ?>"><?= e(\Align\Docs\Publishing::LABELS[$d['status']][0]) ?></span><?= \Align\Docs\Publishing::pending($d) ? '<div class="small text-warning-emphasis" data-unpublished>Unpublished changes</div>' : '' ?></td>
       <td class="small text-nowrap"><?= $d['review_due'] ? ($overdue ? '<span class="badge text-bg-warning">' . e(fmt_date($d['review_due'])) . '</span>' : e(fmt_date($d['review_due']))) : '—' ?></td>
-      <td class="small text-nowrap"><?= e(rel_time($d['updated_at'])) ?><?= $d['updated_by_name'] ? '<div class="text-muted">' . e($d['updated_by_name']) . ' · v' . (int) $d['version'] . '</div>' : '' ?></td>
+      <td class="small text-nowrap"><?= e(rel_time($d['updated_at'])) ?><?= $d['updated_by_name'] ? '<div class="text-muted">' . e($d['updated_by_name']) . (($n = \Align\Docs\Publishing::number($d)) ? ' · v' . $n : '') . '</div>' : '' ?></td>
     </tr>
   <?php endforeach; ?>
   <?php if (!$docs): ?><tr><td colspan="<?= $showClient ? 6 : 5 ?>" class="empty-state">No documents yet.</td></tr><?php endif; ?>

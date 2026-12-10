@@ -232,7 +232,7 @@ final class AiDraftController
      */
     private static function done(int $new, string $how = 'new'): never
     {
-        $check = ' Check every part and fill in each [To confirm: …] before you set it Active.';
+        $check = ' Check every part and fill in each [To confirm: …] before you publish it.';
         flash('success', match ($how) {
             'updated' => 'AI updated this draft.' . $check . ' The text before is in its history: Restore puts it back.',
             'copy' => 'AI updated the draft copy of this document (the document itself isn\'t changed).' . $check . ' The text before is in its history.',

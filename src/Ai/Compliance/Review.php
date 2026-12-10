@@ -65,7 +65,7 @@ final class Review
     public static function documents(int $clientId): array
     {
         $out = [];
-        foreach (DB::all("SELECT id, title, category, kind, file_type, file_size, review_due, CHAR_LENGTH(body_html) AS len FROM documents
+        foreach (DB::all("SELECT id, title, category, kind, file_type, file_size, review_due, CHAR_LENGTH(COALESCE(published_html, body_html)) AS len FROM documents
             WHERE client_id = ? AND status = 'active' ORDER BY title", [$clientId]) as $d) {
             if ($d['kind'] === 'file' && !in_array($d['file_type'], self::READ_TYPES, true)) {
                 continue;
@@ -167,7 +167,7 @@ final class Review
         };
         if ($docIds) {
             $in = implode(',', array_fill(0, count($docIds), '?'));
-            foreach (DB::all("SELECT id, title, kind, body_html, file_name, file_orig, file_type FROM documents WHERE client_id = ? AND status = 'active' AND id IN ($in) ORDER BY title", [$clientId, ...$docIds]) as $d) {
+            foreach (DB::all("SELECT id, title, kind, COALESCE(published_html, body_html) AS body_html, file_name, file_orig, file_type FROM documents WHERE client_id = ? AND status = 'active' AND id IN ($in) ORDER BY title", [$clientId, ...$docIds]) as $d) {
                 $src = ['kind' => 'document', 'document_id' => (int) $d['id'], 'file' => null, 'part' => null];
                 if ($d['kind'] !== 'file') {
                     $text = mb_substr(Eml::htmlToText((string) $d['body_html']), 0, Reader::MAX_TEXT);

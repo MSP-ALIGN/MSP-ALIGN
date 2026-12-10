@@ -42,6 +42,10 @@ use Align\Settings;
  * encrypted copy (for reminders and the portal) are stored, never the token. Every status change is one conditional
  * UPDATE from the status (and, for a signer, the link) it was checked in, so parallel requests can't both win. Text is
  * stored as typed and escaped where it's shown (the views, MailTemplate, the PDF writer).
+ *
+ * (2.47.0) What is signed is the document's published text (Publishing::live), never its working draft: a document
+ * must be published before it can be sent, doc_version is the published version number (Publishing::number), and
+ * typing in the editor no longer makes a signed document "needs signing again" until those changes are published.
  */
 final class Signing
 {
@@ -143,7 +147,7 @@ final class Signing
      */
     public static function contentHash(array $doc): string
     {
-        return ($doc['kind'] ?? 'page') === 'file' ? hash('sha256', 'file|' . $doc['file_hash']) : hash('sha256', 'page|' . $doc['body_html']);
+        return ($doc['kind'] ?? 'page') === 'file' ? hash('sha256', 'file|' . $doc['file_hash']) : hash('sha256', 'page|' . Publishing::live($doc)); // 2.47.0 the published text
     }
 
     /**
@@ -194,7 +198,7 @@ final class Signing
         // (2.46.0 review) a filled-in name is matched only when the PDF did (a slot whose name was left as written), so
         // the page puts the signatures where the signed PDF has them
         $matched = (bool) array_filter((array) json_decode((string) $r['sign_slots'], true), fn($sl) => is_array($sl) && isset($sl['name'][2]) && (float) $sl['name'][2] === 0.0);
-        return $signed ? SignBlock::signedHtml((string) $doc['body_html'], $signed, $doc['review_due'] ?? null, $matched) : null;
+        return $signed ? SignBlock::signedHtml(Publishing::live($doc), $signed, $doc['review_due'] ?? null, $matched) : null;
     }
 
     /**
@@ -209,12 +213,12 @@ final class Signing
             return 'Only a client\'s documents can be ' . $what . '.';
         }
         if ($doc['status'] !== 'active') {
-            return 'Set the document to Active before sending it ' . $to . '.';
+            return 'Publish the document before sending it ' . $to . '.'; // 2.47.0
         }
         if (($doc['kind'] ?? 'page') === 'file' && $doc['file_type'] !== 'pdf') {
             return 'Upload it as a PDF to send it ' . $to . '.';
         }
-        if (($doc['kind'] ?? 'page') === 'page' && trim(Html::excerpt((string) $doc['body_html'])) === '') {
+        if (($doc['kind'] ?? 'page') === 'page' && trim(Html::excerpt(Publishing::live($doc))) === '') {
             return 'The document is empty.';
         }
         return null;
@@ -290,10 +294,10 @@ final class Signing
         $client = $doc['client_name'] ?? DB::value('SELECT name FROM clients WHERE id = ?', [$doc['client_id']]);
         // 2.46.0 the signers' names, so a block filled in with one of them by hand is still theirs
         $names = $people ? array_column(array_filter($people, fn($p) => is_int($p['who'])), 'name', 'who') : [];
-        $sign = $people ? ['block' => SignBlock::find((string) $doc['body_html'], $doc['review_due'] ?? null, $names), 'people' => $people] : null;
+        $sign = $people ? ['block' => SignBlock::find(Publishing::live($doc), $doc['review_due'] ?? null, $names), 'people' => $people] : null;
         $slots = [];
-        $bytes = PdfRender::document((string) $doc['title'], trim($client . ' · Version ' . (int) $doc['version'] . ' · ' . Fmt::date(time(), 'long'), ' ·'),
-            (string) $doc['body_html'], 'Confidential — prepared for ' . $client, $sign, $slots);
+        $bytes = PdfRender::document((string) $doc['title'], trim($client . ' · Version ' . Publishing::number($doc) . ' · ' . Fmt::date(time(), 'long'), ' ·'),
+            Publishing::live($doc), 'Confidential — prepared for ' . $client, $sign, $slots); // 2.47.0 the published text and version
         return self::keep($bytes, (string) $doc['title']) + ['slots' => $slots];
     }
 
@@ -353,7 +357,7 @@ final class Signing
         $id = DB::transaction(function () use ($doc, $signers, $opt, $source, $days, $u, $linkOnly, &$tokens) {
             $id = (int) DB::insert('doc_sign_requests', [
                 'document_id' => $doc['id'], 'client_id' => $doc['client_id'], 'title' => mb_substr((string) $doc['title'], 0, 255),
-                'doc_version' => (int) $doc['version'], 'doc_content_hash' => self::contentHash($doc),
+                'doc_version' => Publishing::number($doc), 'doc_content_hash' => self::contentHash($doc), // 2.47.0 the published version
                 'source_file' => $source['file'], 'source_name' => mb_substr($source['name'], 0, 190), 'source_hash' => $source['hash'], 'source_pages' => (int) $source['pages'], 'sign_slots' => !empty($source['slots']) ? json_encode($source['slots']) : null,
                 'verify_code' => !empty($opt['verify_code']) ? 1 : 0, 'countersign' => !empty($opt['countersign']) ? 1 : 0,
                 'resign_on_change' => !empty($opt['resign']) ? 1 : 0, 'link_days' => $days,

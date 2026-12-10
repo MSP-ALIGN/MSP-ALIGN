@@ -43,7 +43,7 @@ $hidden = fn() => ($tpl ? '<input type="hidden" name="template" value="' . (int)
     <?php elseif ($doc): ?>
       <p class="mb-2">The answers this document uses. Saving updates them in this document<?= $doc['status'] === 'draft' ? '' : '’s draft when you choose Update' ?> and in the client's other drafts. Text you edited by hand in a document is never replaced.</p>
     <?php else: ?>
-      <p class="mb-2">Answer once, and every document of <?= e($client['name']) ?> made from a template uses the answer. Draft documents update when an answer changes; an Active document shows <b>Update available</b> and gets a new draft, so what was approved or signed never changes. Text you edited by hand in a document is never replaced.</p>
+      <p class="mb-2">Answer once, and every document of <?= e($client['name']) ?> made from a template uses the answer. Draft documents update when an answer changes; a published document shows <b>Update available</b> and gets a new draft, so what the client sees doesn't change until someone publishes it. Text you edited by hand in a document is never replaced.</p>
     <?php endif; ?>
     <p class="small text-muted mb-3"><span class="badge text-bg-success me-1">Answer</span> typed by your team · <span class="badge text-bg-info me-1">From a connection</span> used until someone types an answer · <span class="badge text-bg-warning me-1">AI suggested, confirm</span> counts only after <b>Use</b>.</p>
     <?php if ($clientWaiting): /* 2.44.0 the client's answers wait here until a tech accepts them */ ?>

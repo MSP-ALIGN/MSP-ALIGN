@@ -7,7 +7,7 @@
 - when a detail changes, the Documents page offers to update the Draft documents that still name the old value
   (from the session, never from the form); Active documents are never changed; "Leave them" changes nothing;
 - the editor lists the blanks left (with a count, grouped by section) and the outline; filling one from the panel
-  is an ordinary autosaved edit; making a document Active with blanks left asks first; the signature and
+  is an ordinary autosaved edit; publishing a document with blanks left says so first (2.47.0); the signature and
   acknowledgment dialogs warn while blanks remain.
 2.41.0: the details are part of the client's Answers for documents (forms241_e2e); templates name them with fields,
 so documents made earlier with "[name, title]" blanks are made here from a template body as it was before 2.41.0.
@@ -169,15 +169,14 @@ try:
         pg.wait_for_timeout(2500)
         ok(int(pg.inner_text("#doc-blank-count")) == n0 - 1, "filling one counts down")
         ok("Zz239 filled value" in body(E) and blanks(body(E)) == n0 - 1, f"and it is saved like typing ({blank})")
-        # (review) typing just before, so an autosave runs while the question is open: it must not save Active
+        # (2.47.0) Publish with blanks left says so in the Publish window first; typing just before is saved, not lost
         pg.click("#doc-editor .ql-editor h1"); pg.keyboard.press("End"); pg.keyboard.type(" zz")
-        pg.select_option("#doc-status", "active")
-        pg.wait_for_selector(".modal.show", timeout=5000)
-        pg.wait_for_timeout(3000)
-        ok("blanks left to fill" in pg.inner_text(".modal.show") or "blank left to fill" in pg.inner_text(".modal.show"), "making it Active with blanks left asks first")
-        pg.click(".modal.show [data-align-confirm-cancel]")
-        pg.wait_for_timeout(1500)
-        ok(pg.input_value("#doc-status") == "draft" and q("select status from documents where id = %s", E)[0]["status"] == "draft", "Cancel keeps it a Draft")
+        pg.click("#doc-publish-btn"); pg.wait_for_selector("#modal-publish.show", timeout=5000)
+        pg.click("#modal-publish .btn-primary"); pg.wait_for_timeout(3000)
+        warn = pg.inner_text("#modal-publish [data-publish-blanks]") if pg.is_visible("#modal-publish [data-publish-blanks]") else ""
+        ok("left to fill" in warn, f"publishing with blanks left says so first ({warn})")
+        ok(q("select status from documents where id = %s", E)[0]["status"] == "draft" and " zz" in body(E), "it's still a Draft until Publish is pressed again; what was typed is saved")
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(500)
         # Fill from client details in the editor
         Z = None
         q("delete from client_document_facts where client_id = %s and fact = 'security_lead'", C)

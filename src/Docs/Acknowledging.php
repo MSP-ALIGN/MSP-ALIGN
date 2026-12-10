@@ -295,7 +295,7 @@ final class Acknowledging
         [$id, $n] = DB::transaction(function () use ($doc, $people, $opt, $source, $days, $ctl, $u, $linkOnly) {
             $id = (int) DB::insert('doc_sign_requests', [
                 'kind' => self::KIND, 'document_id' => $doc['id'], 'client_id' => $doc['client_id'], 'title' => mb_substr((string) $doc['title'], 0, 255),
-                'doc_version' => (int) $doc['version'], 'doc_content_hash' => Signing::contentHash($doc),
+                'doc_version' => Publishing::number($doc), 'doc_content_hash' => Signing::contentHash($doc), // 2.47.0 the published version
                 'source_file' => $source['file'], 'source_name' => mb_substr($source['name'], 0, 190), 'source_hash' => $source['hash'], 'source_pages' => (int) $source['pages'],
                 'verify_code' => 0, 'countersign' => 0, 'resign_on_change' => !empty($opt['resign']) ? 1 : 0, 'link_days' => $days,
                 'control_id' => self::controlOk((int) $doc['client_id'], $ctl) ? $ctl : null,
