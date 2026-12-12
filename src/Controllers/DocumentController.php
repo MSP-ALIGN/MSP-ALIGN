@@ -49,7 +49,7 @@ final class DocumentController
     /** Documents for a list. $where is built by the caller from fixed SQL only; values go in $params. */
     private static function list(string $where, array $params): array
     {
-        return DB::all("SELECT d.id, d.client_id, d.title, d.category, d.kind, d.file_type, d.file_size, d.file_orig, d.status, d.version, d.review_due, d.updated_at, d.body_html,
+        return DB::all("SELECT d.id, d.client_id, d.title, d.category, d.kind, d.file_type, d.file_size, d.file_orig, d.status, d.version, d.review_due, d.updated_at, d.body_html, d.published_html, d.published_version, -- 2.47.0 for the status label
                 c.name AS client_name, u.name AS updated_by_name,
                 (SELECT COUNT(*) FROM client_control_status s WHERE s.document_id = d.id) AS evidence_count
             FROM documents d LEFT JOIN clients c ON c.id = d.client_id LEFT JOIN users u ON u.id = d.updated_by
@@ -181,8 +181,10 @@ final class DocumentController
             'clientNav' => 'documents',
             'doc' => $doc,
             'canEdit' => Auth::can('tech'),
-            'versions' => DB::all('SELECT v.id, v.version, v.kind, v.note, v.saved_at, u.name AS saved_by_name FROM document_versions v
-                LEFT JOIN users u ON u.id = v.saved_by WHERE v.document_id = ? ORDER BY v.id DESC LIMIT 50', [$id]),
+            // 2.47.0 every published version, and the latest 50 other saves
+            'versions' => DB::all("SELECT v.id, v.version, v.pub_version, v.kind, v.note, v.saved_at, u.name AS saved_by_name FROM document_versions v
+                LEFT JOIN users u ON u.id = v.saved_by WHERE v.document_id = ? AND (v.kind = 'publish' OR v.id >= COALESCE((SELECT MIN(x.id) FROM (SELECT id FROM document_versions
+                WHERE document_id = ? AND kind <> 'publish' ORDER BY id DESC LIMIT 50) x), 0)) ORDER BY v.id DESC", [$id, $id]),
             'evidence' => DB::all('SELECT c.ref, c.title, f.name AS framework, f.id AS framework_id, s.status FROM client_control_status s
                 JOIN compliance_controls c ON c.id = s.control_id JOIN compliance_frameworks f ON f.id = c.framework_id
                 WHERE s.document_id = ? ORDER BY f.name, c.sort, c.id', [$id]),
@@ -260,14 +262,16 @@ final class DocumentController
         $on = post('shared') === '1' ? 1 : 0;
         DB::run('UPDATE documents SET portal_shared = ? WHERE id = ?', [$on, $id]);
         Audit::log('document.portal_' . ($on ? 'shared' : 'hidden'), $doc['title']);
-        flash('success', $on ? 'Shared in the client portal. Client users with document access can read it once it is Active.' : 'Hidden from the client portal.');
+        flash('success', $on ? 'Shared in the client portal. Client users with document access can read it once it is published.' : 'Hidden from the client portal.');
         redirect("/documents/$id");
     }
 
     /**
      * JSON autosave with optimistic concurrency (base_version must match unless force=1). Techs and admins.
      * The row is locked while it is compared and written, so two editors can't both save on the same version.
-     * Every field is checked: the body is cleaned, category and status must be known, the review date a real date.
+     * Every field is checked: the body is cleaned, the category must be known, the review date a real date.
+     * 2.47.0 The body is the working draft (Docs\Publishing): the published text is never written here, and the
+     * status isn't either (Publish and Archive set it), so an autosave can't change what the client sees.
      */
     public static function save(int $id): void
     {
@@ -279,6 +283,7 @@ final class DocumentController
         // body[]=… (not a string) is ignored; it used to save the word "Array"
         $body = isset($_POST['body']) && is_string($_POST['body']) ? Html::clean($_POST['body']) : null;
         $result = DB::transaction(function () use ($id, $base, $force, $checkpoint, $body) {
+            \Align\Docs\Publishing::freeze($id); // 2.47.0 an Active document from before keeps its text as published
             $doc = DB::one('SELECT * FROM documents WHERE id = ? FOR UPDATE', [$id]);
             if (!$doc) {
                 return ['status' => 404, 'body' => ['error' => 'Document not found']];
@@ -303,9 +308,6 @@ final class DocumentController
             if (isset($_POST['category']) && isset(Documents::CATEGORIES[post('category')])) {
                 $fields['category'] = post('category');
             }
-            if (isset($_POST['status']) && isset(Documents::STATUSES[post('status')])) {
-                $fields['status'] = post('status');
-            }
             if (isset($_POST['review_due'])) {
                 // A real calendar date: 2026-02-30 used to reach the database, which refused it (error 500, nothing saved)
                 $fields['review_due'] = preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', post('review_due'), $d) && checkdate((int) $d[2], (int) $d[3], (int) $d[1])
@@ -322,7 +324,8 @@ final class DocumentController
                 }
             }
             if (!$changed && !$checkpoint) {
-                return ['status' => 200, 'body' => ['ok' => true, 'version' => (int) $doc['version'], 'saved_at' => $doc['updated_at'], 'unchanged' => true]];
+                return ['status' => 200, 'body' => ['ok' => true, 'version' => (int) $doc['version'], 'saved_at' => $doc['updated_at'], 'unchanged' => true,
+                    'pending' => \Align\Docs\Publishing::pending($doc), 'label' => \Align\Docs\Publishing::label($doc)]];
             }
             $now = date('Y-m-d H:i:s');
             $newVersion = (int) $doc['version'] + ($changed ? 1 : 0);
@@ -334,7 +337,7 @@ final class DocumentController
                 Documents::snapshot($fresh, $checkpoint ? 'manual' : 'auto', $checkpoint ? (post('note') ?: 'Saved version') : null);
             }
             return ['status' => 200, 'meta' => $meta, 'edited' => $changed, 'title' => $fresh['title'], 'body' => ['ok' => true, 'version' => $newVersion, 'saved_at' => $now, 'checkpoint' => $checkpoint,
-                'body' => $force ? $fresh['body_html'] : null]];
+                'body' => $force ? $fresh['body_html'] : null, 'pending' => \Align\Docs\Publishing::pending($fresh), 'label' => \Align\Docs\Publishing::label($fresh)]]; // 2.47.0
         });
         if ($result['status'] === 200 && !empty($result['body']['checkpoint'])) {
             Audit::log('document.version', "#$id v{$result['body']['version']}");
@@ -374,7 +377,11 @@ final class DocumentController
         ]);
     }
 
-    /** The current content as JSON (to load another editor's version). Any signed-in staff user. */
+    /**
+     * The current content as JSON (to load another editor's version). Any signed-in staff user. (2.46.0) 'signed':
+     * whether the current text is still what was signed, so a page open on the signed text leaves it when it isn't.
+     * (2.47.0) 'pending' and 'label': the working draft against the published text, for the status line.
+     */
     public static function content(int $id): void
     {
         Auth::require();
@@ -384,7 +391,9 @@ final class DocumentController
         }
         self::json(['version' => (int) $doc['version'], 'title' => $doc['title'], 'body' => $doc['body_html'],
             'category' => $doc['category'], 'status' => $doc['status'], 'review_due' => $doc['review_due'],
-            'updated_by' => $doc['updated_by_name'], 'updated_ago' => rel_time($doc['updated_at'])]);
+            'updated_by' => $doc['updated_by_name'], 'updated_ago' => rel_time($doc['updated_at']),
+            'signed' => !empty($doc['client_id']) && \Align\Docs\Signing::signedBody($doc) !== null && !\Align\Docs\Publishing::pending($doc),
+            'pending' => \Align\Docs\Publishing::pending($doc), 'label' => \Align\Docs\Publishing::label($doc)]); // 2.47.0
     }
 
     /** One saved version, read-only. Any signed-in staff user; $vid must belong to $id. The view is audited. */
@@ -419,7 +428,7 @@ final class DocumentController
     public static function restore(int $id, int $vid): void
     {
         Auth::requireRole('tech');
-        self::find($id);
+        $doc = self::find($id);
         $v = DB::one('SELECT * FROM document_versions WHERE id = ? AND document_id = ?', [$vid, $id]);
         if (!$v) {
             redirect("/documents/$id");
@@ -445,6 +454,7 @@ final class DocumentController
             if (!empty($v['file_name'])) {
                 return 'A file can\'t be restored into a written document.';
             }
+            \Align\Docs\Publishing::freeze($id); // 2.47.0 restoring changes the draft, never the published text
             Documents::snapshot($doc, 'auto', 'Before restoring version ' . $v['version']);
             // Cleaned again (2.2.1): a version saved before a sanitizer fix would otherwise come back as it was
             DB::run('UPDATE documents SET title = ?, body_html = ?, version = version + 1, updated_by = ?, updated_at = NOW() WHERE id = ?', [
@@ -458,7 +468,9 @@ final class DocumentController
             redirect("/documents/$id");
         }
         Audit::log('document.restore', "#$id → v{$v['version']}");
-        flash('success', 'Version restored. The previous content was saved in the history first.');
+        flash('success', ($doc['kind'] ?? 'page') === 'page' && $doc['status'] !== 'draft'
+            ? 'Restored into the draft. Publish it when it\'s ready; the previous draft was saved in the history first.'
+            : 'Version restored. The previous content was saved in the history first.');
         redirect("/documents/$id");
     }
 
@@ -489,7 +501,10 @@ final class DocumentController
         redirect($doc['client_id'] ? "/clients/{$doc['client_id']}/documents" : '/documents');
     }
 
-    /** Printable copy (the browser saves it as PDF). Any signed-in staff user; audited. */
+    /**
+     * Printable copy (the browser saves it as PDF). Any signed-in staff user; audited. (2.47.0) The published text,
+     * or the working draft with ?draft=1 (marked DRAFT) when there are unpublished changes.
+     */
     public static function print(int $id): void
     {
         Auth::require();
@@ -497,12 +512,15 @@ final class DocumentController
         if ($doc['kind'] === 'file') {
             redirect("/documents/$id/file"); // 2.20.0: an uploaded file is printed from its own program
         }
-        Audit::log('document.print', $doc['title']);
+        $draft = query('draft') === '1' && \Align\Docs\Publishing::pending($doc);
+        Audit::log('document.print', $doc['title'] . ($draft ? ' (draft)' : ''));
+        $n = \Align\Docs\Publishing::number($doc);
         View::render('documents/print', [
             'title' => ($doc['client_name'] ? $doc['client_name'] . ' — ' : '') . $doc['title'],
             'reportTitle' => $doc['title'],
-            'reportSubtitle' => trim(($doc['client_name'] ?? '') . ' · Version ' . $doc['version'] . ' · Updated ' . fmt_date($doc['updated_at']), ' ·'),
+            'reportSubtitle' => trim(($doc['client_name'] ?? '') . ' · ' . ($draft || !$n ? 'Draft · Updated ' . fmt_date($doc['updated_at']) : 'Version ' . $n . ' · Published ' . fmt_date($doc['published_at'] ?: $doc['updated_at'])), ' ·'),
             'doc' => $doc,
+            'printDraft' => $draft,
             'opt' => [],
             'brand' => [
                 'company' => Settings::get('company_name') ?: 'Your company',
@@ -671,7 +689,7 @@ final class DocumentController
             return $new;
         });
         Audit::log('document.import', "#$id {$doc['title']} → #$new");
-        flash('success', 'Imported as a new editable document (a Draft, not shared). Check the layout, then set it Active; you can archive the Word file once you\'re happy with it.');
+        flash('success', 'Imported as a new editable document (a Draft, not shared). Check the layout, then publish it; you can archive the Word file once you\'re happy with it.');
         redirect("/documents/$new");
     }
 

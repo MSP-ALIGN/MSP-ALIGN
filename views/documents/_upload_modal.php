@@ -41,7 +41,7 @@ $presetClient = $presetClient ?? null;
           <?php if ($clients !== null || $presetClient): ?>
             <div class="form-check"><input type="checkbox" class="form-check-input" id="up-portal" name="portal" value="1"><label class="form-check-label fw-normal" for="up-portal">Show it in the client's portal</label></div>
           <?php endif; ?>
-          <p class="small text-muted mt-2 mb-0">It's saved as Active, with a review date a year from now. Change those on its page.</p>
+          <p class="small text-muted mt-2 mb-0">It's published straight away, with a review date a year from now. Change those on its page.</p>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>

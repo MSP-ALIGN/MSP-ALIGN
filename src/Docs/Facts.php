@@ -231,10 +231,12 @@ final class Facts
 
     /**
      * Writes a new body for a document row the caller holds locked: version + 1, updated by the signed-in user, and a
-     * history entry with $note. Returns the new version.
+     * history entry with $note. Returns the new version. (2.47.0) The body is the working draft: a published
+     * document's published text stays as it was (Publishing::freeze records it first for one from before).
      */
     public static function store(array $doc, string $body, string $note): int
     {
+        Publishing::freeze((int) $doc['id']);
         $version = (int) $doc['version'] + 1;
         $now = date('Y-m-d H:i:s');
         DB::run('UPDATE documents SET body_html = ?, version = ?, updated_by = ?, updated_at = ? WHERE id = ?', [$body, $version, Auth::id(), $now, $doc['id']]);

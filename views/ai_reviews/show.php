@@ -133,7 +133,7 @@ $hasUploads = (bool) $review['files'];
   <div class="card mt-3 mb-3" id="ai-drafts">
     <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-file-pen me-2"></i>Draft documents</h3></div>
     <div class="card-body small">
-      <p class="text-muted mb-2">AI fills one of Align's templates for <?= e($client['name']) ?> with the facts this review read, and marks anything it doesn't know as <b>[To confirm: …]</b>. Each draft is a new document (a Draft, not shared in the portal) to check before you set it Active.</p>
+      <p class="text-muted mb-2">AI fills one of Align's templates for <?= e($client['name']) ?> with the facts this review read, and marks anything it doesn't know as <b>[To confirm: …]</b>. Each draft is a new document (a Draft, not shared in the portal) to check before you publish it.</p>
       <?php if ($suggest): ?>
         <h4 class="h6">Suggested for the gaps</h4>
         <ul class="list-unstyled mb-3">

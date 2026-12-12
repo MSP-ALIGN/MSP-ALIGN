@@ -16,12 +16,14 @@ use Align\Docs\Documents;
 use Align\Docs\Fields;
 use Align\Docs\Files;
 use Align\Docs\Html;
+use Align\Docs\Publishing;
 
 /**
  * 2.30.0 AI drafting: one AI request (feature 'drafts') writes a client document as a draft page. 2.38.1 A draft
- * from a review is always a new page; an update of a Draft page goes into that page as a new version, and an update
- * of an Active page or an uploaded file goes into the one Draft copy written from it (a new copy only when there is
- * none), so an Active document or a file is never written over. Three ways:
+ * from a review is always a new page; an update of a Draft page goes into that page as a new version. (2.47.0) An
+ * update of a published page goes into its own working draft (the published text changes only when someone
+ * publishes); an uploaded file is never written over: its update goes into the one Draft copy written from it (a new
+ * copy only when there is none). Three ways:
  *  - template: an Align template, filled with the client's details (Documents::fill; since 2.39.0 also the names a
  *    tech entered as the client's document details, Docs\Facts, so staff-typed text is inside it), completed with the facts of a
  *    compliance review;
@@ -270,15 +272,17 @@ TXT;
     }
 
     /**
-     * 2.38.1 The draft page an update of $doc goes into: $doc itself when it is a Draft page, else the newest Draft
-     * page copy AI wrote from it (documents.ai_source_id), else null (a new copy). An Active page or an uploaded file
-     * is never written over. Read before AI is asked, so AI reads what it updates; put() looks again under a lock.
-     * $doc is a row the caller found with the client id from the URL (AiDraftController::doc); the copy is looked up
-     * with that same client id, so another client's document that names the same source is never used.
+     * 2.38.1 The page an update of $doc goes into. (2.47.0) A written document (Draft or Published) is updated in its
+     * own working draft: the published text stays as it is until someone publishes (Docs\Publishing). An uploaded file
+     * can't hold a draft, so its update goes into the newest Draft page copy AI wrote from it
+     * (documents.ai_source_id), else null (a new copy). Read before AI is asked, so AI reads what it updates; put()
+     * looks again under a lock. $doc is a row the caller found with the client id from the URL
+     * (AiDraftController::doc); a copy is looked up with that same client id, so another client's document that
+     * names the same source is never used.
      */
     public static function target(array $doc): ?array
     {
-        if (($doc['kind'] ?? 'page') === 'page' && $doc['status'] === 'draft') {
+        if (($doc['kind'] ?? 'page') === 'page' && in_array($doc['status'], ['draft', 'active'], true)) {
             return $doc;
         }
         return DB::one("SELECT * FROM documents WHERE client_id = ? AND ai_source_id = ? AND kind = 'page' AND status = 'draft' ORDER BY id DESC LIMIT 1",
@@ -289,21 +293,24 @@ TXT;
      * 2.38.1 Saves an update of $source. $body is AI's answer, untrusted but already cleaned (check()); $client comes
      * from ClientController::load and $source was found with its id. In one transaction, with the source row locked
      * (so two updates at once can't both add a copy), the target is found again:
-     *  - the draft target() finds, when it is still a Draft page at $readVersion (the version AI read): a new version
-     *    (the text before is saved in the history first, so Restore puts it back);
-     *  - else one new Draft copy linked to $source: when there is no draft yet, when the target was set Active or
-     *    archived while AI was writing (never written over), or when someone edited it meanwhile (their edits stay;
-     *    'changed' tells the caller).
+     *  - the page target() finds, still at $readVersion (the version AI read): a new version of its draft (the text
+     *    before is saved in the history first, so Restore puts it back). (2.47.0) For a published page that is its
+     *    working draft (Publishing::freeze keeps the published text of a document from before 2.47.0 first);
+     *  - (2.47.0) a page someone edited while AI was writing keeps their edits: AI's version is saved in its history
+     *    only ('kept', Restore puts it in the draft);
+     *  - an uploaded file: its Draft page copy, else one new Draft copy linked to it (also when the copy was published,
+     *    archived or edited meanwhile; 'changed' then).
      * A source deleted or archived while AI was writing gets nothing: AiException, nothing saved. $templateId: the
      * template it was moved onto (null: unchanged; a new copy keeps the source's). $note: what the history and audit
-     * say (plain text, escaped where shown). $name/$category: a new copy's title and category.
-     * Returns [document id, 'updated' (into $source itself) | 'copy' (its existing copy) | 'new' | 'changed'].
+     * say (plain text, escaped where shown). $name/$category: a new copy's title and category. (2.47.0) $readBody: the
+     * draft text AI read (an edit is a change to it; null: compare $readVersion).
+     * Returns [document id, 'updated' (into $source itself) | 'kept' | 'copy' (its existing copy) | 'new' | 'changed'].
      */
-    public static function put(array $client, array $source, string $body, ?int $templateId, string $note, string $name, string $category, ?int $readVersion): array
+    public static function put(array $client, array $source, string $body, ?int $templateId, string $note, string $name, string $category, ?int $readVersion, ?string $readBody = null): array
     {
         $cid = (int) $client['id'];
         $sid = (int) $source['id'];
-        return DB::transaction(function () use ($client, $cid, $sid, $body, $templateId, $note, $name, $category, $readVersion) {
+        return DB::transaction(function () use ($client, $cid, $sid, $body, $templateId, $note, $name, $category, $readVersion, $readBody) {
             $src = DB::one('SELECT * FROM documents WHERE id = ? AND client_id = ? FOR UPDATE', [$sid, $cid]);
             if (!$src || $src['status'] === 'archived') {
                 throw new AiException('That document was deleted or archived while AI was writing. Nothing was saved.');
@@ -312,12 +319,20 @@ TXT;
             if ($t && (int) $t['id'] !== $sid) {
                 $t = DB::one("SELECT * FROM documents WHERE id = ? AND client_id = ? AND kind = 'page' AND status = 'draft' FOR UPDATE", [(int) $t['id'], $cid]) ?: null;
             }
-            $changed = $t && $readVersion !== null && (int) $t['version'] !== $readVersion;
+            // (2.47.0) $readBody, the text AI read: only a change to the text counts (publishing or a settings save
+            // moves the version too); without it, any newer version does
+            $changed = $t && ($readBody !== null ? (string) $t['body_html'] !== $readBody : ($readVersion !== null && (int) $t['version'] !== $readVersion));
+            if ($t && $changed && (int) $t['id'] === $sid) { // (2.47.0) the document itself: keep the edits, AI's text goes in the history
+                Documents::snapshot(['body_html' => $body] + $t, 'manual', mb_substr('Not applied (the draft was edited while AI was writing). ' . $note, 0, 255));
+                Audit::log('ai.draft', "{$client['name']}: #$sid {$t['title']} kept in the history ($note)");
+                return [$sid, 'kept'];
+            }
             if (!$t || $changed) {
                 $tpl = $templateId ?? ($src['template_id'] !== null ? (int) $src['template_id'] : null);
                 return [self::save($client, $name, $category, $body, $tpl, $note, $sid), $changed ? 'changed' : 'new'];
             }
             $id = (int) $t['id'];
+            Publishing::freeze($id);
             Documents::snapshot($t, 'manual', 'Before AI update');
             DB::run('UPDATE documents SET body_html = ?, template_id = COALESCE(?, template_id), version = version + 1, updated_by = ?, updated_at = NOW() WHERE id = ?',
                 [$body, $templateId, Auth::id(), $id]);

@@ -42,6 +42,10 @@ use Align\Settings;
  * encrypted copy (for reminders and the portal) are stored, never the token. Every status change is one conditional
  * UPDATE from the status (and, for a signer, the link) it was checked in, so parallel requests can't both win. Text is
  * stored as typed and escaped where it's shown (the views, MailTemplate, the PDF writer).
+ *
+ * (2.47.0) What is signed is the document's published text (Publishing::live), never its working draft: a document
+ * must be published before it can be sent, doc_version is the published version number (Publishing::number), and
+ * typing in the editor no longer makes a signed document "needs signing again" until those changes are published.
  */
 final class Signing
 {
@@ -143,7 +147,7 @@ final class Signing
      */
     public static function contentHash(array $doc): string
     {
-        return ($doc['kind'] ?? 'page') === 'file' ? hash('sha256', 'file|' . $doc['file_hash']) : hash('sha256', 'page|' . $doc['body_html']);
+        return ($doc['kind'] ?? 'page') === 'file' ? hash('sha256', 'file|' . $doc['file_hash']) : hash('sha256', 'page|' . Publishing::live($doc)); // 2.47.0 the published text
     }
 
     /**
@@ -167,6 +171,37 @@ final class Signing
     }
 
     /**
+     * 2.46.0 The document's body with its approval block filled in with the signatures (SignBlock::signedHtml), when
+     * its current text is what was signed: the newest completed signature request for a written document whose
+     * content fingerprint matches. Null otherwise (not signed, changed since, an uploaded file, or a request from
+     * before 2.38.1 that printed no approval block). For the document page and its printouts (staff and portal).
+     */
+    public static function signedBody(array $doc): ?string
+    {
+        if (($doc['kind'] ?? 'page') === 'file' || empty($doc['id'])) {
+            return null;
+        }
+        $r = DB::one("SELECT id, doc_content_hash, countersign_signature, sign_slots FROM doc_sign_requests WHERE document_id = ? AND kind = 'signature' AND status = 'completed'
+            AND sign_slots IS NOT NULL ORDER BY id DESC LIMIT 1", [(int) $doc['id']]);
+        if (!$r || !hash_equals((string) $r['doc_content_hash'], self::contentHash($doc))) {
+            return null;
+        }
+        $signed = [];
+        foreach (array_values(self::signers((int) $r['id'])) as $i => $s) {
+            if ($s['status'] === 'signed' && is_array($s['sig'])) {
+                $signed[] = ['who' => $i, 'label' => null, 'name' => (string) $s['name'], 'sig' => $s['sig']]; // name as sent (as the PDF matched it)
+            }
+        }
+        if ($cs = json_decode((string) $r['countersign_signature'], true)) {
+            $signed[] = ['who' => 'counter', 'label' => 'Countersigned by', 'sig' => $cs];
+        }
+        // (2.46.0 review) a filled-in name is matched only when the PDF did (a slot whose name was left as written), so
+        // the page puts the signatures where the signed PDF has them
+        $matched = (bool) array_filter((array) json_decode((string) $r['sign_slots'], true), fn($sl) => is_array($sl) && isset($sl['name'][2]) && (float) $sl['name'][2] === 0.0);
+        return $signed ? SignBlock::signedHtml(Publishing::live($doc), $signed, $doc['review_due'] ?? null, $matched) : null;
+    }
+
+    /**
      * Why a document can't be sent for signature, or null. Plain text for the person. (2.34.0) $what names the
      * action in the sentences ("sent for signature", or "sent to acknowledge" for Docs\Acknowledging); it's always a
      * fixed phrase from code.
@@ -178,12 +213,12 @@ final class Signing
             return 'Only a client\'s documents can be ' . $what . '.';
         }
         if ($doc['status'] !== 'active') {
-            return 'Set the document to Active before sending it ' . $to . '.';
+            return 'Publish the document before sending it ' . $to . '.'; // 2.47.0
         }
         if (($doc['kind'] ?? 'page') === 'file' && $doc['file_type'] !== 'pdf') {
             return 'Upload it as a PDF to send it ' . $to . '.';
         }
-        if (($doc['kind'] ?? 'page') === 'page' && trim(Html::excerpt((string) $doc['body_html'])) === '') {
+        if (($doc['kind'] ?? 'page') === 'page' && trim(Html::excerpt(Publishing::live($doc))) === '') {
             return 'The document is empty.';
         }
         return null;
@@ -257,10 +292,12 @@ final class Signing
             return ['file' => $doc['file_name'], 'name' => (string) $doc['file_orig'], 'hash' => hash('sha256', $bytes), 'pages' => $pages];
         }
         $client = $doc['client_name'] ?? DB::value('SELECT name FROM clients WHERE id = ?', [$doc['client_id']]);
-        $sign = $people ? ['block' => SignBlock::find((string) $doc['body_html'], $doc['review_due'] ?? null), 'people' => $people] : null;
+        // 2.46.0 the signers' names, so a block filled in with one of them by hand is still theirs
+        $names = $people ? array_column(array_filter($people, fn($p) => is_int($p['who'])), 'name', 'who') : [];
+        $sign = $people ? ['block' => SignBlock::find(Publishing::live($doc), $doc['review_due'] ?? null, $names), 'people' => $people] : null;
         $slots = [];
-        $bytes = PdfRender::document((string) $doc['title'], trim($client . ' · Version ' . (int) $doc['version'] . ' · ' . Fmt::date(time(), 'long'), ' ·'),
-            (string) $doc['body_html'], 'Confidential — prepared for ' . $client, $sign, $slots);
+        $bytes = PdfRender::document((string) $doc['title'], trim($client . ' · Version ' . Publishing::number($doc) . ' · ' . Fmt::date(time(), 'long'), ' ·'),
+            Publishing::live($doc), 'Confidential — prepared for ' . $client, $sign, $slots); // 2.47.0 the published text and version
         return self::keep($bytes, (string) $doc['title']) + ['slots' => $slots];
     }
 
@@ -309,7 +346,7 @@ final class Signing
             throw new \InvalidArgumentException('Email isn\'t set up (Integrations → Email), so the signing links can\'t be sent.');
         }
         // 2.38.1 each signer (in order) and the countersigner get a blank in the document's approval block
-        $people = array_map(fn($i) => ['who' => $i, 'label' => null], array_keys(array_values($signers)));
+        $people = array_map(fn($i, $s) => ['who' => $i, 'label' => null, 'name' => $s['name']], array_keys(array_values($signers)), array_values($signers)); // 2.46.0 name
         if (!empty($opt['countersign'])) {
             $people[] = ['who' => 'counter', 'label' => 'Countersigned by'];
         }
@@ -320,7 +357,7 @@ final class Signing
         $id = DB::transaction(function () use ($doc, $signers, $opt, $source, $days, $u, $linkOnly, &$tokens) {
             $id = (int) DB::insert('doc_sign_requests', [
                 'document_id' => $doc['id'], 'client_id' => $doc['client_id'], 'title' => mb_substr((string) $doc['title'], 0, 255),
-                'doc_version' => (int) $doc['version'], 'doc_content_hash' => self::contentHash($doc),
+                'doc_version' => Publishing::number($doc), 'doc_content_hash' => self::contentHash($doc), // 2.47.0 the published version
                 'source_file' => $source['file'], 'source_name' => mb_substr($source['name'], 0, 190), 'source_hash' => $source['hash'], 'source_pages' => (int) $source['pages'], 'sign_slots' => !empty($source['slots']) ? json_encode($source['slots']) : null,
                 'verify_code' => !empty($opt['verify_code']) ? 1 : 0, 'countersign' => !empty($opt['countersign']) ? 1 : 0,
                 'resign_on_change' => !empty($opt['resign']) ? 1 : 0, 'link_days' => $days,

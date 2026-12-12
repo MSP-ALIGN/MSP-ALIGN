@@ -2,7 +2,7 @@
 /**
  * 2.34.0 A client document's staff acknowledgments (Docs\Acknowledging), on the document page (written or uploaded):
  * the Acknowledgments card (each request with who acknowledged, who is waiting and whose link expired, with dates),
- * its actions (record, remind, send again, add people, cancel, set as compliance evidence), "Needs acknowledging
+ * its actions (record, remind, send new links, add people, cancel, set as compliance evidence), "Needs acknowledging
  * again" after a change, and the windows to ask and to add people. The "Ask staff to acknowledge" button sits next to
  * "Send for signature" (documents/_signatures); the card shows once something was asked.
  * @var array $doc; bool $canEdit; array $acks (Acknowledging::forDocument), $contacts (Signing::contacts), $controls
@@ -21,11 +21,11 @@ $open = array_values(array_filter(array_slice($acks, 0, 5), fn($r) => $r['status
   <div class="card-body small">
     <?php if ($ackAgain): ?>
       <div class="alert alert-warning py-2 px-2 mb-2" data-needs-ack-again>
-        <b>Needs acknowledging again.</b> The document changed after <?= e(Acknowledging::ref($ackAgain)) ?> was sent. Nothing is sent by itself.
+        <b>Needs acknowledging again.</b> A newer version was published after <?= e(Acknowledging::ref($ackAgain)) ?> was sent. Nothing is sent by itself.
         <?php if ($canEdit): ?>
           <div class="d-flex flex-wrap gap-1 mt-1">
             <form method="post" action="/documents/<?= $id ?>/acknowledgments/<?= (int) $ackAgain['id'] ?>/again"><?= csrf_field() ?><input type="hidden" name="who" value="all">
-              <button class="btn btn-xs btn-warning" data-confirm="Ask everyone on <?= e(Acknowledging::ref($ackAgain)) ?> to acknowledge the document as it is now?" data-confirm-danger="0" data-confirm-ok="Ask again"><i class="fas fa-rotate me-1"></i>Ask everyone again</button></form>
+              <button class="btn btn-xs btn-warning" data-confirm="Ask everyone on <?= e(Acknowledging::ref($ackAgain)) ?> to acknowledge the published version?" data-confirm-danger="0" data-confirm-ok="Ask again"><i class="fas fa-rotate me-1"></i>Ask everyone again</button></form>
             <form method="post" action="/documents/<?= $id ?>/acknowledgments/<?= (int) $ackAgain['id'] ?>/again"><?= csrf_field() ?><input type="hidden" name="who" value="acked">
               <button class="btn btn-xs btn-default" data-confirm="Ask only the people who acknowledged the earlier version to acknowledge it again?" data-confirm-danger="0" data-confirm-ok="Ask again">Only those who acknowledged</button></form>
           </div>
@@ -61,7 +61,7 @@ $open = array_values(array_filter(array_slice($acks, 0, 5), fn($r) => $r['status
               <form method="post" action="/documents/<?= $id ?>/acknowledgments/<?= $rid ?>/remind"><?= csrf_field() ?><button class="btn btn-xs btn-default"><i class="fas fa-bell me-1"></i>Remind</button></form>
             <?php endif; ?>
             <?php if (in_array($r['status'], ['sent', 'expired'], true) && ($r['waiting'] || $r['expired'])): ?>
-              <form method="post" action="/documents/<?= $id ?>/acknowledgments/<?= $rid ?>/resend"><?= csrf_field() ?><button class="btn btn-xs btn-default" data-confirm="Send new links to everyone who hasn't acknowledged? The earlier links stop working." data-confirm-danger="0" data-confirm-ok="Send again"><i class="fas fa-paper-plane me-1"></i>Send again</button></form>
+              <form method="post" action="/documents/<?= $id ?>/acknowledgments/<?= $rid ?>/resend"><?= csrf_field() ?><button class="btn btn-xs btn-default" data-confirm="Send new links to everyone who hasn't acknowledged? The earlier links stop working." data-confirm-danger="0" data-confirm-ok="Send new links"><i class="fas fa-paper-plane me-1"></i>Send new links</button></form>
             <?php endif; ?>
             <?php if ($r['status'] !== 'cancelled' && !$changed): ?>
               <button type="button" class="btn btn-xs btn-default" data-bs-toggle="modal" data-bs-target="#modal-add-ack-<?= $rid ?>"><i class="fas fa-user-plus me-1"></i>Add people</button>

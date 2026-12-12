@@ -77,7 +77,7 @@ $actionShort = ['can_approve' => 'Approves projects', 'can_submit' => 'Suggests 
         <ul class="ps-3 mb-0">
           <li>Only <b><?= e($client['name']) ?></b>'s data, never other clients.</li>
           <li>No internal notes: device notes, license and contact notes, meeting notes, compliance evidence and internal meetings stay private.</li>
-          <li>Documents only when <b>Active</b> and shared (policies and plans are shared by default; toggle it on each document).</li>
+          <li>Documents only when <b>published</b> and shared (policies and plans are shared by default; toggle it on each document).</li>
           <li>Prices only for users with Budget &amp; licensing access.</li>
           <li>The health score only when it's switched on below, for users with Devices access, without the alignment area or the details.</li>
         </ul>

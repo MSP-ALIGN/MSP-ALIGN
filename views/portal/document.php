@@ -9,7 +9,7 @@
 <div class="d-flex flex-wrap align-items-center portal-page-head">
   <div class="me-auto"><a href="/portal/documents" class="small"><i class="fas fa-arrow-left me-1"></i>Documents</a>
     <h1 class="h4 mb-0"><?= e($doc['title']) ?></h1>
-    <div class="small text-muted">Version <?= (int) $doc['version'] ?> · updated <?= e(fmt_date($doc['updated_at'])) ?><?= $doc['review_due'] ? ' · next review ' . e(fmt_date($doc['review_due'])) : '' ?></div></div>
+    <div class="small text-muted">Version <?= \Align\Docs\Publishing::number($doc) ?> · updated <?= e(fmt_date(($doc['kind'] ?? 'page') === 'page' && !empty($doc['published_at']) ? $doc['published_at'] : $doc['updated_at'])) /* 2.47.0 the published version */ ?><?= $doc['review_due'] ? ' · next review ' . e(fmt_date($doc['review_due'])) : '' ?></div></div>
   <?php if ($doc['kind'] !== 'file'): ?><a class="btn btn-sm btn-default mt-2 mt-md-0" href="/portal/documents/<?= (int) $doc['id'] ?>?print=1" target="_blank"><i class="fas fa-print me-1"></i>Print / PDF</a><?php endif; ?>
 </div>
 <?php if (!empty($signedCopies)): // 2.34.0 signed copies of this shared document (never acknowledgment records) ?>
@@ -23,5 +23,5 @@
 <?php if ($doc['kind'] === 'file'): // 2.20.0 an uploaded file ?>
 <div class="card"><div class="card-body"><?= \Align\View::fetch('documents/_file_body', ['src' => '/portal/documents/' . (int) $doc['id'] . '/file', 'f' => $doc]) ?></div></div>
 <?php else: ?>
-<div class="card"><div class="card-body doc-print portal-doc"><?= $doc['body_html'] ?></div></div>
+<div class="card"><div class="card-body doc-print portal-doc"><?= \Align\Docs\Signing::signedBody($doc) ?? \Align\Docs\Publishing::live($doc) /* 2.46.0 signatures in the approval block once signed; 2.47.0 the published text */ ?></div></div>
 <?php endif; ?>

@@ -1178,3 +1178,12 @@ textarea.pv-in { resize: none; white-space: normal; }
 .doc-editor .ql-editor .doc-field { background: rgba(13, 110, 253, .08); border-bottom: 1px dotted rgba(13, 110, 253, .5); border-radius: 2px; }
 [data-bs-theme="dark"] .doc-editor .ql-editor .doc-field { background: rgba(110, 168, 254, .14); border-bottom-color: rgba(110, 168, 254, .6); }
 .doc-tabs .nav-link { padding: .3rem .8rem; }
+
+/* 2.46.0 signatures in a signed document's approval block (Docs\SignBlock::signedHtml) */
+.doc-sig-img { max-height: 3rem; max-width: 15rem; vertical-align: middle; }
+.doc-sig-typed { font-family: "Times New Roman", Times, serif; font-style: italic; font-weight: 700; font-size: 1.5em; color: #142469; vertical-align: middle; }
+[data-bs-theme=dark] .doc-sig-typed { color: #a9bcff; }
+[data-bs-theme=dark] .doc-sig-img { background: #fff; border-radius: 4px; padding: 2px 6px; } /* dark ink stays readable */
+.doc-signed-view { font-size: 15px; line-height: 1.5; padding: 0 .5rem; }
+.doc-signed-view .ql-align-center { text-align: center; } .doc-signed-view .ql-align-right { text-align: right; }
+.doc-signed-view .ql-indent-1 { padding-left: 2em; } .doc-signed-view .ql-indent-2 { padding-left: 4em; }

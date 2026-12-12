@@ -322,3 +322,7 @@ body.report { background: #e8ebef; color: var(--ink); font-size: 12.5px; line-he
 .rtable td.comp-text .comp-doc { white-space: normal; }
 .rtable .comp-guidance { white-space: pre-line; }
 .rtable.comp-sign td { height: 2.4rem; }
+
+/* 2.46.0 signatures in a signed document's approval block (Docs\SignBlock::signedHtml) */
+.doc-sig-img { max-height: 3rem; max-width: 15rem; vertical-align: middle; }
+.doc-sig-typed { font-family: "Times New Roman", Times, serif; font-style: italic; font-weight: 700; font-size: 1.5em; color: #142469; vertical-align: middle; }

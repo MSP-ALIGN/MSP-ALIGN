@@ -109,6 +109,7 @@ try:
     q("insert into documents (client_id, title, category, status, body_html, version) values (%s, %s, 'policy', 'active', %s, 3)",
       C, "Zz234 Acceptable <Use> Policy", "<h1>Acceptable use</h1><p>Zz234 staff use company devices for work.</p><ul><li>Lock your screen</li></ul>")
     P = q("select id from documents where title = 'Zz234 Acceptable <Use> Policy'")[0]["id"]
+    q("update documents set published_html = body_html, published_version = 3 where id = %s", P)  # 2.47.0 published v3
     q("insert into documents (client_id, title, category, status, body_html) values (%s, 'Zz234 Draft plan', 'plan', 'draft', '<p>x</p>')", C)
     DRAFT = q("select id from documents where title = 'Zz234 Draft plan'")[0]["id"]
 
@@ -120,7 +121,7 @@ try:
     vt = viewer.get(B + f"/documents/{P}").text
     ok('id="signatures"' in vt and "Send for signature" not in vt, "viewers see the card but can't send")
     ok(viewer.post(B + f"/documents/{P}/signatures", data={"_csrf": csrf(viewer, f"/documents/{P}"), "signers[]": [str(AV)]}).status_code == 403, "viewers can't send (403)")
-    ok("Set the document to Active" in flash(send(DRAFT, [AV]).text), "a draft can't be sent")
+    ok("Publish the document before sending it" in flash(send(DRAFT, [AV]).text), "a draft can't be sent (2.47.0: publish it first)")
     ok("Choose at least one person" in flash(send(P, [CA]).text) and not q("select 1 from doc_sign_requests where document_id = %s", P), "another client's contact is ignored: nobody to send to")
     import io, zipfile
     zb = io.BytesIO()
@@ -242,6 +243,8 @@ try:
     before = len(mails())
     v = q("select version from documents where id = %s", P)[0]["version"]
     r = tech.post(B + f"/documents/{P}/save", data={"_csrf": csrf(tech, f"/documents/{P}"), "base_version": str(v), "body": "<h1>Acceptable use</h1><p>Zz234 changed wording.</p>"})
+    ok(r.status_code == 200 and "data-needs-resign" not in tech.get(B + f"/documents/{P}").text, "(2.47.0) an edit is a draft: it doesn't need signing again until it's published")
+    tech.post(B + f"/documents/{P}/publish", data={"_csrf": csrf(tech, f"/documents/{P}"), "base_version": str(v + 1), "note": ""})
     t = tech.get(B + f"/documents/{P}").text
     ok(r.status_code == 200 and "data-needs-resign" in t and f"/signatures/{R['id']}/again" in t and len(mails()) == before, "after a change it needs signing again, and nothing is emailed by itself")
     r = tech.post(B + f"/documents/{P}/signatures/{R['id']}/again", data={"_csrf": csrf(tech, f"/documents/{P}")})

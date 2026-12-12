@@ -49,7 +49,7 @@ pages Halo's lists by `record_count`.
 
 Sync flow (hourly, plus a 2-minute asset check via `align psa:poll`, the `msp-align-psa` timer): clients → client details, contacts and
 locations → vendors → licenses → assets (cached in `psa_assets`, linked to RMM devices by serial then name,
-reconciled field by field with newest-edit-wins) → tickets and SLAs → invoices (managed-services estimate: an invoice's `schedule` says which recurring invoice made it, and each schedule's frequency, monthly or yearly, is worked out from its own invoices' dates).
+reconciled field by field with newest-edit-wins) → tickets and SLAs → invoices (managed-services estimate: an invoice's `schedule` says which recurring invoice made it, and each schedule's frequency, monthly, quarterly or yearly, is worked out from its own invoices' dates). 2.45.0: a provider that also implements `PsaRecurringInvoices` and supports `recurring_invoices` (ITFlow) lists the recurring invoices themselves (amount, months 1/3/12, active, paused until, archived); the estimate then counts those directly and leaves the invoices they made out, and falls back to the dates when `recurringInvoices()` returns null (`recurringInvoicesRefusal()` says why, for the sync log).
 
 ## RMM providers
 

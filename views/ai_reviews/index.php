@@ -40,7 +40,7 @@ $cid = (int) $client['id'];
                   </div>
                 <?php endforeach; ?>
               </div>
-              <div class="form-text mb-2">Active documents only: pages, and PDF, Word, Excel and CSV files. Up to <?= Review::MAX_DOCS ?> at a time.</div>
+              <div class="form-text mb-2">Published documents only: pages, and PDF, Word, Excel and CSV files. Up to <?= Review::MAX_DOCS ?> at a time.</div>
             <?php endif; ?>
             <div class="mb-3">
               <label for="ai-files">Upload more (optional)</label>

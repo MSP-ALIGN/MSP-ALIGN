@@ -182,7 +182,7 @@ final class Related
 
     /** How a related document stands, for the view: key => [label, badge tone]. */
     public const STATES = [
-        'active' => ['Active', 'success'],
+        'active' => ['Published', 'success'],
         'overdue' => ['Review overdue', 'warning'],
         'draft' => ['Draft', 'info'],
         'missing' => ['Missing', 'secondary'],

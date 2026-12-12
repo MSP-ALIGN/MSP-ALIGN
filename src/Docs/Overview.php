@@ -12,8 +12,8 @@ use Align\DB;
  * the client's frameworks), where each stands and what to do next, and "Reviewed, no changes" for an Active one.
  *
  * Next actions, in order: no document → fill the form (a draft from the template); a Draft with blanks → fill the
- * blanks; a Draft without → make it Active; an Active one whose answers changed since it was filled → update
- * available; review overdue or due within Tasks::SOON_DAYS → review it; otherwise up to date.
+ * blanks; a Draft without → ready to publish; a published one whose draft hasn't the changed answers yet → update
+ * available; (2.47.0) a published one with unpublished changes → publish them; review overdue or due within Tasks::SOON_DAYS → review it; otherwise up to date.
  *
  * "Reviewed, no changes" moves the document's next review date on by the client's policy review interval (its
  * policy_review task, else 12 months) and adds a history entry. When every required document exists, is Active and
@@ -30,7 +30,8 @@ final class Overview
     public const ACTIONS = [
         'create' => ['Fill the form', 'primary'],
         'blanks' => ['Fill the blanks', 'warning'],
-        'activate' => ['Ready to make Active', 'info'],
+        'activate' => ['Ready to publish', 'info'],
+        'publish' => ['Unpublished changes', 'info'], // 2.47.0 a published document whose draft differs
         'update' => ['Update available', 'warning'],
         'review' => ['Review due', 'warning'],
         'overdue' => ['Review overdue', 'danger'],
@@ -60,7 +61,7 @@ final class Overview
         $tpls = DB::all('SELECT id, slug, name, category FROM document_templates WHERE slug IN (' . implode(',', array_fill(0, count($slugs), '?')) . ') ORDER BY name', $slugs);
         $rows = Related::status($clientId, $tpls);
         $ids = array_values(array_filter(array_map(fn($r) => $r['doc']['id'] ?? null, $rows)));
-        $docs = $ids ? array_column(DB::all('SELECT d.id, d.body_html, d.owner_id, u.name AS owner_name FROM documents d LEFT JOIN users u ON u.id = d.owner_id
+        $docs = $ids ? array_column(DB::all('SELECT d.id, d.kind, d.status, d.body_html, d.published_html, d.owner_id, u.name AS owner_name FROM documents d LEFT JOIN users u ON u.id = d.owner_id
             WHERE d.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids), null, 'id') : [];
         $soon = date('Y-m-d', strtotime('+' . Tasks::SOON_DAYS . ' days'));
         $today = date('Y-m-d');
@@ -69,11 +70,14 @@ final class Overview
             $r['notes'] = $need[$r['slug']]['notes'];
             if ($r['doc']) {
                 $d = $docs[$r['doc']['id']] ?? [];
-                $body = (string) ($d['body_html'] ?? '');
+                $body = $d ? Publishing::live($d) : ''; // (2.47.0) the published text: what the client has
+                $r['doc']['pending'] = $d && Publishing::pending($d);
                 $r['doc']['owner_id'] = $d['owner_id'] ?? null;
                 $r['doc']['owner_name'] = $d['owner_name'] ?? null;
                 $r['doc']['blanks'] = Blanks::count($body);
-                $r['doc']['stale'] = $r['doc']['status'] === 'active' ? Fields::staleFor($body, $clientId) : [];
+                // (2.47.0) an update goes into the working draft, so it's the draft that is checked: once the draft
+                // has the new answers, the next step is publishing it
+                $r['doc']['stale'] = $r['doc']['status'] === 'active' ? Fields::staleFor((string) ($d['body_html'] ?? ''), $clientId) : [];
             }
             $r['action'] = self::action($r['doc'], $today, $soon);
         }
@@ -92,6 +96,9 @@ final class Overview
         }
         if ($doc['stale']) {
             return 'update';
+        }
+        if (!empty($doc['pending'])) { // (2.47.0) changes typed but not published yet
+            return 'publish';
         }
         $due = (string) ($doc['review_due'] ?? '');
         if ($due !== '' && $due < $today) {
@@ -115,41 +122,55 @@ final class Overview
     /**
      * "Reviewed, no changes" for an Active page of the client ($doc, a row the caller loaded and checked): the next
      * review date moves on by the policy review interval, with a history entry. Returns [the new review date, whether
-     * the client's policy review task was marked done].
+     * the client's policy review task was marked done]. (2.47.0) Publishing changes moves it on too (Publishing).
      */
     public static function reviewed(array $doc): array
     {
-        $clientId = (int) $doc['client_id'];
-        $task = self::policyTask($clientId);
-        $months = $task ? max(1, (int) $task['every_months']) : 12;
-        $next = Tasks::addMonths(date('Y-m-d'), $months);
+        $next = self::nextReview($doc['client_id'] ? (int) $doc['client_id'] : null);
         DB::transaction(function () use ($doc, $next) {
             $row = DB::one('SELECT * FROM documents WHERE id = ? FOR UPDATE', [(int) $doc['id']]);
             DB::run('UPDATE documents SET review_due = ?, updated_by = ?, updated_at = NOW() WHERE id = ?', [$next, Auth::id(), (int) $doc['id']]);
             Documents::snapshot($row, 'manual', 'Reviewed, no changes (next review ' . \Align\Fmt::date($next) . ')');
         });
-        $done = false;
-        if ($task) {
-            // (2.41.0 review) Done for this cycle only when every required document exists and is Active, this one is
-            // among them, and each one's next review is after the task's due date. The task row is locked while this
-            // is checked, so two reviews at once complete it once (the second sees the moved due date).
-            $done = DB::transaction(function () use ($clientId, $task, $doc) {
-                $t = DB::one('SELECT * FROM compliance_tasks WHERE id = ? AND active = 1 FOR UPDATE', [(int) $task['id']]);
-                if (!$t) {
-                    return false;
-                }
-                $rows = self::forClient($clientId);
-                $mine = array_filter($rows, fn($r) => (int) ($r['doc']['id'] ?? 0) === (int) $doc['id']);
-                $all = $rows && $mine && !array_filter($rows, fn($r) => ($r['doc']['status'] ?? null) !== 'active'
-                    || (string) ($r['doc']['review_due'] ?? '') <= (string) $t['next_due']);
-                if (!$all) {
-                    return false;
-                }
-                $titles = implode('; ', array_map(fn($r) => (string) $r['doc']['title'], $rows));
-                return Tasks::complete($clientId, (int) $t['id'], mb_substr('Required documents reviewed: ' . $titles, 0, 5000), (int) $doc['id'], date('Y-m-d')) === null;
-            });
+        return [$next, $doc['client_id'] ? self::reviewDone($doc) : false];
+    }
+
+    /** 2.47.0 The next review date from today: the client's policy review interval (12 months without one, or for an internal document). */
+    public static function nextReview(?int $clientId): string
+    {
+        $task = $clientId ? self::policyTask($clientId) : null;
+        return Tasks::addMonths(date('Y-m-d'), $task ? max(1, (int) $task['every_months']) : 12);
+    }
+
+    /**
+     * Marks the client's policy review task done for this cycle once $doc (a client document just reviewed or
+     * published) has been: true when it was. (2.47.0: split out of reviewed() for Publishing.)
+     */
+    public static function reviewDone(array $doc): bool
+    {
+        $clientId = (int) $doc['client_id'];
+        $task = self::policyTask($clientId);
+        if (!$task) {
+            return false;
         }
-        return [$next, $done];
+        // (2.41.0 review) Done for this cycle only when every required document exists and is Active, this one is
+        // among them, and each one's next review is after the task's due date. The task row is locked while this
+        // is checked, so two reviews at once complete it once (the second sees the moved due date).
+        return DB::transaction(function () use ($clientId, $task, $doc) {
+            $t = DB::one('SELECT * FROM compliance_tasks WHERE id = ? AND active = 1 FOR UPDATE', [(int) $task['id']]);
+            if (!$t) {
+                return false;
+            }
+            $rows = self::forClient($clientId);
+            $mine = array_filter($rows, fn($r) => (int) ($r['doc']['id'] ?? 0) === (int) $doc['id']);
+            $all = $rows && $mine && !array_filter($rows, fn($r) => ($r['doc']['status'] ?? null) !== 'active'
+                || (string) ($r['doc']['review_due'] ?? '') <= (string) $t['next_due']);
+            if (!$all) {
+                return false;
+            }
+            $titles = implode('; ', array_map(fn($r) => (string) $r['doc']['title'], $rows));
+            return Tasks::complete($clientId, (int) $t['id'], mb_substr('Required documents reviewed: ' . $titles, 0, 5000), (int) $doc['id'], date('Y-m-d')) === null;
+        });
     }
 
     /** Active staff who can own a document: id => name. */

@@ -12,9 +12,9 @@ namespace Align\Providers\Psa;
  * staging is on, so every write path (asset create/update, contact create/update/archive, tickets) ends in
  * refuse() no matter which setting or user started it. A new write method on PsaProvider must refuse here too
  * (and be listed in Staging::WRITES). Reads and links are passed through unchanged. 2.28.0: vendor writes and domain
- * creation refuse too; domains() reads from the real PSA when it keeps domains (else none).
+ * creation refuse too; domains() reads from the real PSA when it keeps domains (else none). 2.45.0: recurringInvoices() the same.
  */
-final class StagingPsa implements PsaProvider, PsaVendorWrites, PsaDomains, PsaPortal
+final class StagingPsa implements PsaProvider, PsaVendorWrites, PsaDomains, PsaPortal, PsaRecurringInvoices
 {
     /** $inner: the real provider; only its read methods are ever called. */
     public function __construct(private PsaProvider $inner)
@@ -80,6 +80,10 @@ final class StagingPsa implements PsaProvider, PsaVendorWrites, PsaDomains, PsaP
     public function createDomain(string $clientId, string $domain): string { $this->refuse(); }
     /** Read: passed through to the real PSA. */
     public function invoices(): array { return $this->inner->invoices(); }
+    /** 2.45.0 Read: the real PSA's recurring invoices, or null when it doesn't list them. */
+    public function recurringInvoices(): ?array { return $this->inner instanceof PsaRecurringInvoices ? $this->inner->recurringInvoices() : null; }
+    /** 2.45.0 Passed through to the real PSA ('' when it doesn't list recurring invoices). */
+    public function recurringInvoicesRefusal(): string { return $this->inner instanceof PsaRecurringInvoices ? $this->inner->recurringInvoicesRefusal() : ''; }
     /** Read: passed through to the real PSA. */
     public function tickets(string $since, array $state, callable $store): array { return $this->inner->tickets($since, $state, $store); }
     /** Read: passed through to the real PSA. */

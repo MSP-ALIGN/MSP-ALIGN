@@ -1,12 +1,12 @@
 """2.38.1 Update with AI keeps one draft per document instead of adding a new document each time:
 - a Draft page is updated in place as a new version (the text before is in its history, Restore puts it back; the
   history note lists what changed; the title stays);
-- an Active page gets one Draft copy (documents.ai_source_id), and the next update goes into that copy (AI reads the
-  copy) while it is a Draft; once the copy is set Active, the next update makes a new copy; the original never changes;
-- an uploaded file works like an Active page: one page copy, then updates of it;
+- (2.47.0) a published page is updated in its own working draft (no copy): AI reads the draft, and the published
+  text the client sees only changes when someone publishes; a page edited while AI was writing keeps the edits and
+  AI's version goes in its history only;
+- an uploaded file gets one page copy (documents.ai_source_id), then updates of it;
 - an earlier "What changed" list isn't sent back to AI, and a title never gets "(AI draft …)" twice;
-- a document set Active while AI was writing is not written over (a new copy instead), and another client's document
-  that claims the same source is never used.
+- another client's document that claims the same source is never used.
 Techs and admins; the provider mock is tests/mock-ai.php; everything is made up."""
 import json
 from lib import *
@@ -57,12 +57,12 @@ try:
     # ======== a Draft page: updated in place, as a new version
     D = add("Zz2381 Remote Access Policy", "draft", OLD)
     t = tech.get(B + f"/clients/{C}/ai-drafts/{D}").text
-    ok(not errs(t) and "AI updates this draft as a new version" in t and "Update the draft" in t, "the form says a Draft is updated in place")
+    ok(not errs(t) and "AI updates this document's draft" in t and "Update the draft" in t, "the form says a Draft is updated in place")
     v0 = doc(D)["version"]
     mock(queue=[answer("Remote Access Policy", 1)])
     r = update(D)
     d = doc(D)
-    ok(len(docs()) == 1 and r.url.endswith(f"/documents/{D}") and "AI updated this draft" in flash(r.text), "no new document; the draft opens: " + flash(r.text)[:60])
+    ok(len(docs()) == 1 and r.url.endswith(f"/documents/{D}") and "AI updated the draft" in flash(r.text), "no new document; the draft opens: " + flash(r.text)[:60])
     ok(d["version"] == v0 + 1 and "revision 1" in d["body_html"] and d["title"] == "Zz2381 Remote Access Policy" and d["status"] == "draft" and d["portal_shared"] == 0,
        "the body is the new version; title and status stay")
     vs = versions(D)
@@ -80,41 +80,36 @@ try:
     r = tech.post(B + f"/documents/{D}/versions/{first['id']}/restore", data={"_csrf": csrf(tech, f"/documents/{D}")})
     ok(doc(D)["body_html"] == OLD, "Restore puts the text from before AI back")
 
-    # ======== an Active page: one draft copy, then updates of that copy
+    # ======== (2.47.0) a published page: updated in its own draft; the published text stays until Publish
     A = add("Zz2381 Backup Policy", "active", OLD.replace("Remote Access", "Backup"))
+    q("update documents set published_html = body_html, published_version = 1 where id = %s", A)
     abefore = doc(A)
-    ok("AI writes an updated copy" in tech.get(B + f"/clients/{C}/ai-drafts/{A}").text, "the form says an Active document gets a copy")
+    t = tech.get(B + f"/clients/{C}/ai-drafts/{A}").text
+    ok("AI updates this document's draft" in t and "Publish changes" in t and "updated copy" not in t, "the form says a published document is updated in its draft")
     mock(queue=[answer("Backup Policy", 1)])
     r = update(A)
-    cp = [x for x in docs() if x["ai_source_id"] == A]
-    ok(len(cp) == 1 and cp[0]["status"] == "draft" and cp[0]["title"].startswith("Zz2381 Backup Policy (AI draft ") and r.url.endswith(f"/documents/{cp[0]['id']}")
-       and "new draft document" in flash(r.text), "the first update makes one draft copy, linked to the original: " + cp[0]["title"])
-    CP = cp[0]["id"]
-    t = tech.get(B + f"/clients/{C}/ai-drafts/{A}").text
-    ok(f'href="/documents/{CP}"' in t and "AI updates the draft copy" in t, "the form now points at that copy")
+    a = doc(A)
+    ok(not [x for x in docs() if x["ai_source_id"] == A] and "revision 1" in a["body_html"] and a["published_html"] == abefore["published_html"] and a["status"] == "active"
+       and a["title"] == "Zz2381 Backup Policy" and r.url.endswith(f"/documents/{A}") and "AI updated the draft" in flash(r.text),
+       "the first update goes into the document's own draft: no copy, the published text unchanged")
     mock(queue=[answer("Backup Policy", 2)])
-    r = update(A)
-    ok(len([x for x in docs() if x["ai_source_id"] == A]) == 1 and "revision 2" in doc(CP)["body_html"] and r.url.endswith(f"/documents/{CP}")
-       and "AI updated the draft copy" in flash(r.text), "the second update goes into the same copy")
-    ok("uses a VPN with MFA, revision 1" in sent() and "Company laptops only" not in sent(), "AI read the copy, not the original")
-    ok(doc(A) == abefore, "the Active original is unchanged")
-    # the move mode uses the copy too, and keeps its title
+    update(A)
+    ok("revision 2" in doc(A)["body_html"] and "uses a VPN with MFA, revision 1" in sent() and doc(A)["published_html"] == abefore["published_html"],
+       "the second update reads and updates the same draft; the client still sees the published text")
+    # the move mode updates the draft too, and keeps the title
     MFA = q("select * from document_templates where slug = 'password-mfa-policy'")[0]
     mock(queue=[MFA["body_html"] + "<p>From the old policy: revision 2 carried over.</p>"])
     update(A, "move", MFA["id"])
-    c = doc(CP)
-    ok(len(docs()) == 3 and c["template_id"] == MFA["id"] and "carried over" in c["body_html"] and c["title"].startswith("Zz2381 Backup Policy (AI draft "), "moving onto a template also updates the copy")
-    ok(versions(CP)[-1]["note"].startswith("AI: #%d Zz2381 Backup Policy moved onto template" % A), "with a history note")
-    # once the copy is Active, the next update makes a new copy, without a second "(AI draft …)"
-    q("update documents set status = 'active', body_html = %s where id = %s", answer("Backup Policy", 2), CP)  # back to a short page
-    mock(queue=[answer("Backup Policy", 3)])
-    update(A)
-    cp = [x for x in docs() if x["ai_source_id"] == A]
-    ok(len(cp) == 2 and cp[-1]["status"] == "draft" and doc(CP)["status"] == "active" and "revision 3" not in doc(CP)["body_html"], "a copy set Active is left alone; a new copy is made")
-    mock(queue=[answer("Backup Policy", 4)])
-    update(CP)
-    t2 = [x for x in docs() if x["ai_source_id"] == CP]
-    ok(len(t2) == 1 and t2[0]["title"].count("(AI draft") == 1, "updating an Active AI copy gives one '(AI draft …)' in the title: " + t2[0]["title"])
+    a = doc(A)
+    ok(a["template_id"] == MFA["id"] and "carried over" in a["body_html"] and a["title"] == "Zz2381 Backup Policy" and a["published_html"] == abefore["published_html"], "moving onto a template also updates the draft")
+    ok(versions(A)[-1]["note"].startswith("AI: #%d Zz2381 Backup Policy moved onto template" % A), "with a history note")
+    # a document from before 2.47.0 (Active, no published text yet) keeps its text as published v1
+    L = add("Zz2381 Legacy Policy", "active", OLD.replace("Remote Access", "Legacy"))
+    lbefore = doc(L)
+    mock(queue=[answer("Legacy Policy", 1)])
+    update(L)
+    l = doc(L)
+    ok(l["published_html"] == lbefore["body_html"] and l["published_version"] == 1 and "revision 1" in l["body_html"], "a document from before keeps its text as published v1")
 
     # ======== an uploaded file: one page copy, then updates of it
     r = tech.post(B + "/documents/upload", data={"_csrf": csrf(tech, f"/clients/{C}/documents"), "client_id": str(C), "title": "Zz2381 Incident plan", "category": "plan"},
@@ -129,14 +124,15 @@ try:
     ok(len(fc) == 1 and fc[0]["kind"] == "page" and fc[0]["category"] == "plan" and "revision 2" in fc[0]["body_html"] and doc(F) == fbefore,
        "a file gets one page copy; the second update goes into it; the file is unchanged")
 
-    # ======== set Active while AI was writing: never written over; another client's copy never used
+    # ======== published while AI was writing: its published text stays; AI's text goes into the draft
     S = add("Zz2381 Wifi Policy", "draft", OLD.replace("Remote Access", "Wifi"))
     stale = doc(S)
-    q("update documents set status = 'active' where id = %s", S)
+    q("update documents set status = 'active', published_html = body_html, published_version = 1 where id = %s", S)
     body = answer("Wifi Policy", 1).replace("'", "")
     res = php(f"echo json_encode(\\Align\\Ai\\Drafts\\Draft::put(['id' => {C}, 'name' => 'Harbor'], json_decode('{json.dumps({'id': S, 'client_id': C, 'kind': 'page', 'status': 'draft', 'title': stale['title']})}', true), '{body}', null, 'AI update', 'Zz2381 Wifi Policy', 'policy', {stale['version']}));")
     out = json.loads(res.stdout or "null") if res.stdout.strip().startswith("[") else None
-    ok(out and out[1] == "new" and doc(S)["body_html"] == stale["body_html"] and doc(S)["status"] == "active", f"a document set Active meanwhile isn't written over: {out or res.stderr[:200]}")
+    ok(out and out[1] == "updated" and doc(S)["published_html"] == stale["body_html"] and "revision 1" in doc(S)["body_html"] and doc(S)["status"] == "active",
+       f"a document published meanwhile keeps its published text; AI's goes into its draft: {out or res.stderr[:200]}")
     q("insert into documents (client_id, title, category, kind, status, body_html, ai_source_id, created_by) values (%s, 'Zz2381 Not yours', 'policy', 'page', 'draft', '<p>Other client</p>', %s, 1)", OTHER, A)
     mock(queue=[answer("Backup Policy", 5)])
     update(A)
@@ -151,19 +147,24 @@ try:
     update(E)
     r = tech.post(B + f"/documents/{E}/save", data={"_csrf": csrf(tech, f"/documents/{E}"), "base_version": str(ev), "body": "<p>stale editor text</p>"})
     ok(r.status_code == 409 and "revision 1" in doc(E)["body_html"], f"an editor still on the old version gets a conflict ({r.status_code})")
-    # someone edited the draft while AI was writing: their edits stay, AI's text becomes a new draft
+    # someone edited the draft while AI was writing: their edits stay, AI's text is kept in the history (2.47.0)
     q("update documents set body_html = '<p>edited meanwhile</p>', version = version + 1 where id = %s", E)
     n = len(docs())
     res = php(f"echo json_encode(\\Align\\Ai\\Drafts\\Draft::put(['id' => {C}, 'name' => 'Harbor'], ['id' => {E}], '<p>ai text</p>', null, 'AI update', 'Zz2381 Email Policy', 'policy', {ev + 1}));")
-    ok(res.stdout.strip().endswith(',"changed"]') and doc(E)["body_html"] == "<p>edited meanwhile</p>" and len(docs()) == n + 1, "edits made while AI wrote are kept; AI's version is a new draft: " + (res.stdout or res.stderr)[:120])
-    # a refresh copy of an Active document keeps the source's template
+    last = versions(E)[-1]
+    ok(res.stdout.strip().endswith(',"kept"]') and doc(E)["body_html"] == "<p>edited meanwhile</p>" and len(docs()) == n and last["body_html"] == "<p>ai text</p>" and last["note"].startswith("Not applied"),
+       "edits made while AI wrote are kept; AI's version is in the history, no new document: " + (res.stdout or res.stderr)[:120])
+    # (2.47.0) only a change to the text counts: a version bump without one (publishing, a settings save) still takes AI's text
+    q("update documents set version = version + 1 where id = %s", E)
+    res = php(f"echo json_encode(\\Align\\Ai\\Drafts\\Draft::put(['id' => {C}, 'name' => 'Harbor'], ['id' => {E}], '<p>ai text two</p>', null, 'AI update', 'Zz2381 Email Policy', 'policy', {ev + 1}, '<p>edited meanwhile</p>'));")
+    ok(res.stdout.strip().endswith(',"updated"]') and doc(E)["body_html"] == "<p>ai text two</p>", "a newer version with the same text is updated: " + (res.stdout or res.stderr)[:120])
+    # a refresh of a published document keeps its template
     BK = q("select id from document_templates where slug = 'backup-recovery-policy'")[0]["id"]
     T = add("Zz2381 Templated Policy", "active", OLD.replace("Remote Access", "Templated"))
     q("update documents set template_id = %s where id = %s", BK, T)
     mock(queue=[answer("Templated Policy", 1)])
     update(T)
-    tc = [x for x in docs() if x["ai_source_id"] == T]
-    ok(len(tc) == 1 and tc[0]["template_id"] == BK, "a new copy keeps the source's template")
+    ok(not [x for x in docs() if x["ai_source_id"] == T] and doc(T)["template_id"] == BK and "revision 1" in doc(T)["body_html"], "a refresh updates the draft and keeps the template")
     # a source deleted while AI was writing: nothing saved
     n = len(docs())
     res = php(f"try {{ \\Align\\Ai\\Drafts\\Draft::put(['id' => {C}, 'name' => 'Harbor'], ['id' => 999999], '<p>x</p>', null, 'AI update', 'Gone', 'policy', null); echo 'saved'; }} catch (\\Align\\Ai\\AiException $e) {{ echo $e->getMessage(); }}")

@@ -243,6 +243,9 @@ $r->post('/documents/templates/{id}', [DocumentController::class, 'templateSave'
 $r->post('/documents/templates/{id}/corrections/{cid}', [\Align\Controllers\CorrectionController::class, 'template']); // 2.38.3
 $r->get('/documents/{id}', [DocumentController::class, 'show']);
 $r->post('/documents/{id}/save', [DocumentController::class, 'save']);
+$r->post('/documents/{id}/publish', [\Align\Controllers\DocumentPublishController::class, 'publish']); // 2.47.0
+$r->post('/documents/{id}/discard', [\Align\Controllers\DocumentPublishController::class, 'discard']);
+$r->post('/documents/{id}/archive', [\Align\Controllers\DocumentPublishController::class, 'archive']);
 $r->post('/documents/{id}/facts', [\Align\Controllers\DocumentFactsController::class, 'fill']); // 2.39.0 Fill from client details
 $r->post('/documents/{id}/presence', [DocumentController::class, 'presence']);
 $r->get('/documents/{id}/content', [DocumentController::class, 'content']);

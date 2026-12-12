@@ -42,7 +42,7 @@ final class Documents
 
     public const STATUSES = [
         'draft' => ['Draft', 'secondary'],
-        'active' => ['Active', 'success'],
+        'active' => ['Published', 'success'], // 2.47.0 "Published" (Docs\Publishing); the stored value stays 'active'
         'archived' => ['Archived', 'secondary'], // 2.17.0: ended states are grey (status_tone())
     ];
 

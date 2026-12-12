@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Align\Contracts;
 
+use Align\Docs\SignBlock;
 use Align\Fmt;
 use Align\Pdf\Pdf;
 
@@ -119,10 +120,13 @@ final class PdfRender
     }
 
     /**
-     * 2.38.1 The approval block once per signer ($people: [['who' => 0, 1, … or 'counter', 'label' => ?string], …]):
+     * 2.38.1 The approval block once per signer ($people: [['who' => 0, 1, … or 'counter', 'label' => ?string,
+     * 'name' => (2.46.0) the name it was sent to], …]):
      * "<label>:" with a line for the name and title, "Signature:" with a box, and "<date label>:" with a line, all
      * blank; the block's other lines ("Next review date: …") follow the first one. $b is Docs\SignBlock::find()'s
-     * result, or null for a block added at the end ("Signed by"). Each block stays on one page. Returns where the
+     * result, or null for a block added at the end ("Signed by"). Each block stays on one page. (2.46.0) When the
+     * block's name was filled in by hand with a signer's name, that signer comes first (SignBlock::order) and the name
+     * prints as written; only their signature and date are stamped (the slot's name has no width). Returns where the
      * blanks are, for Docs\Signing to stamp into: [{who, page (0-based), name: [x, y, w], sig: [x, top, w, h],
      * date: [x, y, w]}], in points from the page's top left (y is a baseline).
      * Labels and lines are plain text from the document (untrusted), printed through Pdf::text.
@@ -133,6 +137,7 @@ final class PdfRender
         $font = $this->font();
         $dateLabel = ($b['date'] ?? 'Date') . ':';
         $slots = [];
+        $people = SignBlock::order($people, $b); // 2.46.0
         // the first signer takes the block's own label (an official's title); the others are "Approved by"
         $labels = array_map(fn($p, $i) => (string) ($p['label'] ?? ($i === 0 ? ($b['label'] ?? 'Signed by') : ($b ? 'Approved by' : 'Signed by'))) . ':', array_values($people), array_keys(array_values($people)));
         // one label column for every block, so the lines line up
@@ -153,6 +158,10 @@ final class PdfRender
             $this->pdf->text($this->ml, $base, $this->fit($label, $font, $s, $lw - 6), $font, $s, self::TEXT);
             $this->pdf->line($x, $base + 3, $x + $w, $base + 3, 0.5, self::GRAY);
             $name = [$x + 2, $base, $w - 4];
+            if ($i === 0 && ($b['filled'] ?? null) !== null) { // 2.46.0 the name as written in the document
+                $this->pdf->text($x + 2, $base, $this->fit((string) $b['filled'], $font, $s, $w - 4), $font, $s, self::TEXT);
+                $name = [$x + 2, $base, 0];
+            }
             $this->y += $s * 1.7;
             // signature box
             $top = $this->y;

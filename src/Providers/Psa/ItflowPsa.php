@@ -19,8 +19,9 @@ use Align\Integrations\Itflow;
  * 2.28.0 Also PsaVendorWrites (VENDOR_KEYS; the phone is sent as ITFlow keeps it: digits, with the extension apart)
  * and PsaDomains (ITFlow 26.10's vendor and domain endpoints), and clients carry 'lead' (ITFlow's prospects).
  * 2.35.0 Also PsaPortal: tickets, replies, quotes and shared documents for the client portal (see that interface).
+ * 2.45.0 Also PsaRecurringInvoices: ITFlow's recurring invoices, with their own frequency and status.
  */
-final class ItflowPsa implements PsaProvider, PsaVendorWrites, PsaDomains, PsaPortal
+final class ItflowPsa implements PsaProvider, PsaVendorWrites, PsaDomains, PsaPortal, PsaRecurringInvoices
 {
     private const ASSET_KEYS = [
         'name' => 'asset_name', 'type' => 'asset_type', 'make' => 'asset_make', 'model' => 'asset_model', 'serial' => 'asset_serial',
@@ -556,10 +557,55 @@ final class ItflowPsa implements PsaProvider, PsaVendorWrites, PsaDomains, PsaPo
         }
     }
 
+    /** 2.45.0 ITFlow's frequencies => months (as ITFlow's recurringInvoiceMonths; anything else bills monthly there too). */
+    private const FREQUENCIES = ['month' => [1, 'monthly'], 'quarter' => [3, 'quarterly'], 'year' => [12, 'yearly']];
+
     /**
-     * ITFlow's API has no recurring-invoice module; invoices generated from a recurring invoice carry
-     * invoice_recurring_invoice_id, which marks them as recurring and says which schedule made them (its
-     * frequency is worked out from those invoices' dates, see Budget\Billing).
+     * 2.45.0 ITFlow's recurring invoices as neutral records (see PsaRecurringInvoices), or null when this ITFlow won't
+     * list them. recurring_invoice_amount is the total after the discount; status 1 is Active, 0 Paused (with
+     * recurring_invoice_paused_until when the pause has an end). Rows without a valid id or client are left out.
+     */
+    public function recurringInvoices(): ?array
+    {
+        $rows = $this->api->recurringInvoices();
+        if ($rows === null) {
+            return null;
+        }
+        $out = [];
+        foreach (self::rows($rows) as $r) {
+            $id = self::id($r['recurring_invoice_id'] ?? null);
+            $client = self::id($r['recurring_invoice_client_id'] ?? null);
+            if ($id === '' || $client === '') {
+                continue;
+            }
+            $a = $r['recurring_invoice_amount'] ?? null;
+            $amount = (is_int($a) || is_float($a) || (is_string($a) && is_numeric($a))) ? (float) $a : 0.0;
+            [$months, $label] = self::FREQUENCIES[is_string($r['recurring_invoice_frequency'] ?? null) ? $r['recurring_invoice_frequency'] : ''] ?? self::FREQUENCIES['month'];
+            $out[] = [
+                'id' => $id,
+                'client_id' => $client,
+                'amount' => is_finite($amount) && abs($amount) < 1e12 ? $amount : 0.0,
+                'months' => $months,
+                'frequency' => $label,
+                'active' => is_scalar($r['recurring_invoice_status'] ?? null) && (string) $r['recurring_invoice_status'] === '1',
+                'paused_until' => self::date($r['recurring_invoice_paused_until'] ?? null),
+                'archived' => self::date($r['recurring_invoice_archived_at'] ?? null) !== null,
+            ];
+        }
+        return $out;
+    }
+
+    /** 2.45.0 Why the last recurringInvoices() returned null: the HTTP code ITFlow answered with, or '' when it didn't. */
+    public function recurringInvoicesRefusal(): string
+    {
+        $code = $this->api->recurringRefusedWith();
+        return $code === null ? '' : 'ITFlow answered HTTP ' . $code . ' to recurring_invoices/read.php';
+    }
+
+    /**
+     * Invoices generated from a recurring invoice carry invoice_recurring_invoice_id, which marks them as recurring and
+     * says which schedule made them. Budget\Billing reads the recurring invoices themselves (recurringInvoices(),
+     * 2.45.0) and works their frequency out from these invoices' dates only when ITFlow won't list them.
      */
     public function invoices(): array
     {

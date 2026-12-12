@@ -101,20 +101,20 @@ try:
     ok("First Example Bank (typed in the editor)" in b and "Second Example Bank" not in b, "text edited by hand is never replaced")
     ok(q("select 1 from document_versions where document_id = %s and note = 'Answers updated'", D["id"]), "the update is a new version in the history")
 
-    # ---- an Active page: Update available, one Draft copy, the Active page never changes
-    q("update documents set status = 'active' where id = %s", D["id"])
+    # ---- a published page: Update available; (2.47.0) the update goes into its own draft, the published text stays
+    q("update documents set status = 'active', published_html = body_html, published_version = 1 where id = %s", D["id"])
     save({"answers[legal_counsel]": "Ortiz Law, 555-0111", "was[legal_counsel]": "Lee & Park LLP, 555-0100", "go": "save"})
     act = doc(D["id"])
     ok(span("legal_counsel", "Lee &amp; Park LLP, 555-0100") in act["body_html"], "an Active page is not changed by an answer change")
     t = page(tech, f"/documents/{D['id']}")
     ok("data-update-available" in t and "Update available" in t and "Lee &amp; Park LLP, 555-0100 → Ortiz Law, 555-0111" in t, "the Active page shows Update available with what changed")
     r = tech.post(B + f"/documents/{D['id']}/fields", data={"_csrf": csrf(tech, f"/documents/{D['id']}")})
-    cp = newest()
-    ok(cp["id"] != D["id"] and cp["status"] == "draft" and cp["ai_source_id"] == D["id"] and "(draft " in cp["title"], "the update goes into a Draft copy linked to the Active page")
-    ok(span("legal_counsel", "Ortiz Law, 555-0111") in cp["body_html"] and "First Example Bank (typed in the editor)" in cp["body_html"], "the copy has the new answer and keeps the hand edits")
-    ok(doc(D["id"])["body_html"] == act["body_html"], "the Active page itself is unchanged")
-    tech.post(B + f"/documents/{D['id']}/fields", data={"_csrf": csrf(tech, f"/documents/{D['id']}")})
-    ok(q("select count(*) as n from documents where ai_source_id = %s", D["id"])[0]["n"] == 1, "a second Update reuses the same draft copy")
+    cp = doc(D["id"])
+    ok(not q("select 1 from documents where ai_source_id = %s", D["id"]) and r.url.endswith(f"/documents/{D['id']}") and "Publish changes" in flash(r.text), "the update goes into the document's own draft (no copy): " + flash(r.text)[:80])
+    ok(span("legal_counsel", "Ortiz Law, 555-0111") in cp["body_html"] and "First Example Bank (typed in the editor)" in cp["body_html"], "the draft has the new answer and keeps the hand edits")
+    ok(cp["published_html"] == act["published_html"] and cp["status"] == "active", "the published text is unchanged until someone publishes")
+    r = tech.post(B + f"/documents/{D['id']}/fields", data={"_csrf": csrf(tech, f"/documents/{D['id']}")})
+    ok("already shows the current answers" in flash(r.text) and "data-update-available" not in page(tech, f"/documents/{D['id']}"), "a second Update has nothing left to do")
     ok('data-form-tab' in t and f"document-answers?doc={D['id']}" in t, "the editor has a Form tab with this document's answers")
 
     # ---- Rebuild with form: an older document made from a template before it had fields
@@ -126,9 +126,17 @@ try:
     t = page(tech, f"{ANS}?rebuild={OLD}")
     ok("Rebuild “Password Policy 2025” with the form" in t and 'data-field-row="password_manager"' in t, "the rebuild form shows the template's fields")
     save({"rebuild": str(OLD), "answers[password_manager]": "ExampleVault", "was[password_manager]": "", "go": "rebuild"}, path=f"{ANS}?rebuild={OLD}")
-    nb = newest()
-    ok(nb["id"] != OLD and "(rebuilt " in nb["title"] and nb["template_id"] == pw["id"] and span("password_manager", "ExampleVault") in nb["body_html"], "Save and rebuild makes a new draft from the template with the answers")
-    ok(doc(OLD)["body_html"] == "<h1>Password policy</h1><p>Old text.</p>", "the older document is kept as it was")
+    nb = doc(OLD)
+    ok(newest()["id"] == OLD and nb["title"] == "Password Policy 2025" and nb["template_id"] == pw["id"] and span("password_manager", "ExampleVault") in nb["body_html"],
+       "(2.47.0) Save and rebuild rebuilds the document's draft from the template with the answers (no new document)")
+    ok(nb["published_html"] == "<h1>Password policy</h1><p>Old text.</p>" and nb["status"] == "active", "its published text stays as it was until someone publishes")
+    ok(q("select 1 from document_versions where document_id = %s and body_html = '<h1>Password policy</h1><p>Old text.</p>' and note = 'Before rebuilding with the form'", OLD), "the text before is in its history")
+    q("update documents set status = 'archived' where id = %s", OLD)
+    before = doc(OLD)["body_html"]
+    r = save({"rebuild": str(OLD), "answers[password_manager]": "ExampleVault 2", "was[password_manager]": "ExampleVault", "go": "rebuild"}, path=f"{ANS}?rebuild={OLD}")
+    ok("archived, so it wasn't rebuilt" in flash(r.text) and doc(OLD)["body_html"] == before and "Save and rebuild" not in page(tech, f"{ANS}?rebuild={OLD}"),
+       "an archived document is never rebuilt, and its form doesn't offer it")
+    q("update documents set status = 'active' where id = %s", OLD)
 
     # ---- answers are escaped wherever they land
     save({"answers[lob_apps]": '<script>alert(1)</script> "Apps"', "was[lob_apps]": "", "go": "save"})
@@ -174,7 +182,7 @@ try:
     t = page(tech, f"/clients/{C}/documents")
     ok('id="doc-overview"' in t and 'data-required="wisp-ftc"' in t and 'data-required="risk-assessment-report"' in t, "the overview lists the framework's required documents")
     ok(re.search(r'data-required="wisp-ftc" data-action="create".*?document-answers\?template=', t, re.S), "a missing one offers Fill the form")
-    ok(re.search(r'data-required="incident-response" data-action="update"', t), "the Active incident plan shows Update available")
+    ok(re.search(r'data-required="incident-response" data-action="publish"', t), "(2.47.0) the incident plan, its draft updated, shows Unpublished changes")
     ok(f"/documents/{D['id']}/owner" in t and 'data-autosubmit' in t, "techs can set an owner")
     tech.post(B + f"/documents/{D['id']}/owner", data={"_csrf": csrf(tech, f"/clients/{C}/documents"), "owner_id": str(TECH_ID)})
     ok(doc(D["id"])["owner_id"] == TECH_ID, "the owner is saved")
