@@ -545,6 +545,9 @@ final class SyncRunner
                 $ids[] = $did;
             }
             DB::upsertMany('devices', $rows, ['rmm_provider', 'rmm_device_id']);
+            // 2.48.0 a device retired in Align stays out of plans and reports while the RMM still returns it (the
+            // upsert above has just cleared removed_at); synced_at still moves, so its page can say the RMM has it
+            DB::run("UPDATE devices SET removed_at = retired_at WHERE source = 'rmm' AND rmm_provider = ? AND retired_at IS NOT NULL AND removed_at IS NULL", [$key]);
             // Devices the RMM no longer returns (matched by id, not timestamp)
             if ($ids) {
                 $in = implode(',', array_fill(0, count($ids), '?'));

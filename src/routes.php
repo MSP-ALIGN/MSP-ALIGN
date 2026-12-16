@@ -204,6 +204,7 @@ $r->post('/devices/{id}/push', [DeviceController::class, 'push']);
 $r->post('/devices/{id}/psa-sync', [DeviceController::class, 'toggleSync']);
 $r->post('/devices/{id}/itflow-sync', [DeviceController::class, 'toggleSync']); // before 1.28
 $r->post('/devices/{id}/restore', [DeviceController::class, 'restore']);
+$r->post('/devices/{id}/psa-retired', [DeviceController::class, 'psaRetired']); // 2.48.0
 $r->post('/devices/{id}/replacement', [DeviceController::class, 'replacement']);
 $r->post('/clients/{id}/devices/replacement', [DeviceController::class, 'bulkReplacement']);
 $r->post('/clients/{id}/devices/projects', [DeviceController::class, 'makeProjects']);

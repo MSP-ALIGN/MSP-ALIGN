@@ -418,6 +418,16 @@ final class ClientController
     public const DEVICE_SEARCH = ['name', 'display_name', 'system_name', 'serial', 'asset_tag', 'last_user', 'manufacturer', 'model', 'os_name', 'ip_address', 'type', 'client_name', 'location'];
 
     /**
+     * 2.48.0 Whether a device belongs under "Retired in the PSA, still in the RMM": an RMM device still in use in Align
+     * and synced with the PSA, whose asset the PSA retired, archived or deleted, not excluded and not yet answered.
+     */
+    public static function psaRetired(array $d): bool
+    {
+        return $d['source'] === 'rmm' && !empty($d['psa_retired_at']) && !$d['retired_at'] && !$d['removed_at']
+            && (int) $d['psa_sync'] === 1 && empty($d['o_excluded']);
+    }
+
+    /**
      * The devices one list view shows. $filter and $class come from the query string: an unknown value matches
      * nothing special (every device for $filter, no device for $class) and is never used in SQL.
      */
@@ -438,6 +448,8 @@ final class ClientController
                 'virtual' => (bool) $d['is_virtual'],
                 'unassigned' => $d['type'] === Lifecycle::UNASSIGNED,
                 'noplan' => $d['is_hardware'] && !\Align\Lifecycle\Lifecycle::inactive($d) && !$d['start_date'],
+                // 2.48.0 the PSA retired (or archived or deleted) the asset, the RMM still has the device, nobody answered
+                'psaretired' => self::psaRetired($d),
                 default => true,
             };
         }));
