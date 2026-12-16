@@ -58,6 +58,8 @@ final class DeviceController
             'rmmName' => \Align\Providers\Providers::rmmName($d['rmm_provider'] ?? null),
             'sync' => PsaAssetSync::status($id),
             'syncRow' => DB::one('SELECT psa_sync, retired_at, updated_at FROM devices WHERE id = ?', [$id]),
+            // 2.48.0 a retired RMM device the RMM still returned on its last sync (remove it there)
+            'rmmStill' => $d['retired_at'] && PsaAssetSync::stillInRmm($d),
             'twoWay' => PsaAssetSync::twoWay(),
             'clientInPsa' => $client && !empty($client['psa_id']),
             'backups' => $client && \Align\Backup\Backup::has($client) ? DB::all('SELECT * FROM backup_workloads WHERE device_id = ? ORDER BY last_point DESC', [$id]) : null,
@@ -452,7 +454,8 @@ final class DeviceController
             'clientId' => $cid,
             'clients' => DB::all('SELECT id, name FROM clients WHERE is_archived = 0 AND planning_excluded = 0 ORDER BY name'),
             // Each tile counts exactly what its view lists
-            'tiles' => ['attention' => $count('attention'), 'replace' => $count('replace'), 'os' => $count('os'), 'warranty' => $count('warranty'), 'stale' => $count('stale')],
+            'tiles' => ['attention' => $count('attention'), 'replace' => $count('replace'), 'os' => $count('os'), 'warranty' => $count('warranty'), 'stale' => $count('stale'),
+                'psaretired' => psa_on() ? $count('psaretired') : 0], // 2.48.0
             // Unassigned hardware is its own page without the filters, so its badge counts every device
             'counts' => ['attention' => $count('attention'), 'unassigned' => count(ClientController::filter($all, 'unassigned', ''))],
         ]);
@@ -560,7 +563,10 @@ final class DeviceController
         redirect("/devices/$id#sync");
     }
 
-    /** Turns the PSA sync on or off for one device ("Align only"). Techs and admins; audited. */
+    /**
+     * Turns the PSA sync on or off for one device ("Align only"). Techs and admins; audited.
+     * 2.48.0 Align only also clears "retired in the PSA"; turning sync back on re-baselines without sending a status.
+     */
     public static function toggleSync(int $id): void
     {
         Auth::requireRole('tech');
@@ -568,6 +574,9 @@ final class DeviceController
         $on = post('on') === '1';
         DB::run('UPDATE devices SET psa_sync = ? WHERE id = ?', [$on ? 1 : 0, $id]);
         DB::run('DELETE FROM psa_sync_state WHERE device_id = ?', [$id]); // re-baseline when turned back on
+        if (!$on) { // 2.48.0 Align only: the PSA's status no longer matters to this device
+            DB::run('UPDATE devices SET psa_retired_at = NULL, psa_retired_why = NULL WHERE id = ?', [$id]);
+        }
         Audit::log('device.psa_sync', $d['name'] . ($on ? ' synced with ' . psa_name() : ' set to Align only'));
         if ($on) {
             self::flashPush(PsaAssetSync::pushDevice($id, Auth::id()), psa_name() . ' sync turned on.');
@@ -577,13 +586,17 @@ final class DeviceController
         redirect("/devices/$id#sync");
     }
 
-    /** Brings a retired device back (and marks the PSA asset Deployed). Techs and admins; audited. */
+    /**
+     * Brings a retired device back (and marks the PSA asset Deployed, with two-way sync on). Techs and admins; audited.
+     * 2.48.0 Also clears "retired in the PSA"; an RMM device the RMM no longer returns stays removed (not retired).
+     */
     public static function restore(int $id): void
     {
         Auth::requireRole('tech');
         $d = self::find($id);
         $before = PsaAssetSync::snapshot($id);
-        DB::run('UPDATE devices SET retired_at = NULL, removed_at = NULL WHERE id = ?', [$id]);
+        $gone = $d['source'] === 'rmm' && !PsaAssetSync::stillInRmm($d);
+        DB::run('UPDATE devices SET retired_at = NULL, removed_at = IF(?, removed_at, NULL), psa_retired_at = NULL, psa_retired_why = NULL WHERE id = ?', [$gone ? 1 : 0, $id]);
         PsaAssetSync::recordAlignEdit($id, $before);
         Audit::log('device.restore', $d['name']);
         self::flashPush(PsaAssetSync::pushDevice($id, Auth::id()), "Restored {$d['name']}.");
@@ -591,19 +604,15 @@ final class DeviceController
     }
 
     /**
-     * Hand-added devices never sent to the PSA are deleted. Anything linked to the PSA is retired instead:
-     * hidden in Align and marked Retired in the PSA, so nothing is permanently removed by sync.
-     * Techs and admins, as the device form offers. RMM devices are refused: they leave when the RMM drops them.
+     * Hand-added devices never sent to the PSA are deleted. Anything else is retired instead: hidden in Align and, when
+     * linked, marked Retired in the PSA, so nothing is permanently removed by sync. 2.48.0 RMM devices can be retired
+     * too (before, they could only be excluded): one the RMM still returns stays retired, and its page says to remove it
+     * there. Techs and admins, as the device form offers.
      */
     public static function delete(int $id): void
     {
         Auth::requireRole('tech');
         $d = self::find($id);
-        if ($d['source'] === 'rmm') {
-            $n = \Align\Providers\Providers::rmmName($d['rmm_provider']);
-            flash('error', "$n devices disappear automatically when they leave $n. Use \"Exclude\" to hide one.");
-            redirect("/devices/$id");
-        }
         $back = $d['client_id'] ? "/clients/{$d['client_id']}/devices" : '/clients';
         if ($d['source'] === 'manual' && !$d['psa_asset_id']) {
             DB::run('DELETE FROM devices WHERE id = ?', [$id]);
@@ -611,15 +620,70 @@ final class DeviceController
             flash('success', "Deleted {$d['name']}.");
             redirect($back);
         }
+        self::retire($d);
+        redirect("/devices/$id");
+    }
+
+    /**
+     * 2.48.0 (from delete()) Retires a device (not a hand-added one never sent to the PSA: delete() removes those) and flashes the result.
+     * Leaves the tech closet, clears "retired in the PSA", records the edit and pushes it. Callers checked the role.
+     */
+    private static function retire(array $d): void
+    {
+        $id = (int) $d['id'];
         $before = PsaAssetSync::snapshot($id);
-        DB::run('UPDATE devices SET retired_at = NOW(), removed_at = COALESCE(removed_at, NOW()) WHERE id = ?', [$id]);
+        DB::run('UPDATE devices SET retired_at = NOW(), removed_at = COALESCE(removed_at, NOW()), psa_retired_at = NULL, psa_retired_why = NULL WHERE id = ?', [$id]);
         // 2.15.0 a retired device leaves the tech closet: no longer spare, and an open checkout ends (it isn't coming back)
         DB::run("UPDATE closet_checkouts SET in_at = NOW(), in_user_id = ?, outcome = 'used' WHERE device_id = ? AND in_at IS NULL", [Auth::id(), $id]);
         DB::run('UPDATE devices SET is_spare = 0, spare_since = NULL WHERE id = ?', [$id]);
         PsaAssetSync::recordAlignEdit($id, $before);
         Audit::log('device.retire', $d['name']);
         $r = PsaAssetSync::pushDevice($id, Auth::id());
-        self::flashPush($r, "Retired {$d['name']}." . ($r['status'] === 'ok' ? ' The ' . psa_name() . ' asset is marked Retired.' : ''));
+        $still = $d['source'] === 'rmm' && !$d['removed_at']
+            ? ' ' . \Align\Providers\Providers::rmmName($d['rmm_provider']) . ' still has it: remove it there when you can.' : '';
+        self::flashPush($r, "Retired {$d['name']}." . ($r['status'] === 'ok' ? ' The ' . psa_name() . ' asset is marked Retired.' : '') . $still);
+    }
+
+    /**
+     * 2.48.0 Answers "Retired in the PSA, still in the RMM" on an RMM device's page (do = retire | exclude | inuse):
+     * retire it in Align, exclude it from lifecycle and budget, or say it's still in use, which marks the PSA asset
+     * Deployed again (while the asset is linked and two-way sync is on) or, when the PSA no longer lists the asset,
+     * just clears it. Techs and admins; audited.
+     */
+    public static function psaRetired(int $id): void
+    {
+        Auth::requireRole('tech');
+        $d = self::find($id);
+        $do = post('do');
+        if ($d['source'] !== 'rmm' || empty($d['psa_retired_at']) || $d['retired_at'] || !in_array($do, ['retire', 'exclude', 'inuse'], true)) {
+            flash('info', 'Nothing to answer: ' . psa_name() . ' no longer shows this device as retired.');
+            redirect("/devices/$id");
+        }
+        if ($do === 'retire') {
+            self::retire($d);
+        } elseif ($do === 'exclude') {
+            DB::run('INSERT INTO device_overrides (device_id, excluded, updated_by) VALUES (?, 1, ?) ON DUPLICATE KEY UPDATE excluded = 1, updated_by = VALUES(updated_by)', [$id, Auth::id()]);
+            DB::run('UPDATE devices SET updated_at = NOW() WHERE id = ?', [$id]);
+            Audit::log('device.exclude', $d['name'] . ' (retired in ' . psa_name() . ')');
+            flash('success', "Excluded {$d['name']} from lifecycle and budget. It stays in the device list; untick Exclude in Edit to count it again.");
+        } else {
+            if (!$d['psa_asset_id'] && $d['psa_retired_why'] === 'gone') { // nothing left to mark Deployed
+                DB::run('UPDATE devices SET psa_retired_at = NULL, psa_retired_why = NULL, updated_at = NOW() WHERE id = ?', [$id]);
+                Audit::log('device.in_use', $d['name'] . ' (no longer in ' . psa_name() . ')');
+                flash('success', "Kept {$d['name']} in use. It isn't linked to any " . psa_name() . ' asset now; one with the same serial or name is linked by the next sync.');
+                redirect("/devices/$id");
+            }
+            if (!$d['psa_asset_id'] || !PsaAssetSync::twoWay() || (int) $d['psa_sync'] !== 1) {
+                flash('error', 'Align can\'t mark the ' . psa_name() . ' asset Deployed (it isn\'t linked, or two-way sync is off). Change it in ' . psa_name() . ' instead.');
+                redirect("/devices/$id");
+            }
+            $before = PsaAssetSync::snapshot($id);
+            DB::run('UPDATE devices SET psa_retired_at = NULL, psa_retired_why = NULL WHERE id = ?', [$id]);
+            PsaAssetSync::recordAlignEdit($id, $before);
+            Audit::log('device.in_use', $d['name'] . ' (retired in ' . psa_name() . ')');
+            $r = PsaAssetSync::pushDevice($id, Auth::id());
+            self::flashPush($r, "Kept {$d['name']} in use." . ($r['status'] === 'ok' ? ' The ' . psa_name() . ' asset is marked Deployed again.' : ''));
+        }
         redirect("/devices/$id");
     }
 }

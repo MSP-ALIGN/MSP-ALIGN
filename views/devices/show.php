@@ -1,7 +1,8 @@
 <?php
 /**
  * A device's page. @var array $d, $sync, $syncRow; ?array $client, $lookup, $backups, $backupExempt; ?string $rmmUrl;
- * string $rmmName; bool $twoWay, $clientInPsa; ?array $spareOut (2.15.0: a spare's open checkout); array $spareContacts
+ * string $rmmName; bool $twoWay, $clientInPsa; ?array $spareOut (2.15.0: a spare's open checkout); array $spareContacts;
+ * bool $rmmStill (2.48.0: retired, but the RMM still returned it on its last sync)
  * Device data comes from the RMM and PSA and is escaped. The RMM and PSA links come from their providers, which only
  * build http(s) links to the configured address. Edit, sync and backup forms are for techs and admins.
  */
@@ -16,6 +17,8 @@ $alignOnly = (int) $syncRow['psa_sync'] === 0;
 $psa = psa_name();
 $psaAssetUrl = $d['psa_asset_id'] ? \Align\Providers\Providers::psaLink('asset', $d['psa_client_id'], $d['psa_asset_id']) : null;
 $retired = (bool) $syncRow['retired_at'];
+// 2.48.0 the PSA retired, archived or deleted the asset of this RMM device, which is still in use here: answer it
+$psaRetired = $d['source'] === 'rmm' && !empty($d['psa_retired_at']) && !$retired && !$d['removed_at'] && !$alignOnly;
 $srcLabel = $d['source'] === 'manual' ? 'Added manually' : source_label($d['source'], $d['rmm_provider'] ?? null);
 $row = fn(string $k, string $v) => '<tr><th class="text-muted fw-normal w-40">' . e($k) . '</th><td>' . $v . '</td></tr>';
 if ($client) {
@@ -33,6 +36,7 @@ if ($client) {
     <?php if (!empty($d['is_spare'])): // 2.15.0 ?><span class="badge text-bg-secondary"><i class="fas fa-box-archive me-1"></i>Spare</span><?php endif; ?>
     <span class="badge text-bg-light border"><?= $d['source'] === 'rmm' ? '<i class="' . e(\Align\Providers\Providers::rmmIcon($d['rmm_provider'])) . ' me-1"></i>' : ($d['source'] === 'psa' ? '<i class="fas fa-screwdriver-wrench me-1"></i>' : '') ?><?= e($srcLabel) ?></span>
     <?php if ($retired): ?><span class="badge text-bg-<?= status_tone('ended') ?>"><i class="fas fa-box-archive me-1"></i>Retired <?= e(fmt_date($syncRow['retired_at'])) ?></span>
+    <?php if (!empty($rmmStill)): // 2.48.0 ?><span class="badge text-bg-warning" title="Retired here, but <?= e($rmmName) ?> still reports it: remove it in <?= e($rmmName) ?>">Still in <?= e($rmmName) ?></span><?php endif; ?>
     <?php elseif ($d['removed_at']): ?><span class="badge text-bg-<?= status_tone('ended') ?>">No longer in <?= e($srcLabel) ?> since <?= e(fmt_date($d['removed_at'])) ?></span><?php endif; ?>
     <?php if ($linked && !$alignOnly && $twoWay): ?><span class="badge text-bg-success"><i class="fas fa-arrows-rotate me-1"></i>Synced with <?= e(psa_name()) ?></span>
     <?php elseif ($alignOnly): ?><span class="badge text-bg-secondary">Align only</span><?php endif; ?>
@@ -55,6 +59,28 @@ if ($client) {
   <?php if ($canEdit && $retired): ?><form method="post" action="/devices/<?= (int) $d['id'] ?>/restore" id="device-restore-form" class="d-none"><?= csrf_field() ?></form><?php endif; ?>
   <?php if ($canEdit && $client && !$retired && !$d['removed_at'] && empty($d['is_spare'])): ?><form method="post" action="/devices/<?= (int) $d['id'] ?>/spare" id="device-spare-form" class="d-none"><?= csrf_field() ?><input type="hidden" name="spare" value="1"></form><?php endif; ?>
 </div>
+
+<?php // 2.48.0 Retired in the PSA, still in the RMM: retire it here, exclude it, or keep it in use (marks the asset Deployed) ?>
+<?php if ($psaRetired): ?>
+  <div class="alert alert-warning small" id="psa-retired">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="me-auto"><i class="fas fa-triangle-exclamation me-1"></i><b>Retired in <?= e($psa) ?>, still in <?= e($rmmName) ?>.</b>
+        <?= $d['psa_retired_why'] === 'gone'
+            ? 'The ' . e($psa) . ' asset was archived or deleted (seen ' . e(fmt_date($d['psa_retired_at'])) . ')'
+            : e($psa) . ' marked the asset Retired (seen ' . e(fmt_date($d['psa_retired_at'])) . ')' ?>,
+        but <?= e($rmmName) ?> still has this device<?= $d['last_contact'] ? ' (last check-in ' . e(fmt_date($d['last_contact'])) . ')' : '' ?>.
+        <?= !empty($d['o_excluded']) ? 'It\'s excluded from lifecycle and budget.' : 'It still counts in plans and reports until you answer.' ?>
+      </div>
+      <?php if ($canEdit): ?>
+        <form method="post" action="/devices/<?= (int) $d['id'] ?>/psa-retired" class="d-flex flex-wrap gap-1"><?= csrf_field() ?>
+          <button name="do" value="retire" class="btn btn-sm btn-outline-danger" data-confirm="<?= e('Retire ' . $d['name'] . '? It\'s hidden from plans and reports. ' . $rmmName . ' still has it: remove it there too. You can restore it later.') ?>"><i class="fas fa-box-archive me-1"></i>Retire in Align</button>
+          <?php if (empty($d['o_excluded'])): ?><button name="do" value="exclude" class="btn btn-sm btn-default" title="Spare, lab or client-owned: keep it listed, leave it out of lifecycle and budget">Exclude</button><?php endif; ?>
+          <?php if (($linked && $twoWay) || (!$linked && $d['psa_retired_why'] === 'gone')): ?><button name="do" value="inuse" class="btn btn-sm btn-default" data-confirm="<?= e('Keep ' . $d['name'] . ' in use? ' . ($linked ? 'The ' . $psa . ' asset is marked Deployed again.' : 'Nothing is sent: ' . $psa . ' no longer lists its asset.')) ?>" data-confirm-danger="0">It's still in use</button><?php endif; ?>
+        </form>
+      <?php endif; ?>
+    </div>
+  </div>
+<?php endif; ?>
 
 <?php // 2.15.0 A spare: in the client's tech closet; who has it, check out, back in use ?>
 <?php if (!empty($d['is_spare']) && $client && !$retired && !$d['removed_at']): ?>
@@ -262,11 +288,11 @@ $hasSync = psa_on() || $sync['history'];
           <?= \Align\View::fetch('partials/device_fields', ['d' => $d, 'manual' => $manual, 'pullOnly' => $linked && $twoWay && !$alignOnly]) ?>
         </div>
         <div class="modal-footer">
-          <?php if ($manual && !$retired): ?>
+          <?php if (($manual || $d['source'] === 'rmm') && !$retired): // 2.48.0 RMM devices can be retired too ?>
             <?php if ($d['source'] === 'manual' && !$linked): ?>
               <button class="btn btn-outline-danger me-auto" formaction="/devices/<?= (int) $d['id'] ?>/delete" formnovalidate data-confirm="Delete <?= e($d['name']) ?>? This can't be undone."><i class="fas fa-trash me-1"></i>Delete</button>
             <?php else: ?>
-              <button class="btn btn-outline-danger me-auto" formaction="/devices/<?= (int) $d['id'] ?>/delete" formnovalidate data-confirm="Retire <?= e($d['name']) ?>? It's hidden from plans and reports<?= $linked && $twoWay && !$alignOnly ? ' and the ' . psa_name() . ' asset is marked Retired' : '' ?>. You can restore it later."><i class="fas fa-box-archive me-1"></i>Retire</button>
+              <button class="btn btn-outline-danger me-auto" formaction="/devices/<?= (int) $d['id'] ?>/delete" formnovalidate data-confirm="Retire <?= e($d['name']) ?>? It's hidden from plans and reports<?= $linked && $twoWay && !$alignOnly ? ' and the ' . psa_name() . ' asset is marked Retired' : '' ?>.<?= $d['source'] === 'rmm' && !$d['removed_at'] ? ' ' . e($rmmName) . ' still has it: remove it there too.' : '' ?> You can restore it later."><i class="fas fa-box-archive me-1"></i>Retire</button>
             <?php endif; ?>
           <?php endif; ?>
           <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>

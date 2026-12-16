@@ -12,7 +12,9 @@ use Align\Lifecycle\DeviceFilters;
 use Align\Lifecycle\Lifecycle;
 
 $views = ['' => 'All', 'attention' => 'Needs attention', 'replace' => 'Replace / plan', 'os' => 'OS support', 'warranty' => 'Warranty', 'stale' => 'Stale', 'unassigned' => 'Unassigned'];
-$more = ['virtual' => 'Virtual', ...(psa_on() ? ['psa' => 'From ' . psa_name()] : []), 'manual' => 'Added by hand', 'noplan' => 'No in-service date'];
+$more = ['virtual' => 'Virtual', ...(psa_on() ? ['psa' => 'From ' . psa_name()] : []), 'manual' => 'Added by hand', 'noplan' => 'No in-service date',
+    // 2.48.0 RMM devices whose PSA asset was retired (ClientController::psaRetired)
+    ...(psa_on() ? ['psaretired' => 'Retired in ' . psa_name() . ', still in ' . \Align\Providers\Providers::rmmNames()] : [])];
 $counts = $counts ?? [];
 $keep = $keep ?? [];
 $df = $dfilters ?? [];

@@ -22,6 +22,8 @@ use Align\Settings;
  *   - only Align changed    -> push to the PSA
  *   - both changed          -> the most recent edit wins; the losing value is kept in device_changes
  * Fields Align doesn't own for a device (hardware facts on RMM devices) are never pushed.
+ * 2.48.0 An RMM device's status follows rmmStatus(): the PSA retiring, archiving or deleting its asset is recorded on
+ * the device (psa_retired_at) for someone to answer, and Align sends Retired or Deployed only when a person chose it.
  *
  * The PSA's assets are cached in psa_assets as neutral records (see PsaProvider).
  *
@@ -194,7 +196,9 @@ final class PsaAssetSync
             'os' => $own ? self::norm(self::isComputer($d) ? $d['os_name'] : $d['firmware']) : null,
             'purchase' => $d['o_purchase'] !== null ? self::norm($d['o_purchase']) : null,
             'warranty' => $d['o_warranty'] !== null ? self::norm($d['o_warranty']) : null,
-            'retired' => $own ? ($d['retired_at'] ? '1' : '0') : null,
+            // 2.48.0 an RMM device: '1' once retired in Align; '0' while active, unless the PSA retired its asset and
+            // nobody has answered that yet (null: nothing of Align's to send). rmmStatus() decides what is sent.
+            'retired' => $own ? ($d['retired_at'] ? '1' : '0') : ($d['retired_at'] ? '1' : (!empty($d['psa_retired_at']) ? null : '0')),
             default => null,
         };
     }
@@ -438,6 +442,91 @@ final class PsaAssetSync
     // ---- Reconciling one device --------------------------------------------------------------
 
     /**
+     * 2.48.0 The status of an RMM device linked to a PSA asset. The RMM decides whether such a device exists, so a PSA
+     * that marks its asset Retired (or archives it) never retires the device in Align: the date goes in psa_retired_at
+     * and the device is listed under "Retired in the PSA, still in the RMM" until someone answers on its page. Align
+     * sends a status only when a person chose it just now: Retired when they retire the device, Deployed when they
+     * restore it or mark it still in use. That choice is the field's pending edit (recordAlignEdit), and it counts only
+     * while two-way sync is on and the asset's status wasn't changed in the PSA after it (the newer edit wins, as for
+     * other fields); otherwise the PSA's status is taken as it stands. So turning sync back on, or a device saved before
+     * 2.48.0 whose asset was already retired (baseline '1', nothing pending), never sends anything: it is recorded.
+     * Callers hold LOCK (reconcileDevice).
+     * @return array{0:?string,1:bool} the status to send ('1' retired, '0' active; null: nothing), and whether Align's
+     *                                  record of the device changed (it's then read again)
+     */
+    private static function rmmStatus(array $d, string $psa, ?array $st, bool $twoWay, string $n, array $a): array
+    {
+        $id = (int) $d['id'];
+        $base = $st['base_value'] ?? null;
+        $psaTs = (string) ($a['updated_at'] ?? '');
+        // The PSA's edit is newer only when its status actually changed since both agreed (a push of Align's own also
+        // moves the asset's updated_at, and must not make a quick Restore after Retire look older)
+        $chose = $twoWay && $st !== null && (int) $st['pending'] === 1
+            && ($psa === (string) $base || $psaTs === '' || (string) ($st['align_changed_at'] ?? '') >= $psaTs);
+        $flagged = !empty($d['psa_retired_at']);
+        if ($d['retired_at']) { // retired in Align
+            if ($psa === '1') {
+                if ($flagged) {
+                    DB::run('UPDATE devices SET psa_retired_at = NULL, psa_retired_why = NULL WHERE id = ?', [$id]);
+                }
+                self::rebase($id, 'retired', '1', $st);
+                return [null, $flagged];
+            }
+            if ($chose) {
+                return ['1', false];
+            }
+            if ($base === '1') {
+                // Both said retired, then the asset was made active in the PSA: back in use, as for a device Align owns
+                // (still removed when the RMM no longer has it)
+                DB::run('UPDATE devices SET retired_at = NULL, removed_at = IF(?, NULL, removed_at), psa_retired_at = NULL, psa_retired_why = NULL WHERE id = ?',
+                    [self::stillInRmm($d) ? 1 : 0, $id]);
+                self::log($id, 'retired', '1', '0', 'from_psa', false, "The $n asset was made active again, so the device was restored");
+                self::rebase($id, 'retired', '0', $st);
+                return [null, true];
+            }
+            self::rebase($id, 'retired', '0', $st); // retired here without sending it (two-way sync was off): nothing to do
+            return [null, false];
+        }
+        if ($flagged) { // the PSA retired it and nobody has answered yet
+            if ($psa === '0') {
+                DB::run('UPDATE devices SET psa_retired_at = NULL, psa_retired_why = NULL WHERE id = ?', [$id]);
+                self::log($id, 'retired', '1', '0', 'from_psa', false, "The $n asset is active again");
+                self::rebase($id, 'retired', '0', $st);
+                return [null, true];
+            }
+            if ($d['psa_retired_why'] !== 'retired') { // relinked to an asset that is itself retired
+                DB::run("UPDATE devices SET psa_retired_why = 'retired' WHERE id = ?", [$id]);
+            }
+            self::rebase($id, 'retired', '1', $st);
+            return [null, false];
+        }
+        if ($psa === '1') {
+            if ($chose) { // restored, or marked still in use, in Align
+                return ['0', false];
+            }
+            DB::run("UPDATE devices SET psa_retired_at = NOW(), psa_retired_why = 'retired' WHERE id = ?", [$id]);
+            $rmm = Providers::rmmName($d['rmm_provider'] ?? null);
+            self::log($id, 'retired', '0', '1', 'from_psa', false, "The $n asset was marked Retired, but $rmm still has the device. It still counts in Align until you retire it or say it's in use");
+            self::rebase($id, 'retired', '1', $st);
+            return [null, true];
+        }
+        self::rebase($id, 'retired', '0', $st);
+        return [null, false];
+    }
+
+    /**
+     * 2.48.0 Whether an RMM device was in its RMM's latest sync (its synced_at is that RMM's newest), so a retired one
+     * can say "Still in NinjaOne" and a restored one comes back only if the RMM still has it. False for other devices.
+     */
+    public static function stillInRmm(array $d): bool
+    {
+        if (($d['source'] ?? '') !== 'rmm' || empty($d['synced_at'])) {
+            return false;
+        }
+        return $d['synced_at'] >= (string) DB::value("SELECT MAX(synced_at) FROM devices WHERE source = 'rmm' AND rmm_provider = ?", [$d['rmm_provider']]);
+    }
+
+    /**
      * Compares one linked device with its psa_assets row field by field against the baseline and copies each change
      * the way the class comment describes; pushes are sent together in one update. A push that fails is queued
      * (pending) with a safe error and retried by the next poll.
@@ -460,6 +549,19 @@ final class PsaAssetSync
         foreach (self::FIELDS as $f => [$label, $key]) {
             $psa = self::psaValue($f, $a, $p);
             $st = $state[$f] ?? null;
+            if ($f === 'retired' && !self::owns($d)) { // 2.48.0 an RMM device's status has its own rules
+                [$send, $pulled] = self::rmmStatus($d, $psa, $st, $twoWay, $n, $a);
+                if ($send !== null) {
+                    [$value, $newBase] = self::toPsa($p, $f, $send);
+                    $payload[$key] = $value;
+                    $pushes[$f] = ['old' => $psa, 'new' => $send, 'base' => $newBase, 'send' => $value, 'conflict' => false, 'note' => null];
+                }
+                if ($pulled) {
+                    $res['pulled']++;
+                    $d = self::loadDevice($id) ?? $d;
+                }
+                continue;
+            }
             $al = $key === null ? null : self::alignValue($f, $d);
 
             if ($key === null) { // pulled from the PSA only
@@ -1023,6 +1125,13 @@ final class PsaAssetSync
                     }
                 } else {
                     DB::run('UPDATE devices SET psa_asset_id = NULL WHERE id = ?', [$id]);
+                    // 2.48.0 an RMM device still in use whose asset the PSA archived or deleted: remembered, since the
+                    // link is gone, and listed under "Retired in the PSA, still in the RMM"
+                    if ($d && $d['source'] === 'rmm' && !$d['retired_at'] && !$d['removed_at'] && empty($d['psa_retired_at'])) {
+                        DB::run("UPDATE devices SET psa_retired_at = NOW(), psa_retired_why = 'gone' WHERE id = ?", [$id]);
+                        self::log($id, 'retired', '0', '1', 'from_psa', false, "$n no longer lists asset #{$r['psa_asset_id']} (deleted, or archived where $n hides archived assets), but "
+                            . Providers::rmmName($d['rmm_provider'] ?? null) . ' still has the device');
+                    }
                 }
                 DB::run('DELETE FROM psa_sync_state WHERE device_id = ?', [$id]);
                 if (self::owns($d) && $d['source'] === 'psa') {
