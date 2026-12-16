@@ -272,6 +272,6 @@ ok(not dev(G["id"])["psa_retired_at"], "setting a device to Align only clears it
 # ---- Help and README
 t = TECH.get(B + "/help").text
 ok("Forgot to retire?" in t and re.search(r"<b>Retire in [^<]*Align</b>", t) and not errs(t), "Help: What's new and the lifecycle guide")
-ok("(2.48.0)" in open(ROOT + "/README.md").read() and open(ROOT + "/VERSION").read().strip() == "2.48.0", "README and VERSION")
+ok("(2.48.0)" in open(ROOT + "/README.md").read() and tuple(map(int, open(ROOT + "/VERSION").read().strip().split("."))) >= (2, 48, 0), "README, and VERSION at 2.48.0 or later")
 
 done()

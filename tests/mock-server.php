@@ -61,7 +61,8 @@ if (in_array($path, ['/mock/vendor-edit', '/mock/vendor-delete', '/mock/vendor-a
     $json(['ok' => true]);
     return;
 }
-// 2.28.0 ITFlow leads, domains and vendor-write failures for a test (2.45.0 and its recurring invoices: rows, "403" or null)
+// 2.28.0 ITFlow leads, domains and vendor-write failures for a test (2.45.0 and its recurring invoices: rows, "403" or null;
+// 2.49.0 invoices_off: "403" answers invoices and recurring invoices as ITFlow with Invoicing and accounting switched off, "500" a server error)
 if (in_array($path, ['/mock/client-lead', '/mock/domain-add', '/mock/itflow-flags'], true)) {
     $in = json_decode((string) file_get_contents('php://input'), true) ?: [];
     $st = $loadState();
@@ -69,7 +70,7 @@ if (in_array($path, ['/mock/client-lead', '/mock/domain-add', '/mock/itflow-flag
         '/mock/client-lead' => $st['lead_clients'][(string) (int) $in['client_id']] = ['client_id' => (int) $in['client_id'], 'client_name' => (string) $in['name'], 'client_archived_at' => null, 'client_lead' => (int) ($in['lead'] ?? 1)],
         '/mock/domain-add' => $st['domains'][] = ['domain_id' => (int) $in['domain_id'], 'domain_client_id' => (int) $in['client_id'], 'domain_name' => (string) $in['name'],
             'domain_expire' => $in['expire'] ?? null, 'domain_archived_at' => $in['archived'] ?? null],
-        default => $st = array_merge($st, array_intersect_key($in, array_flip(['vendor_write_404', 'vendor_write_fail', 'domain_write_404', 'domains_old_itflow', 'recurring_invoices']))),
+        default => $st = array_merge($st, array_intersect_key($in, array_flip(['vendor_write_404', 'vendor_write_fail', 'domain_write_404', 'domains_old_itflow', 'recurring_invoices', 'invoices_off']))),
     };
     $saveState($st);
     $json(['ok' => true]);
@@ -1860,7 +1861,22 @@ switch (true) {
                 $all[] = ($st['software_updates'][(string) $id] ?? []) + $row;
             }
             $rows = array_slice($all, $offset, $limit);
+        } elseif (in_array($path, ['/api/v1/invoices/read.php', '/api/v1/recurring_invoices/read.php'], true) && (($st0 = $loadState())['invoices_off'] ?? null) !== null) {
+            // 2.49.0 every read is counted (invoice_calls), so a test can see that a switched-off estimate reads nothing
+            $st0['invoice_calls'] = ($st0['invoice_calls'] ?? 0) + 1;
+            $saveState($st0);
+            if ($st0['invoices_off'] === '500') {
+                http_response_code(500);
+                echo 'Internal Server Error';
+            } else { // ITFlow's own refusal (api/v1/enforce_api_rbac.php: apiDeny(moduleOffText('accounting')))
+                http_response_code(403);
+                $json(['success' => 'False', 'message' => 'Invoicing and accounting are switched off - an admin switches them on in Admin > Settings > Modules.']);
+            }
+            break;
         } elseif ($path === '/api/v1/invoices/read.php') {
+            $st0 = $loadState();
+            $st0['invoice_calls'] = ($st0['invoice_calls'] ?? 0) + 1;
+            $saveState($st0);
             $inv = [];
             $n = 5000;
             for ($m = 0; $m <= 4; $m++) {

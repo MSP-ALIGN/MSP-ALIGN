@@ -48,7 +48,7 @@ foreach ($b['lines'] as $l) {
     if (!empty($n['unpriced'])) $bits[] = '<a href="/clients/' . $cid . '/licenses">' . (int) $n['unpriced'] . ' license' . ($n['unpriced'] == 1 ? '' : 's') . ' without a price</a>';
     if (!empty($n['nodate'])) $bits[] = '<a href="/clients/' . $cid . '/devices?filter=noplan">' . (int) $n['nodate'] . ' device' . ($n['nodate'] == 1 ? '' : 's') . ' with no in-service date</a>';
     if (!empty($n['unscheduled'])) $bits[] = '<a href="/clients/' . $cid . '/roadmap">' . (int) $n['unscheduled'] . ' project' . ($n['unscheduled'] == 1 ? '' : 's') . ' without a target quarter</a>';
-    if (!$billing && !array_filter($b['lines'], fn($l) => $l['category'] === 'managed')) $bits[] = 'managed services (' . (psa_on() ? 'no ' . psa_name() . ' invoices found; ' : '') . 'add a Managed services line)';
+    if (!$billing && !array_filter($b['lines'], fn($l) => $l['category'] === 'managed')) $bits[] = 'managed services (' . (\Align\Budget\Billing::enabled() ? 'no ' . psa_name() . ' invoices found; ' : '') . 'add a Managed services line)';
     echo implode(' · ', $bits); ?>
   </div>
 <?php endif; ?>

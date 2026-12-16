@@ -109,6 +109,10 @@ final class IntegrationController
             \Align\Settings::set('psa_provider', $c->key());
             $changed[] = 'psa_provider';
         }
+        // 2.49.0 the managed-services estimate switched off: its stored estimates go at once, not at the next sync
+        if (in_array('budget_msp_estimate', $changed, true) && !\Align\Budget\Billing::enabled()) {
+            \Align\Budget\Billing::clear();
+        }
         if ($changed) {
             Audit::log('integration.save', $c->name() . ': ' . implode(', ', $changed));
             $secrets = array_filter($changed, fn($x) => in_array(preg_replace('/ \(cleared\)$/', '', $x), $c->secretNames(), true));

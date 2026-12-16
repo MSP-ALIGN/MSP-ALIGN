@@ -47,7 +47,8 @@ final class Itflow extends PsaConnector
     public function setup(): string
     {
         return '<ol class="ps-3 mb-0"><li>In ITFlow open <b>Admin → API Keys → Create</b>. The key runs as the user you choose.</li>'
-            . '<li>That user needs read access to Clients, Contacts, Locations, Software, Vendors, Invoices and Support (assets and tickets, for SLA reporting), and write access to Support and Contacts for two-way sync and warranty write-back.</li>'
+            . '<li>That user needs read access to Clients, Contacts, Locations, Software, Vendors, Invoices and Support (assets and tickets, for SLA reporting), and write access to Support and Contacts for two-way sync and warranty write-back.'
+            . ' Invoices are optional (2.49.0): if you don\'t bill from ITFlow, or Invoicing and accounting is switched off there, turn off <b>Managed-services estimate</b> in the form.</li>'
             . '<li>Enter the ITFlow address and key, save, then press <b>Test</b> and run a sync. Align sends the key in the <code>X-API-Key</code> header (2.43.0), which needs ITFlow 26.12 or later.</li></ol>';
     }
 

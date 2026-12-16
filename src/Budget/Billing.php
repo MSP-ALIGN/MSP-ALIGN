@@ -29,6 +29,12 @@ use Align\Providers\Psa\PsaRecurringInvoices;
  * Clients with no recurring invoices (or whose recurring invoices all stopped): their other invoices dated in the
  * last three full months (not draft or cancelled) are averaged per month, as before.
  *
+ * Switch (2.49.0): Integrations → the PSA → "Managed-services estimate" (budget_msp_estimate, on by default) turns the
+ * whole estimate off for an MSP that doesn't bill from its PSA (ITFlow with Invoicing and accounting switched off):
+ * no invoices are read and the stored estimates are cleared. Left on, a PSA that refuses the invoice read (HTTP 403:
+ * the module is off, or the key's user may not see invoices) is a skipped step with the PSA's reason, not a failed
+ * one, and the last estimates are kept, so a permission slip doesn't empty every budget.
+ *
  * Security assumptions: invoice rows come from the PSA and are untrusted: a client id is only used when it maps
  * to one of our clients (ext_id), dates must look like Y-m-d and not be in the future, amounts are cast to float,
  * and the estimate is never negative. The sync job calls syncFromPsa(); forClient() is a read for pages that
@@ -45,7 +51,19 @@ final class Billing
      */
     public static function syncFromPsa(PsaProvider $p): string
     {
-        $rows = $p->invoices();
+        try {
+            $rows = $p->invoices();
+        } catch (\RuntimeException $e) {
+            if (!self::refused($e)) {
+                throw $e;
+            }
+            // 2.49.0 not an error: the PSA said no (ITFlow: Invoicing and accounting switched off, or no Sales access)
+            $n = $p->name();
+            // The hint first, so a cut-short status line still has it; the PSA's own reason last
+            $why = rtrim((string) preg_replace('/^.{0,40}? read failed: /', '', safe_error($e)), '. ');
+            return "skipped: $n refused the invoices. Not billing from $n? Turn off \"Managed-services estimate\" on Integrations → $n. "
+                . "The last estimates are kept. $n said: $why.";
+        }
         // 2.45.0 only a PSA that can list them (StagingPsa implements the interface for every PSA, so ask the capability too)
         $lists = $p instanceof PsaRecurringInvoices && $p->supports('recurring_invoices');
         $listed = $lists ? $p->recurringInvoices() : null;
@@ -186,6 +204,37 @@ final class Billing
         }
         $label = $gap === null ? 'yearly (billed once so far)' : match ($months) { 1 => 'monthly', 3 => 'quarterly', default => 'yearly' };
         return ['amount' => $last[1], 'months' => $months, 'label' => $label];
+    }
+
+    /**
+     * 2.49.0 Whether the estimate is in use: the setting is on (the default) and the PSA can read invoices. The sync
+     * reads invoices only then, and the budget page's hint mentions PSA invoices only then.
+     */
+    public static function enabled(): bool
+    {
+        return \Align\Settings::get('budget_msp_estimate', '1') === '1' && \Align\Providers\Providers::psaSupports('invoices');
+    }
+
+    /** 2.49.0 Removes every stored estimate (the switch was turned off). Returns how many there were. */
+    public static function clear(): int
+    {
+        $n = (int) DB::value('SELECT COUNT(*) FROM psa_billing');
+        DB::run('DELETE FROM psa_billing');
+        return $n;
+    }
+
+    /**
+     * 2.49.0 Whether $e is the PSA refusing the invoice read (HTTP 403 under the provider's own error), as opposed
+     * to the PSA being down, a bad key or bad data, which stay errors.
+     */
+    private static function refused(\Throwable $e): bool
+    {
+        for ($x = $e; $x !== null; $x = $x->getPrevious()) {
+            if ($x instanceof \Align\Http\HttpException && $x->getCode() === 403) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The client's stored estimate (monthly, method, months, invoices, detail), or null. */

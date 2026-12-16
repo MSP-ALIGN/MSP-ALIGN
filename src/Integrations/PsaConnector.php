@@ -85,6 +85,14 @@ abstract class PsaConnector extends Connector
                 'help' => "On: you choose per portal user who sees them (Tickets, Quotes, Documents shared in the PSA; all off until you tick them). "
                     . "Off: they never show in the client portal and aren't read from $n, whatever is ticked. The Pay a bill button has its own setting (the bill pay address)."];
         }
+        if ($this->can('invoices') && (!$this->configured() || $this->inUse())) {
+            // 2.49.0 (the setting is from 1.45.1; it had no switch): off for an MSP that doesn't bill from the PSA. One
+            // setting for the install, so only on the page of the PSA in use (or one not set up yet), never a second one's
+            $f[] = ['name' => 'budget_msp_estimate', 'label' => "Managed-services estimate: read invoices from $n", 'type' => 'switch', 'default' => '1',
+                'help' => "On: each sync reads $n's invoices" . ($this->can('recurring_invoices') ? ' and recurring invoices' : '') . " to estimate what each client pays you a month, shown on their budget. "
+                    . "Off: no invoices are read and the estimates are removed; add a Managed services line to a budget by hand instead. Turn it off if you don't bill from $n"
+                    . ($this->key() === 'itflow' ? ' (Invoicing and accounting switched off in ITFlow\'s Admin → Settings → Modules).' : '.')];
+        }
         if ($this->can('assets.write')) {
             $f[] = ['name' => 'psa_writeback', 'label' => "Write warranty dates back to $n assets", 'type' => 'select', 'default' => 'off',
                 'options' => ['off' => 'Off (read only)', 'fill_empty' => 'Fill empty fields only', 'overwrite' => "Keep $n in sync (overwrite)"]];
