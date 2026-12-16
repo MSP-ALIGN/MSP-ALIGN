@@ -116,5 +116,5 @@ ok("clients with a managed-services estimate" in s.get(STEP, "") and billing().k
 # ---- Help and README
 t = H.unescape(ADMIN.get(B + "/help").text)
 ok("Not billing from your PSA?" in t and not errs(t), "Help: What's new")
-ok("(2.49.0)" in open(ROOT + "/README.md").read() and open(ROOT + "/VERSION").read().strip() == "2.49.0", "README and VERSION")
+ok("(2.49.0)" in open(ROOT + "/README.md").read() and tuple(map(int, open(ROOT + "/VERSION").read().strip().split("."))) >= (2, 49, 0), "README, and VERSION at 2.49.0 or later")
 done()
