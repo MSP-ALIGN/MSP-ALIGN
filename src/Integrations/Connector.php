@@ -101,7 +101,10 @@ abstract class Connector
         return null;
     }
 
-    /** [tone, label, detail] for the status badge. The detail can hold remote error text: plain text, escape it. */
+    /**
+     * [tone, label, detail] for the status badge. The detail can hold remote error text: plain text, escape it.
+     * A failed step ("ERROR: …") makes it Error; a skipped one ("skipped: …", 2.49.0) stays Connected with the reason.
+     */
     public function status(): array
     {
         if (!$this->configured()) {
@@ -113,6 +116,14 @@ abstract class Connector
                 foreach ($this->syncSteps() as $prefix) {
                     if (str_starts_with((string) $step, $prefix) && str_starts_with((string) $result, 'ERROR:')) {
                         return ['danger', 'Error', $step . ': ' . mb_strimwidth(substr((string) $result, 7), 0, 200, '…')];
+                    }
+                }
+            }
+            // 2.49.0 a step the remote side declined (its result starts "skipped:") is a note under a Connected badge, not an error
+            foreach ($last['summary'] as $step => $result) {
+                foreach ($this->syncSteps() as $prefix) {
+                    if (str_starts_with((string) $step, $prefix) && str_starts_with((string) $result, 'skipped:')) {
+                        return ['success', 'Connected', 'Last sync ' . rel_time($last['finished_at']) . '. ' . $step . ' ' . mb_strimwidth((string) $result, 0, 300, '…')];
                     }
                 }
             }

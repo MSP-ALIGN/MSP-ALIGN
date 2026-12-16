@@ -141,6 +141,10 @@ final class SyncRunner
         }
         if ($psaOk && $psa->supports('invoices') && Settings::get('budget_msp_estimate', '1') === '1') {
             $this->step("Managed-services estimate ($psaName invoices)", fn() => \Align\Budget\Billing::syncFromPsa($psa));
+        } elseif (Settings::get('budget_msp_estimate', '1') !== '1' && \Align\DB::value('SELECT 1 FROM psa_billing LIMIT 1')) {
+            // 2.49.0 switched off (Integrations → the PSA): nothing is read, and estimates left from before go
+            $gone = \Align\Budget\Billing::clear();
+            $this->info("Managed-services estimate is off: $gone stored estimate" . ($gone === 1 ? '' : 's') . ' removed');
         }
         foreach (Providers::backupConfigured() as $key => $c) {
             if ($backup = $this->client(fn() => Providers::backup($key), $c->shortName())) {
