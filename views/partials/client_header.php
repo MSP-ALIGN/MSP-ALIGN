@@ -2,7 +2,12 @@
 use Align\Auth;
 use Align\Meetings\Meetings;
 
-/** @var array $client; ?bool $clientIsTitle (2.17.0: the client's name is the page's main heading, on the overview) */
+/**
+ * The top of every page about one client. On its overview ($clientIsTitle), a card with the client's name, contact and
+ * actions; on the others (2.51.0) only a notice when it's archived or out of planning, as the top bar names the client
+ * and holds its actions (client_menu.php). The windows those actions open are here for both.
+ * @var array $client; ?bool $clientIsTitle (2.17.0: the client's name is the page's main heading, on the overview)
+ */
 $psaClientUrl = !empty($client['psa_id']) ? \Align\Providers\Providers::psaLink('client', $client['psa_id']) : null;
 $cid = (int) $client['id'];
 ?>
@@ -15,6 +20,9 @@ $cid = (int) $client['id'];
     <?php endif; ?>
   </div>
 <?php endif; ?>
+<?php if (empty($clientIsTitle)): // 2.51.0 ?>
+  <?php if ($client['is_archived']): ?><div class="alert alert-secondary py-2"><i class="fas fa-box-archive me-2"></i>Archived<?= psa_on() || $client['source'] === 'psa' ? ' in ' . e(psa_name()) : '' ?>.</div><?php endif; ?>
+<?php else: ?>
 <div class="card card-body client-header mb-3">
   <div class="d-flex flex-wrap align-items-center">
     <?php if ($logoUrl = client_logo_url($client)): ?>
@@ -23,10 +31,10 @@ $cid = (int) $client['id'];
       <div class="client-avatar me-3"><?= e(initials($client['name'])) ?></div>
     <?php endif; ?>
     <div class="me-auto client-header-info">
-      <<?= $hTag = empty($clientIsTitle) ? 'h4' : 'h1' ?> class="h4 mb-0 client-name"><?= e($client['name']) ?>
+      <h1 class="h4 mb-0 client-name"><?= e($client['name']) ?>
         <?php if ($client['source'] === 'manual'): ?><span class="badge text-bg-secondary align-middle ms-1">Added in Align</span><?php endif; ?>
         <?php if ($client['is_archived']): ?><span class="badge text-bg-<?= status_tone('ended') ?> align-middle ms-1">Archived<?= psa_on() || $client['source'] === 'psa' ? ' in ' . e(psa_name()) : '' ?></span><?php endif; ?>
-      </<?= $hTag ?>>
+      </h1>
       <div class="text-muted small">
         <?php if ($client['industry']): ?><span class="text-nowrap"><i class="fas fa-industry me-1"></i><?= e($client['industry']) ?></span><span class="mx-2">·</span><?php endif; ?>
         <?php if ($client['contact_name']): ?><span class="text-nowrap"><i class="fas fa-user me-1"></i><?= e($client['contact_name']) ?><?= $client['contact_title'] ? ' <span class="text-muted">(' . e($client['contact_title']) . ')</span>' : '' ?></span><span class="mx-2">·</span><?php endif; ?>
@@ -70,6 +78,7 @@ $cid = (int) $client['id'];
     </div>
   </div>
 </div>
+<?php endif; ?>
 <?php if (Auth::can('tech')): ?>
   <?= \Align\View::fetch('partials/client_modal', ['c' => $client, 'users' => \Align\Controllers\ClientController::users()]) ?>
   <div class="modal fade" id="modal-exclude" tabindex="-1" aria-hidden="true">

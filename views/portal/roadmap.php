@@ -46,10 +46,19 @@ $qLabel = fn($it) => $it['target_quarter'] ? quarter_label($it['target_quarter']
   <?php endif; ?>
 </div>
 
-<?php foreach ($plan['years'] as $y => $yr): ?>
-  <h5 class="year-heading"><?= e($yr['label']) ?> <small class="text-muted"><?= e($yr['range']) ?><?= $showCosts ? ' · ' . money($yr['total']) : '' ?></small></h5>
+<?php if ($showCosts): // 2.51.0 the years' totals (they were in each year's heading) ?>
+  <p class="small mb-2" id="year-totals"><?php foreach ($plan['years'] as $y => $yr): ?><?= $y ? '<span class="text-muted mx-2">·</span>' : '' ?><span class="text-nowrap"><?= e($yr['label']) ?>: <b><?= money($yr['total']) ?></b></span><?php endforeach; ?></p>
+<?php endif; ?>
+<?php // 2.51.0 from the current quarter on; the ones already over are folded away under the rest of the page's head
+$rows = \Align\Roadmap\Plan::rows($plan['quarters']); ?>
+<?php foreach ([...($rows['past'] ? [$rows['past']] : []), ...$rows['rows']] as $ri => $row): $folded = $row[0]['past']; $first = $row[0]; $last = $row[count($row) - 1]; ?>
+  <?php if ($folded): $kept = array_sum(array_map(fn($q) => count($q['items']) + count($q['hardware']) + count($q['os']) + count($q['warranty']), $row)); ?>
+  <details class="rm-earlier mb-3"><summary>Earlier: <?= e($first['label']) ?><?= count($row) > 1 ? ' to ' . e($last['label']) : '' ?> <span class="text-muted">(<?= $kept ? $kept . ' item' . ($kept === 1 ? '' : 's') : 'nothing recorded' ?>)</span></summary>
+  <?php else: ?>
+  <h5 class="year-heading"><?= e($first['label']) ?><?= count($row) > 1 ? ' to ' . e($last['label']) : '' ?></h5>
+  <?php endif; ?>
   <div class="row roadmap-row">
-    <?php foreach (array_slice($plan['quarters'], $y * 4, 4) as $q): ?>
+    <?php foreach ($row as $q): ?>
       <div class="col-xl-3 col-md-6 mb-3">
         <div class="card roadmap-q h-100 <?= $q['past'] ? 'is-past' : '' ?> <?= $q['current'] ? 'is-current' : '' ?>">
           <div class="card-header py-2 d-flex align-items-center">
@@ -89,6 +98,7 @@ $qLabel = fn($it) => $it['target_quarter'] ? quarter_label($it['target_quarter']
       </div>
     <?php endforeach; ?>
   </div>
+  <?= $folded ? '</details>' : '' ?>
 <?php endforeach; ?>
 
 <div class="card">

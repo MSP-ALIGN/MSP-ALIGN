@@ -10,7 +10,7 @@ use Align\Compliance\Compliance;
 require __DIR__ . '/../partials/client_header.php';
 $cid = (int) $client['id'];
 ?>
-<h1 class="visually-hidden">Compliance</h1>
+<h1 class="h4 mb-3"><i class="fas fa-fw fa-clipboard-check text-secondary me-1"></i>Compliance</h1>
 <?php if (Auth::can('tech') && \Align\Ai\Ai::usable('compliance')): /* 2.30.0 */ ?>
   <div class="d-flex justify-content-end mb-2"><a class="btn btn-sm btn-default" href="/clients/<?= $cid ?>/ai-reviews"><i class="fas fa-wand-magic-sparkles me-1"></i>Review documents with AI</a></div>
 <?php endif; ?>

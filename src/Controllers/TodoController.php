@@ -6,6 +6,7 @@ namespace Align\Controllers;
 use Align\Auth;
 use Align\DB;
 use Align\View;
+use Align\Workflow\QuickFind;
 use Align\Workflow\Todo;
 
 /**
@@ -72,6 +73,22 @@ final class TodoController
                 WHERE l.retired_at IS NULL AND c.is_archived = 0 AND c.planning_excluded = 0 AND (l.name LIKE ? OR l.vendor LIKE ?) ORDER BY l.name, c.name LIMIT 25', [$like, $like]);
         }
         View::render('todo/search', ['title' => $q !== '' ? "Search: $q" : 'Search', 'nav' => 'search', 'q' => $q, 'res' => $res]);
+    }
+
+    /**
+     * 2.51.0 Find anything (Ctrl K) as JSON: QuickFind::find(), or with ?mode=clients the client switcher. Any staff role.
+     * ?q= is cut to 100 characters, ?client= to a whole number and ?nav= to a menu key. Not cached: it holds client names.
+     */
+    public static function quick(): void
+    {
+        Auth::require();
+        $q = \Align\Paging::q();
+        $client = ctype_digit(query('client')) ? (int) query('client') : 0;
+        $nav = preg_match('/^[a-z]{1,20}$/', query('nav')) ? query('nav') : '';
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
+        // (QuickFind closes the session once the contacts it found are noted in the audit log)
+        echo json_encode(['groups' => query('mode') === 'clients' ? QuickFind::clients($q, $client, $nav) : QuickFind::find($q, $client)], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     /** A client's reports in one place (the same list as the client header's Reports menu, with what each holds). Any staff role. */

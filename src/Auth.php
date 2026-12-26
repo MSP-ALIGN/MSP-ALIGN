@@ -373,6 +373,14 @@ final class Auth
     public static function require(): array
     {
         $u = self::user();
+        if (!$u && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && ($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json') {
+            // 2.51.0 A background request (Find anything) is told so, not sent to the sign-in page: following it there
+            // would use up the "signed out after inactivity" message before the person sees that page
+            http_response_code(401);
+            header('Content-Type: application/json');
+            echo '{"error":"Signed out"}';
+            exit;
+        }
         if (!$u) {
             if (!empty($_SESSION['timed_out'])) {
                 flash('info', 'You were signed out after a period of inactivity.');

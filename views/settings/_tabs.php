@@ -1,17 +1,6 @@
 <?php
 /** Settings sub-navigation (fixed links and labels). @var string $tab */
-$tabs = [
-    'general' => ['/settings', 'General', 'fa-gear'],
-    'planning' => ['/settings/planning', 'Planning & lifecycle', 'fa-recycle'],
-    'checks' => ['/settings/checks', 'Health & checks', 'fa-heart-pulse'], // 2.16.0: the health score and the pass marks of the checks
-    'os' => ['/settings/os', 'OS support dates', 'fa-windows fab'],
-    'notifications' => ['/settings/notifications', 'Notifications', 'fa-bell'],
-    'branding' => ['/settings/branding', 'Branding', 'fa-palette'],
-    'signin' => ['/settings/sign-in', 'Sign-in', 'fa-right-to-bracket'], // 2.43.0: Microsoft 365 sign-in
-    'api' => ['/settings/api', 'API', 'fa-code'],
-    'system' => ['/settings/system', 'Updates & backups', 'fa-arrows-rotate'],
-    'diagnostics' => ['/settings/diagnostics', 'Diagnostics', 'fa-stethoscope'], // 2.2.3: server, database and job health
-];
+$tabs = \Align\Workflow\Menu::SETTINGS; // 2.51.0 shared with Find anything
 $newer = \Align\System\Agent::updateAvailable();
 ?>
 <h1 class="h3 mb-2"><i class="fas fa-gear text-secondary me-2"></i>Settings</h1>

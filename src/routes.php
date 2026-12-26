@@ -196,6 +196,7 @@ $r->get('/devices', [DeviceController::class, 'index']);
 $r->get('/devices/export', [DeviceController::class, 'export']);
 $r->get('/todo', [\Align\Controllers\TodoController::class, 'index']);
 $r->get('/search', [\Align\Controllers\TodoController::class, 'search']);
+$r->get('/search/quick', [\Align\Controllers\TodoController::class, 'quick']); // 2.51.0 Find anything (Ctrl K), JSON
 $r->get('/libraries', [\Align\Controllers\LibraryController::class, 'index']); // 2.16.0
 $r->get('/clients/{id}/reports', [\Align\Controllers\TodoController::class, 'clientReports']);
 $r->post('/devices/bulk-type', [DeviceController::class, 'bulkType']);

@@ -26,36 +26,7 @@ $todoCount = $ready ? \Align\Workflow\Todo::count() : 0;
 // setup tools live under Administration (2.35.0: the user menu) as pages with tabs (Integrations, People).
 $isAdmin = $ready && Auth::can('admin');
 $adminTabs = \Align\Workflow\Todo::adminTabs();
-$firstTab = fn(string $group) => ($t = array_values(array_filter($adminTabs[$group], fn($t) => Auth::can($t['role'])))) ? $t[0]['href'] : null;
-$navSections = [
-    '' => [
-        ['dashboard', '/', 'Dashboard', 'fa-gauge-high', 'viewer'],
-        ['todo', '/todo', 'To do', 'fa-list-check', 'tech', $todoCount],
-    ],
-    'CLIENTS' => [
-        ['clients', '/clients', 'Clients', 'fa-users', 'viewer'],
-        ['contacts', '/contacts', 'Contacts', 'fa-address-book', 'viewer'],
-        ['devices', '/devices', 'Devices & assets', 'fa-desktop', 'viewer'],
-        ['closet', '/closet', 'Tech closet', 'fa-boxes-stacked', 'viewer'], // 2.15.0: spare parts and loaners
-    ],
-    'ONBOARDING' => [
-        ...(($h = $firstTab('contracts')) ? [['contracts', $h, 'Contracts', 'fa-file-signature', 'tech', $ready && Auth::can('tech') ? \Align\Workflow\Todo::contractsWaiting() : 0]] : []),
-        ...(($h = $firstTab('newclients')) ? [['newclients', $h, 'New clients', 'fa-mountain-sun', 'tech']] : []),
-    ],
-    'PLANNING' => [
-        ['projects', '/projects', 'Projects', 'fa-diagram-project', 'viewer'],
-        ['budget', '/budget', 'Budgets', 'fa-coins', 'viewer'],
-        ['licenses', '/licenses', 'Licensing & renewals', 'fa-key', 'viewer'], // 2.16.0: Renewals is a tab of Licensing
-    ],
-    'MEETINGS & REPORTS' => [
-        ['meetings', '/meetings', 'Meetings', 'fa-handshake', 'viewer'],
-        ['reports', '/reports', 'Reports', 'fa-print', 'viewer'],
-    ],
-    'COMPLIANCE' => [
-        ['compliance', '/compliance', 'Compliance', 'fa-clipboard-check', 'viewer'],
-        ['documents', '/documents', 'Documents', 'fa-file-lines', 'viewer'],
-    ],
-];
+$navSections = \Align\Workflow\Menu::main($ready, $todoCount); // 2.51.0 shared with Find anything
 // 2.35.0 The setup tools (Integrations, Libraries, Staff & portal users, Settings, Audit log) are the Administration area:
 // opened from the user menu, with its own sidebar on its pages (Todo::adminSections, only what this role may open)
 $adminSections = $ready ? \Align\Workflow\Todo::adminSections() : [];
@@ -69,36 +40,7 @@ $nav = $navGroup[$nav] ?? $nav;
 $inAdmin = $ready && in_array($nav, ['admin', ...array_column($adminSections, 0)], true); // 2.35.0 an Administration page
 // Client menu in workflow order (1.42: grouped): what they have -> the plan -> meetings.
 $cidM = $client ? (int) $client['id'] : 0;
-$clientMenu = $client ? [
-    ['overview', "/clients/$cidM", 'Overview', 'fa-tachometer-alt'],
-    // Viewers (no Setup group) still see an onboarding that's under way, as before 2.16.0
-    ...(!Auth::can('tech') && ($onbV = \Align\DB::one('SELECT completed_at FROM client_onboardings WHERE client_id = ?', [$cidM])) && !$onbV['completed_at']
-        ? [['onboarding', "/clients/$cidM/onboarding", 'Onboarding', 'fa-mountain-sun', 'viewer', 'open']] : []),
-    'THEIR IT',
-    ['contacts', "/clients/$cidM/contacts", 'Contacts', 'fa-address-book'],
-    ['devices', "/clients/$cidM/devices", 'Devices & assets', 'fa-desktop'],
-    ['licenses', "/clients/$cidM/licenses", 'Licensing', 'fa-key'],
-    ['vendors', "/clients/$cidM/vendors", 'Vendors', 'fa-store'], // 2.8.0
-    ['closet', "/clients/$cidM/closet", 'Tech closet', 'fa-boxes-stacked'], // 2.15.0
-    ...(\Align\Backup\Backup::has($client) || \Align\Providers\Providers::anyBackup() ? [['backups', "/clients/$cidM/backups", 'Backups', 'fa-database']] : []),
-    ...(\Align\Service\Sla::enabled() && !empty($client['psa_id']) ? [['service', "/clients/$cidM/service-levels", 'Service levels', 'fa-stopwatch']] : []),
-    'THE PLAN',
-    ['roadmap', "/clients/$cidM/roadmap", 'Roadmap & projects', 'fa-road'],
-    ['budget', "/clients/$cidM/budget", 'Budget', 'fa-coins'],
-    ['alignment', "/clients/$cidM/alignment", 'Alignment', 'fa-bullseye'], // 2.3.0: measured against the MSP's own standards
-    ['compliance', "/clients/$cidM/compliance", 'Compliance', 'fa-clipboard-check'],
-    ['documents', "/clients/$cidM/documents", 'Documents', 'fa-file-lines'],
-    'MEETINGS & REPORTS',
-    ['meetings', "/clients/$cidM/meetings", 'Meetings', 'fa-handshake'],
-    ['changes', "/clients/$cidM/changes", 'Since last QBR', 'fa-timeline'], // 2.4.0: progress since the last review
-    ['reports', "/clients/$cidM/reports", 'Reports', 'fa-print'],
-    // 2.16.0: setting the client up (techs and admins): its connections, its portal and its onboarding, always here
-    ...(Auth::can('tech') ? ['SETUP',
-        ['connectors', "/clients/$cidM/connectors", 'Connectors', 'fa-plug'],
-        ['portal', "/clients/$cidM/portal", 'Client portal', 'fa-door-open'],
-        ['onboarding', "/clients/$cidM/onboarding", 'Onboarding', 'fa-mountain-sun', 'viewer',
-            ($onb = \Align\DB::one('SELECT completed_at FROM client_onboardings WHERE client_id = ?', [$cidM])) && !$onb['completed_at'] ? 'open' : null]] : []),
-] : [];
+$clientMenu = $client ? \Align\Workflow\Menu::client($client) : [];
 $item = function (array $i, string $active) {
     [$key, $href, $label, $icon] = $i;
     $badge = !empty($i[5]) ? ' <span class="nav-badge badge text-bg-' . (is_string($i[5]) ? 'info' : 'warning') . ' me-2">' . (is_string($i[5]) ? e($i[5]) : (int) $i[5]) . '</span>' : '';
@@ -136,18 +78,20 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
     <div class="container-fluid">
       <ul class="navbar-nav">
         <li class="nav-item"><a class="nav-link" data-lte-toggle="sidebar" href="#" role="button" aria-label="Toggle menu"><i class="fas fa-bars"></i></a></li>
-        <?php if ($client): ?>
-          <li class="nav-item d-none d-sm-inline-block"><a href="/clients/<?= (int) $client['id'] ?>" class="nav-link fw-semibold"><?= e($client['name']) ?></a></li>
+        <?php if ($client && $ready): // 2.51.0 which client, and a way to the same page of another one; its actions are next to it ?>
+          <li class="nav-item d-flex align-items-center min-w-0"><?= \Align\View::fetch('partials/client_menu', ['client' => $client, 'clientNav' => $clientNav]) ?></li>
         <?php endif; ?>
       </ul>
-      <a class="nav-link d-md-none px-2" href="/search" aria-label="Search" title="Search"><i class="fas fa-search"></i></a><?php // 2.16.0: search on phones too ?>
+      <?php // 2.51.0 Find anything (Ctrl K): a click opens it; without it (or from the keyboard) this is still the search form ?>
+      <a class="nav-link d-md-none px-2 ms-auto align-self-center" href="/search" aria-label="Search" title="Search" data-quick-open><i class="fas fa-search"></i></a>
       <form class="d-none d-md-flex ms-2 app-search" action="/search" method="get" role="search">
         <div class="input-group input-group-sm navbar-search-wide">
           <span class="input-group-text"><i class="fas fa-search"></i></span>
-          <input class="form-control" type="search" name="q" placeholder="Search clients, devices, serials, contacts, licenses" aria-label="Search" value="<?= e(($nav === 'search' || $nav === 'clients') ? query('q') : '') ?>">
+          <input class="form-control" type="search" name="q" placeholder="Find anything" aria-label="Search" data-quick-open autocomplete="off" value="<?= e($nav === 'search' || $nav === 'clients' ? query('q') : '') ?>">
+          <span class="input-group-text app-search-key d-none d-lg-inline-flex"><kbd data-quick-key>Ctrl K</kbd></span>
         </div>
       </form>
-      <ul class="navbar-nav ms-auto align-items-center">
+      <ul class="navbar-nav ms-md-auto align-items-center">
         <?php if ($ready && Auth::can('tech')): // (the meeting form it opens is only on the page once sign-in is complete) ?>
           <li class="nav-item dropdown">
             <a class="nav-link" data-bs-toggle="dropdown" href="#" title="Create" aria-label="Create"><i class="fas fa-plus"></i></a>
@@ -172,7 +116,7 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
             </div>
           </li>
         <?php endif; ?>
-        <li class="nav-item"><a class="nav-link" href="/help" title="Help &amp; how-to" aria-label="Help"><i class="fas fa-circle-question"></i></a></li>
+        <li class="nav-item d-none d-sm-block"><a class="nav-link" href="/help" title="Help &amp; how-to" aria-label="Help"><i class="fas fa-circle-question"></i></a></li>
         <li class="nav-item dropdown user-menu">
           <a href="#" class="nav-link dropdown-toggle d-flex align-items-center" data-bs-toggle="dropdown">
             <span class="position-relative d-inline-flex"><?= user_avatar($u ?? [], 'user-initials') ?><?php if ($adminBadge !== ''): // 2.35.0 something in Administration needs a look ?><span class="position-absolute top-0 start-100 translate-middle p-1 bg-warning border border-light rounded-circle" title="Administration needs a look"><span class="visually-hidden">Administration needs a look</span></span><?php endif; ?></span>
@@ -278,6 +222,7 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
     <span class="float-end"><a href="/terms" class="text-muted">Terms of use</a> · <a href="/license" class="text-muted">License</a> · <a href="<?= e(\Align\Controllers\LegalController::sourceUrl()) ?>" class="text-muted" target="_blank" rel="noopener">Source</a></span>
   </footer>
 </div>
+<?php if ($ready): // 2.51.0 ?><?= \Align\View::fetch('partials/quick_find', ['client' => $client, 'clientNav' => $clientNav]) ?><?php endif; ?>
 <?php if ($ready && !empty($fbOn)): // 2.27.0 ?><?= \Align\View::fetch('partials/feedback_modal', []) ?><?php endif; ?>
 <?php if ($ready && Auth::can('tech') && empty($noMeetingModal)): ?>
   <?= \Align\View::fetch('partials/meeting_modal', [

@@ -2163,3 +2163,129 @@ document.addEventListener('click', (ev) => {
   b.textContent = 'Picked: save to apply';
   b.disabled = true;
 });
+
+// 2.51.0 Find anything (Ctrl K, or a click on the search box) and the client switcher (the client's name in the top
+// bar): one window, filled from /search/quick as you type. Arrow keys move, Enter opens. Everything found is set as
+// text, and only same-site addresses are followed.
+(() => {
+  const el = document.getElementById('modal-quick');
+  if (!el || !window.fetch) return;
+  const input = el.querySelector('#quick-input'), list = el.querySelector('#quick-list'), status = el.querySelector('[data-quick-status]');
+  // shownFor: the text the list now answers (null: none yet); from: what had the focus before the window opened
+  let mode = '', active = -1, timer = 0, ctl = null, after = null, shownFor = null, from = null;
+  const items = () => Array.from(list.querySelectorAll('.quick-item'));
+  /** Marks item n (wrapping round) as the one Enter opens. */
+  const select = (n) => {
+    const all = items();
+    active = all.length ? (n + all.length) % all.length : -1;
+    all.forEach((x, i) => x.setAttribute('aria-selected', i === active ? 'true' : 'false'));
+    if (active >= 0) { input.setAttribute('aria-activedescendant', all[active].id); all[active].scrollIntoView({ block: 'nearest' }); } else input.removeAttribute('aria-activedescendant');
+  };
+  /** One result as a link (or, for a window on this page, a button-like link). */
+  const line = (it, n) => {
+    const a = document.createElement('a');
+    a.className = 'quick-item'; a.id = 'quick-' + n; a.setAttribute('role', 'option'); a.tabIndex = -1;
+    if (it.modal) { a.href = '#'; a.dataset.quickModal = it.modal; } else a.href = it.href;
+    if (it.blank) { a.target = '_blank'; a.rel = 'noopener'; }
+    const i = document.createElement('i'); i.className = 'fas ' + (/^[a-z -]+$/.test(it.icon) ? it.icon : 'fa-circle'); i.setAttribute('aria-hidden', 'true');
+    const s = document.createElement('span'); s.textContent = it.label;
+    a.append(i, s);
+    if (it.sub) { const b = document.createElement('span'); b.className = 'quick-sub'; b.textContent = it.sub; a.append(b); }
+    return a;
+  };
+  /** The line under the list, read out by screen readers; quiet: only read out (how many there are). */
+  const say = (text, quiet) => { status.textContent = text; status.classList.toggle('visually-hidden', !!quiet || !text); };
+  /** Draws the groups; leaves out a window this page doesn't have and any address that isn't this site's. */
+  const draw = (groups) => {
+    list.textContent = '';
+    let n = 0;
+    groups.forEach((g) => {
+      const ok = g.items.filter((it) => it.modal ? document.querySelector(it.modal) : /^\/(?!\/)/.test(it.href || ''));
+      if (!ok.length) return;
+      const box = document.createElement('div'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', g.label);
+      const h = document.createElement('div'); h.className = 'quick-group'; h.textContent = g.label; h.setAttribute('aria-hidden', 'true');
+      box.append(h, ...ok.map((it) => line(it, n++)));
+      list.append(box);
+    });
+    say(n ? n + (n === 1 ? ' result' : ' results') : 'Nothing matches.', n > 0);
+    input.setAttribute('aria-expanded', n ? 'true' : 'false');
+    list.scrollTop = 0;
+    select(0);
+  };
+  /**
+   * Asks for what matches the text now; an older answer still on its way is dropped. Resolves true only when this
+   * request's own answer was drawn, so a caller never acts on another one's list.
+   */
+  const load = () => {
+    if (ctl) ctl.abort();
+    const mine = ctl = new AbortController();
+    const text = input.value;
+    const q = new URLSearchParams({ q: text.trim(), client: el.dataset.client, nav: el.dataset.nav, mode });
+    return fetch('/search/quick?' + q, { credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: mine.signal })
+      .then((r) => { if (r.status === 401) throw new Error('signed out'); if (!r.ok || !/json/.test(r.headers.get('Content-Type') || '')) throw new Error('no answer'); return r.json(); })
+      .then((d) => { if (mine !== ctl) return false; draw(d.groups || []); shownFor = text; return true; })
+      .catch((e) => {
+        if (e.name === 'AbortError' || mine !== ctl) return false;
+        list.textContent = ''; active = -1; shownFor = null; input.setAttribute('aria-expanded', 'false');
+        say(e.message === 'signed out' ? 'You’ve been signed out. Reload the page to sign in again.' : 'Search didn’t answer. Try again in a moment.');
+        return false;
+      });
+  };
+  /** Opens the window: m 'clients' for the switcher, '' for everything; text already typed comes along. */
+  const open = (m, text) => {
+    mode = m;
+    from = document.activeElement;
+    shownFor = null; active = -1;
+    input.value = text || '';
+    const what = m === 'clients' ? 'Switch client' : 'Find anything';
+    input.placeholder = m === 'clients' ? 'Switch to which client?' : 'Find a client, device, page or action';
+    input.setAttribute('aria-label', what); el.setAttribute('aria-label', what);
+    list.textContent = ''; say('');
+    bsModal(el).show();
+    load();
+  };
+  /** Follows a result: a window on this page opens once this one has closed; anything else is a normal link. */
+  const go = (a, ev) => {
+    if (a.dataset.quickModal) { if (ev) ev.preventDefault(); after = a.dataset.quickModal; bsModal(el).hide(); } else if (a.target === '_blank') { if (!ev) a.click(); bsModal(el).hide(); } else if (!ev) a.click();
+  };
+  el.addEventListener('shown.bs.modal', () => input.focus());
+  // Closing drops an answer still on its way, so Enter then Esc goes nowhere
+  el.addEventListener('hide.bs.modal', () => { clearTimeout(timer); if (ctl) ctl.abort(); ctl = null; shownFor = null; });
+  el.addEventListener('hidden.bs.modal', () => {
+    if (after) { const m = document.querySelector(after); after = null; if (m) bsModal(m).show(); } else if (from && from.isConnected) from.focus();
+  });
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 140); });
+  input.addEventListener('keydown', (ev) => {
+    if (ev.isComposing) return;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); select(active + (ev.key === 'ArrowDown' ? 1 : -1)); } else if (ev.key === 'Enter') {
+      ev.preventDefault();
+      if (ev.repeat) return;
+      // Typed faster than the answer: wait for the one that matches the text, so Enter never opens an old result
+      const typed = input.value;
+      clearTimeout(timer);
+      (shownFor === typed ? Promise.resolve(true) : load()).then((mine) => { const a = items()[active]; if (mine && a && input.value === typed) go(a); });
+    }
+  });
+  list.addEventListener('mousemove', (ev) => { const a = ev.target.closest('.quick-item'); if (a && a.getAttribute('aria-selected') !== 'true') select(items().indexOf(a)); });
+  list.addEventListener('click', (ev) => { const a = ev.target.closest('.quick-item'); if (a) go(a, ev); });
+  document.querySelectorAll('[data-quick-open]').forEach((b) => {
+    b.addEventListener('click', (ev) => { if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return; ev.preventDefault(); open(b.dataset.quickOpen, b.matches('input') ? b.value : ''); });
+    if (b.matches('input')) {
+      // Text typed in the search box comes along (once a word being composed, as in Japanese, is finished)
+      const take = (ev) => { if (ev.isComposing || !b.value) return; const t = b.value; b.value = ''; open('', t); };
+      b.addEventListener('input', take);
+      b.addEventListener('compositionend', () => take({ isComposing: false }));
+    }
+    if (b.getAttribute('role') === 'button') b.addEventListener('keydown', (ev) => { if (ev.key === ' ') { ev.preventDefault(); b.click(); } });
+  });
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+  document.querySelectorAll('[data-quick-key]').forEach((k) => { if (mac) k.textContent = '⌘ K'; });
+  document.addEventListener('keydown', (ev) => {
+    if ((ev.key || '').toLowerCase() !== 'k' || // (a browser's autofill sends keydown without a key)
+      !(mac ? ev.metaKey : ev.ctrlKey) || ev.altKey || ev.shiftKey) return;
+    if (ev.target.closest && ev.target.closest('.ql-editor')) return; // in the document editor it makes a link
+    ev.preventDefault();
+    if (el.classList.contains('show')) { input.select(); return; }
+    if (!document.querySelector('.modal.show')) open('', '');
+  });
+})();
