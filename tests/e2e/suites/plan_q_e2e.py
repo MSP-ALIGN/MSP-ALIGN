@@ -65,7 +65,7 @@ def answer(k):
 
 q("insert into client_control_status (client_id, control_id, status, notes) values (%s,%s,'partial','1e1')", CID, C1)
 r = save_checklist(tech, FW1, {C1: {"status": "partial", "notes": "10"}})
-ok(answer(C1)["notes"] == "10" and "Saved 1 change(s)" in flash(r.text),
+ok(answer(C1)["notes"] == "10" and "Saved 1 change." in flash(r.text),
    "a changed answer is compared as text: notes '1e1' -> '10' is saved (a loose == called them equal): " + flash(r.text))
 
 r = save_checklist(tech, FW1, {C2: {"status": "met", "due_date": "2026-02-31"}}, {"next_review": "2026-02-30"})

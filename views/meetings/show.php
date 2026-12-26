@@ -55,12 +55,13 @@ $past = strtotime($m['ends_at']) < time();
         <?php if ($m['attendees']): ?><p class="mb-0"><i class="fas fa-fw fa-users me-2 text-muted"></i><?= e($m['attendees']) ?></p><?php endif; ?>
       </div>
     </div>
-    <?php if ($prep): $cid = (int) $client['id']; $r = $prep['readiness']; ?>
+    <?php // 2.50.0 only a meeting still to come is prepared for; one that's over or cancelled keeps the reports
+    if ($prep): $cid = (int) $client['id']; $r = $prep['readiness']; $toPrepare = $m['status'] === 'scheduled' && !$past; ?>
       <div class="card card-outline card-primary">
-        <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-clipboard-list me-2"></i>Prepare for this meeting</h3></div>
+        <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw <?= $toPrepare ? 'fa-clipboard-list' : 'fa-print' ?> me-2"></i><?= $toPrepare ? 'Prepare for this meeting' : 'Reports' ?></h3></div>
         <div class="card-body py-2 small">
-          <div class="fw-bold mb-1">Bring these reports</div>
-          <div class="d-flex flex-wrap mb-2">
+          <?php if ($toPrepare): ?><div class="fw-bold mb-1">Bring these reports</div><?php endif; ?>
+          <div class="d-flex flex-wrap<?= $toPrepare ? ' mb-2' : '' ?>">
             <a class="btn btn-xs btn-primary me-1 mb-1" href="/clients/<?= $cid ?>/report/qbr" target="_blank"><i class="fas fa-book-open me-1"></i>Business review pack</a>
             <a class="btn btn-xs btn-default me-1 mb-1" href="/clients/<?= $cid ?>/report/assets" target="_blank"><i class="fas fa-desktop me-1"></i>Assets &amp; lifecycle</a>
             <a class="btn btn-xs btn-default me-1 mb-1" href="/clients/<?= $cid ?>/report/roadmap" target="_blank"><i class="fas fa-road me-1"></i>Roadmap</a>
@@ -70,6 +71,7 @@ $past = strtotime($m['ends_at']) < time();
             <a class="btn btn-xs btn-default me-1 mb-1" href="/clients/<?= $cid ?>/changes"><i class="fas fa-timeline me-1"></i>Since last QBR</a>
             <?php if (\Align\Auth::can('tech')): ?><a class="btn btn-xs btn-default me-1 mb-1" href="/clients/<?= $cid ?>/qbr-summary"><i class="fas fa-wand-magic-sparkles me-1"></i>Executive summary</a><?php endif; ?>
           </div>
+          <?php if ($toPrepare): ?>
           <div class="fw-bold mb-1">Talking points</div>
           <ul class="ps-3 mb-2">
             <?php foreach ($prep['proposed'] as $p): ?><li>Approve: <a href="/clients/<?= $cid ?>/roadmap"><?= e($p['title']) ?></a><?= $p['cost'] ? ' (' . money($p['cost']) . ')' : '' ?></li><?php endforeach; ?>
@@ -84,6 +86,7 @@ $past = strtotime($m['ends_at']) < time();
           <?php $todo = array_filter($r['steps'], fn($x) => $x['ok'] === false); ?>
           <?php if ($todo): ?><ul class="ps-3 mb-0"><?php foreach (array_slice($todo, 0, 4) as $t): ?><li><?= $t['link'] !== '' ? '<a href="' . e($t['link']) . '">' . e($t['label']) . '</a>' : e($t['label']) /* (2.36.0) no link to a page this role can't open */ ?> <span class="text-muted">— <?= e($t['detail']) ?></span></li><?php endforeach; ?></ul>
           <?php else: ?><p class="text-success mb-0"><i class="fas fa-circle-check me-1"></i>Everything's in place.</p><?php endif; ?>
+          <?php endif; ?>
         </div>
       </div>
     <?php endif; ?>

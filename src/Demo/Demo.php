@@ -491,12 +491,17 @@ final class Demo
             return date('Y-m-d', $t) . ' ' . $time;
         };
         $next = 9 + $i * 5;
+        // 2.50.0 The prep is on the last weekday at least two days before the review: moving it on to a Monday, as the
+        // others are, could put it after the review it's for
+        $review = strtotime(substr($at("+$next days", '00:00:00'), 0, 10));
+        $prep = strtotime('-2 days', $review);
+        $prep = (int) date('N', $prep) >= 6 ? strtotime('last friday', $prep) : $prep;
         $rows = [
             [$title, $type, 'completed', $at('-' . ($since + $i * 3) . ' days', '10:00:00'), 60,
                 "Reviewed the device health report and the three-year budget.\nAgreed to plan the workstation replacement.\nFollow up on MFA rollout dates.", "Device health\nBudget\nProjects"],
             [$title, $type, 'scheduled', $at("+$next days", ['10:00:00', '14:00:00', '09:30:00', '15:00:00'][$i]), 60,
                 null, "Service review\nRoadmap decisions waiting\nBudget for next year"],
-            ['Prep: ' . strtolower($title), 'internal', 'scheduled', $at('+' . ($next - 2) . ' days', '16:00:00'), 30, null, 'Check the report pack and proposals.'],
+            ['Prep: ' . strtolower($title), 'internal', 'scheduled', date('Y-m-d', $prep) . ' 16:00:00', 30, null, 'Check the report pack and proposals.'],
         ];
         foreach ($rows as [$title, $t, $status, $start, $mins, $notes, $agenda]) {
             DB::insert('meetings', ['uid' => bin2hex(random_bytes(16)), 'client_id' => $cid, 'title' => $title, 'type' => $t, 'status' => $status,

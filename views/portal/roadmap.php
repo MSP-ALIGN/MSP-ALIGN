@@ -79,7 +79,7 @@ $qLabel = fn($it) => $it['target_quarter'] ? quarter_label($it['target_quarter']
                 <div class="small text-muted ms-4"><?= e(fmt_date($g['date'])) ?> · <?= count($g['devices']) ?> device<?= count($g['devices']) > 1 ? 's' : '' ?></div></div>
             <?php endforeach; ?>
             <?php if ($q['warranty']): ?>
-              <div class="rm-item rm-auto border-warning"><i class="fas fa-fw fa-shield-halved text-warning me-1"></i><b><?= count($q['warranty']) ?> warrant<?= count($q['warranty']) > 1 ? 'ies' : 'y' ?> expire</b></div>
+              <div class="rm-item rm-auto border-warning"><i class="fas fa-fw fa-shield-halved text-warning me-1"></i><b><?= count($q['warranty']) ?> warrant<?= count($q['warranty']) > 1 ? 'ies' : 'y' ?> expire<?= count($q['warranty']) > 1 ? '' : 's' ?></b></div>
             <?php endif; ?>
             <?php if (!$q['items'] && !$q['hardware'] && !$q['os'] && !$q['warranty']): ?>
               <div class="text-muted small text-center py-3"><?= $q['past'] ? 'Past' : 'Nothing planned' ?></div>

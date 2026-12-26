@@ -179,7 +179,7 @@ final class Dashboard
             $add($p['tone'], 'system', $p['title'], $p['detail'], Auth::can('tech') ? $p['link'] : preg_replace('#/connectors$#', '/licenses', $p['link']), $p['client']);
         }
         if (!empty($ctx['unmapped']) || !empty($ctx['unassigned'])) {
-            $add('info', 'system', 'Client mapping to review', trim(($ctx['unmapped'] ? $ctx['unmapped'] . ' client(s) without an organization in ' . \Align\Providers\Providers::rmmNames() . '. ' : '') . ($ctx['unassigned'] ? $ctx['unassigned'] . ' ' . \Align\Providers\Providers::rmmNames() . ' device(s) in an unlinked organization.' : '')), '/mapping');
+            $add('info', 'system', 'Client mapping to review', trim(($ctx['unmapped'] ? (int) $ctx['unmapped'] . ' client' . ((int) $ctx['unmapped'] === 1 ? '' : 's') . ' without an organization in ' . \Align\Providers\Providers::rmmNames() . '. ' : '') . ($ctx['unassigned'] ? (int) $ctx['unassigned'] . ' ' . \Align\Providers\Providers::rmmNames() . ' device' . ((int) $ctx['unassigned'] === 1 ? '' : 's') . ' in an unlinked organization.' : '')), '/mapping');
         }
 
         // Service levels: open tickets past or close to target
@@ -223,7 +223,7 @@ final class Dashboard
                     continue;
                 }
                 if ($x['failed']) {
-                    $add('bad', 'backup', $x['failed'] . ' backup job' . ($x['failed'] === 1 ? '' : 's') . ' failed', ($x['overdue'] ? $x['overdue'] . ' item(s) without a recent restore point. ' : '') . 'Check the job in ' . \Align\Providers\Providers::backupNames() . ', or mark items that don\'t need a backup.', '/clients/' . $id . '/backups', $names[$id]);
+                    $add('bad', 'backup', $x['failed'] . ' backup job' . ($x['failed'] === 1 ? '' : 's') . ' failed', ($x['overdue'] ? (int) $x['overdue'] . ' item' . ((int) $x['overdue'] === 1 ? '' : 's') . ' without a recent restore point. ' : '') . 'Check the job in ' . \Align\Providers\Providers::backupNames() . ', or mark items that don\'t need a backup.', '/clients/' . $id . '/backups', $names[$id]);
                 } elseif ($x['overdue']) {
                     $add('warn', 'backup', $x['overdue'] . ' item' . ($x['overdue'] === 1 ? '' : 's') . ' without a recent backup', 'No restore point within ' . \Align\Backup\Backup::staleHours() . ' hours.', '/clients/' . $id . '/backups', $names[$id]);
                 } elseif ($x['warning']) {
@@ -342,8 +342,8 @@ final class Dashboard
             $overdue = array_sum(array_column($sum, 'overdue'));
             $runs = array_sum(array_column($sum, 'runs'));
             $ok = array_sum(array_column($sum, 'runs_ok'));
-            $tiles[] = [(string) $failed, 'Failed backup jobs', count(array_filter($sum, fn($x) => $x['failed'])) . ' client(s)', $failed ? 'bad' : 'ok', '/reports/backups'];
-            $tiles[] = [$runs ? (int) floor($ok / $runs * 100) . '%' : '—', 'Backup success', $overdue ? $overdue . ' item(s) overdue' : '30 days, all clients', $runs ? ($ok / $runs >= .95 ? 'ok' : ($ok / $runs >= .8 ? 'warn' : 'bad')) : 'muted', '/reports/backups'];
+            $tiles[] = [(string) $failed, 'Failed backup jobs', ($fc = count(array_filter($sum, fn($x) => $x['failed']))) . ' client' . ($fc === 1 ? '' : 's'), $failed ? 'bad' : 'ok', '/reports/backups'];
+            $tiles[] = [$runs ? (int) floor($ok / $runs * 100) . '%' : '—', 'Backup success', $overdue ? $overdue . ' item' . ((int) $overdue === 1 ? '' : 's') . ' overdue' : '30 days, all clients', $runs ? ($ok / $runs >= .95 ? 'ok' : ($ok / $runs >= .8 ? 'warn' : 'bad')) : 'muted', '/reports/backups'];
         }
         if ($tiles) {
             $groups[] = ['Service & backups', 'fa-life-ring', array_slice($tiles, 0, 4)];

@@ -552,7 +552,12 @@ document.addEventListener('DOMContentLoaded', () => {
   if (calEl && window.FullCalendar) {
     const clientSel = document.getElementById('calendar-client');
     const outlookSel = document.getElementById('calendar-outlook'); // 2.23.0 staff Outlook calendars
+    // 2.50.0 Times in the company's time zone, as on every other page, not the computer's. The bundled FullCalendar has no
+    // time zone data, so with a named zone it shows each event's own wall-clock time (the server sends them in that zone)
+    // and its Date objects hold that wall-clock time as UTC. It can't work out "now" there either: the server says it.
     const cal = new FullCalendar.Calendar(calEl, {
+      timeZone: calEl.dataset.timezone || 'local',
+      ...(calEl.dataset.now ? { now: calEl.dataset.now } : {}),
       initialView: window.innerWidth < 768 ? 'listMonth' : 'dayGridMonth',
       headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,listMonth' },
       buttonText: { today: 'Today', month: 'Month', week: 'Week', list: 'List' },
@@ -563,7 +568,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ...(alignFmt.hour24 ? { slotLabelFormat: { hour: '2-digit', minute: '2-digit', hour12: false } } : {}),
       firstDay: alignFmt.weekStart,
       // Week view headers day-first when dates are (the built-in English locale writes Tue 9/29)
-      ...(alignFmt.date !== 'mdy' ? { views: { timeGridWeek: { dayHeaderContent: (a) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][a.date.getDay()] + ' ' + a.date.getDate() + '/' + (a.date.getMonth() + 1) } } } : {}),
+      ...(alignFmt.date !== 'mdy' ? { views: { timeGridWeek: { dayHeaderContent: (a) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][a.date.getUTCDay()] + ' ' + a.date.getUTCDate() + '/' + (a.date.getUTCMonth() + 1) } } } : {}),
       events: (info, success, failure) => {
         const q = new URLSearchParams({ start: info.startStr, end: info.endStr });
         if (clientSel && clientSel.value) q.set('client', clientSel.value);
@@ -584,8 +589,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const row = (k, show) => { const el = modal.querySelector('[data-oe-row="' + k + '"]'); if (el) el.classList.toggle('d-none', !show); };
         set('subject', o.subject);
         set('person', o.person);
-        const fmt = (d) => d ? d.toLocaleString([], info.event.allDay ? { dateStyle: 'medium' } : { dateStyle: 'medium', timeStyle: 'short', hour12: !alignFmt.hour24 }) : '';
-        set('when', fmt(info.event.start) + (info.event.end ? ' – ' + fmt(info.event.end) : ''));
+        // 2.50.0 the wall-clock part of the event's own time (see timeZone above), whatever the computer's zone
+        const fmt = (t) => t ? new Date(t.slice(0, 19) + (t.length > 10 ? 'Z' : '')).toLocaleString([], { timeZone: 'UTC', dateStyle: 'medium', ...(info.event.allDay ? {} : { timeStyle: 'short', hour12: !alignFmt.hour24 }) }) : '';
+        set('when', fmt(info.event.startStr) + (info.event.end ? ' – ' + fmt(info.event.endStr) : ''));
         set('location', o.location); row('location', !!o.location);
         set('organizer', o.organizer); row('organizer', !!o.organizer);
         const ul = modal.querySelector('[data-oe="attendees"]');

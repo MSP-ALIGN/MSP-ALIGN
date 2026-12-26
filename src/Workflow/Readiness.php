@@ -142,16 +142,17 @@ final class Readiness
         $unmapped = (int) DB::value('SELECT COUNT(*) FROM clients c WHERE c.is_archived = 0 AND c.planning_excluded = 0 AND NOT ' . \Align\Providers\ClientLinks::rmmLinkedSql());
         $unassigned = \Align\Lifecycle\Lifecycle::unassignedCount();
         $unpriced = (int) DB::value('SELECT COUNT(*) FROM licenses l JOIN clients c ON c.id = l.client_id WHERE l.retired_at IS NULL AND l.unit_price IS NULL AND c.planning_excluded = 0 AND c.is_archived = 0');
+        $plural = fn(int $n, string $one): string => "$n $one" . ($n === 1 ? '' : 's');
         $steps = [
             // A PSA is optional once an RMM is connected: clients can come from the RMM, a CSV file or by hand
             ['key' => 'psa', 'label' => "Connect $psaName", 'ok' => $psa ?: ($rmm ? null : false), 'detail' => $psa || !$rmm ? 'Clients, contacts, assets, licenses and invoices' : "Optional: without one, clients come from $rmmName, a CSV import or by hand", 'link' => $psaConn ? $psaConn->url() : '/integrations', 'action' => 'Integrations'],
             ['key' => 'rmm', 'label' => "Connect $rmmName", 'ok' => $rmm, 'detail' => 'Computers, servers, OS and warranty data', 'link' => $rmmConn ? $rmmConn->url() : '/integrations', 'action' => 'Integrations'],
             ['key' => 'sync', 'label' => 'Run the first sync', 'ok' => $synced, 'detail' => $synced ? 'Runs hourly' . ($psa ? "; $psaName changes every 2 minutes" : '') : 'Pulls everything in', 'link' => '/sync', 'action' => 'Sync'],
-            ['key' => 'clients', 'label' => 'Clients in Align', 'ok' => $clients > 0, 'detail' => $clients ? "$clients clients in planning" : ($psa ? "Sync from $psaName or add clients by hand" : ($rmm ? "Add them from $rmmName organizations, import a CSV or add them by hand" : 'Import a CSV or add clients by hand')),
+            ['key' => 'clients', 'label' => 'Clients in Align', 'ok' => $clients > 0, 'detail' => $clients ? $plural($clients, 'client') . ' in planning' : ($psa ? "Sync from $psaName or add clients by hand" : ($rmm ? "Add them from $rmmName organizations, import a CSV or add them by hand" : 'Import a CSV or add clients by hand')),
                 'link' => !$clients && !$psa && $rmm ? '/mapping' : '/clients', 'action' => !$clients && !$psa && $rmm ? 'Client mapping' : 'Clients'],
-            ['key' => 'mapping', 'label' => "Clients linked to $rmmName", 'ok' => !$rmm ? null : $unmapped === 0, 'detail' => $unmapped ? "$unmapped clients not linked yet" : 'All linked', 'link' => '/mapping', 'action' => 'Client mapping'],
-            ['key' => 'unassigned', 'label' => 'Hardware categorized', 'ok' => $unassigned === 0, 'detail' => $unassigned ? ($psa ? "$unassigned $psaName assets need a type" : "$unassigned devices need a type") : 'Nothing waiting', 'link' => '/devices/unassigned', 'action' => 'Categorize'],
-            ['key' => 'licenses', 'label' => 'Licenses priced', 'ok' => $unpriced === 0, 'detail' => $unpriced ? "$unpriced licenses without a price" : 'All priced', 'link' => '/licenses?filter=unpriced', 'action' => 'Licensing'],
+            ['key' => 'mapping', 'label' => "Clients linked to $rmmName", 'ok' => !$rmm ? null : $unmapped === 0, 'detail' => $unmapped ? $plural($unmapped, 'client') . ' not linked yet' : 'All linked', 'link' => '/mapping', 'action' => 'Client mapping'],
+            ['key' => 'unassigned', 'label' => 'Hardware categorized', 'ok' => $unassigned === 0, 'detail' => $unassigned ? $plural($unassigned, $psa ? "$psaName asset" : 'device') . ($unassigned === 1 ? ' needs' : ' need') . ' a type' : 'Nothing waiting', 'link' => '/devices/unassigned', 'action' => 'Categorize'],
+            ['key' => 'licenses', 'label' => 'Licenses priced', 'ok' => $unpriced === 0, 'detail' => $unpriced ? $plural($unpriced, 'license') . ' without a price' : 'All priced', 'link' => '/licenses?filter=unpriced', 'action' => 'Licensing'],
         ];
         // (2.36.0) once the setup wizard is finished or skipped, only the setup itself: categorizing hardware and pricing
         // licenses are day-to-day upkeep, which To do lists

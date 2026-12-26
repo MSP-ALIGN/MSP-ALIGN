@@ -238,7 +238,7 @@ final class MappingController
         BackupSync::assign(); // re-sort hosted machines and jobs, re-link devices (RMM links decide which devices a client has)
         $n = array_sum(array_map('count', $changed));
         Audit::log('mapping.save', "$n change(s): " . json_encode($changed));
-        flash('success', "Saved $n change(s).");
+        flash('success', "Saved $n change" . ($n === 1 ? '' : 's') . '.');
         redirect(self::backTo());
     }
 
@@ -403,7 +403,7 @@ final class MappingController
         $r = BackupSync::assign();
         Audit::log('backup.assign', $changes . ' change(s)' . ($log ? ': ' . mb_strimwidth(implode('; ', $log), 0, 900, '…') : '') . '; hosting companies: ' . count($hosting)
             . ($flagLog ? ' (' . mb_strimwidth(implode('; ', $flagLog), 0, 600, '…') . ')' : ''));
-        flash('success', ($changes ? "Saved $changes change(s). " : 'Saved. ') . $r['hosted'] . ' hosted machine' . ($r['hosted'] == 1 ? '' : 's') . ' sorted into clients'
+        flash('success', ($changes ? "Saved $changes change" . ($changes === 1 ? '' : 's') . '. ' : 'Saved. ') . $r['hosted'] . ' hosted machine' . ($r['hosted'] == 1 ? '' : 's') . ' sorted into clients'
             . ($r['unsorted'] ? ', ' . $r['unsorted'] . ' still not matched.' : '.'));
         $show = preg_replace('/[^a-z]/', '', post('show'));
         redirect('/mapping/backups' . ($show !== '' ? '?show=' . $show : ''));

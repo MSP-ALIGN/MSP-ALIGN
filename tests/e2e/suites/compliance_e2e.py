@@ -23,7 +23,7 @@ answers={"IA.L2-3.5.3":("met","MFA enforced by Conditional Access for all users"
          "AU.L2-3.3.1":("not_met","No central log retention yet","")}
 for ref,(s_,n_,e_) in answers.items():
     k=cm[ref]; data.update({f"c[{k}][status]":s_,f"c[{k}][notes]":n_,f"c[{k}][evidence]":e_,f"c[{k}][document_id]":docid if ref=="IA.L2-3.5.3" else ""})
-r=st.post(B+f"/clients/1/compliance/{ids[0]}",data=data); ok("Saved 3 change(s)" in flash(r.text),"CMMC answers saved: "+flash(r.text))
+r=st.post(B+f"/clients/1/compliance/{ids[0]}",data=data); ok("Saved 3 changes." in flash(r.text),"CMMC answers saved: "+flash(r.text))
 # CSF checklist shows matches
 t=st.get(B+f"/clients/1/compliance/{ids[1]}").text; ok(not errs(t),"CSF checklist renders")
 ok("Crosswalk:" in t and "CMMC Level 2" in t and "Use this answer" in t,"crosswalk callout and reuse buttons shown")
@@ -48,7 +48,7 @@ with sync_playwright() as p:
         with pg.expect_navigation(timeout=60000): pg.click("#align-confirm [data-align-confirm-ok]")  # a big save: wait for the page, not a fixed time
     pg.wait_for_load_state(); pg.wait_for_timeout(500)
     fl=" | ".join(x.inner_text() for x in pg.locator(".alert").all())  # the flash, wherever it is among the page's alerts
-    ok(f"Saved {n} change(s)" in fl and "too large" not in fl,"saved only the changed rows: "+fl.strip()[:80])
+    ok(f"Saved {n} change{'' if n == 1 else 's'}" in fl and "too large" not in fl,"saved only the changed rows: "+fl.strip()[:80])
     got=q("select s.status, s.notes, s.document_id from client_control_status s join compliance_controls c on c.id=s.control_id where s.client_id=1 and c.framework_id=%s",ids[2])
     ok(len(got)==n and any((g["notes"] or "").startswith("MFA enforced") for g in got),"PCI answers reused from CMMC (%d rows)"%len(got))
     ok(docid=="" or any(str(g["document_id"])==docid for g in got),"evidence document carried over")

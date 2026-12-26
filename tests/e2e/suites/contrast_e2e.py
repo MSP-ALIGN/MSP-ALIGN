@@ -3,7 +3,10 @@ does) in both themes and measures the contrast of every visible button, pill, ta
 item, clickable list item and card header note against what's actually behind it (background colors composited up the
 page). Under 3:1 fails, naming the page, theme, element and colors. 3:1 is WCAG's minimum for large text and controls,
 so this is the floor that catches invisible text (white on white was 1.05:1), not a full accessibility audit: hover
-states, closed menus and dialogs, other roles and the portal aren't covered."""
+states, closed menus and dialogs, other roles and the portal aren't covered.
+2.50.0 Then every word on those pages, in both themes: 4.5:1, or 3:1 when it's large (WCAG AA). Text drawn in charts
+(svg), on pictures or gradients, in a grayed-out or faded part, in the calendar, on an element with a color of its own
+or in someone's own document isn't measured; nor are the menus around the page, or what a field holds."""
 import re, collections, html
 from urllib.parse import urljoin, urlparse
 from lib import *
@@ -62,7 +65,25 @@ JS = r"""(min) => {
   return out;
 }"""
 
+# 2.50.0 every element with words of its own; the smallest contrast its size may have
+JS_TEXT = JS.split("  const out = [];")[0].replace("(min) =>", "() =>") + r"""
+  const out = [];
+  for (const el of document.querySelectorAll('.app-main *')) {
+    const text = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join(' ').trim(); if (!/[A-Za-z0-9]/.test(text)) continue;
+    const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
+    if (el.closest('svg, option, [hidden], .modal:not(.show), .dropdown-menu:not(.show), .collapse:not(.show), .tab-pane:not(.active), :disabled, .disabled, .ql-editor, .fc, .is-past, .is-declined, [style*="background"]')) continue;
+    const cs = getComputedStyle(el); if (cs.visibility === 'hidden') continue;
+    let o = 1; for (let n = el; n && n.nodeType === 1; n = n.parentElement) o *= +getComputedStyle(n).opacity; if (o < 1) continue;
+    const fg = parse(cs.color), bg = bgOf(el); if (!fg || !bg) continue;
+    const size = parseFloat(cs.fontSize), large = size >= 24 || (size >= 18.66 && +cs.fontWeight >= 700);
+    const c = ratio(over(fg, bg), bg);
+    if (c < (large ? 3 : 4.5) - 0.02) out.push({text: text.slice(0, 40), cls: (el.tagName + ' ' + el.className).slice(0, 90), ratio: Math.round(c * 100) / 100, fg: cs.color, bg: 'rgb(' + bg.slice(0,3).map(Math.round).join(',') + ')'});
+  }
+  return out;
+}"""
+
 bad = collections.defaultdict(list)
+badtext = collections.defaultdict(list)
 failed = []
 with sync_playwright() as pw:
     br = pw.chromium.launch()
@@ -82,10 +103,16 @@ with sync_playwright() as pw:
             pg.wait_for_timeout(50)
             for f in pg.evaluate(JS, MIN):
                 bad[(theme, f["cls"], f["text"])].append((p, f))
+            for f in pg.evaluate(JS_TEXT):
+                badtext[(theme, f["fg"], f["bg"])].append((p, f))
     br.close()
 for (theme, cls, text), hits in sorted(bad.items()):
     p, f = hits[0]
     print(f"   {theme:5} {f['ratio']}:1  {text!r}  [{cls}]  {f['fg']} on {f['bg']}  at {p}" + (f" (+{len(hits) - 1} more pages)" if len(hits) > 1 else ""))
 ok(len(failed) <= 3, f"pages load for the check ({len(failed)} didn't: {failed[:5]})")
 ok(not bad, f"every button, tab, badge and link-button has at least {MIN}:1 contrast in both themes ({len(bad)} failing)")
+for (theme, fg, bg), hits in sorted(badtext.items(), key=lambda x: -len(x[1])):
+    p, f = hits[0]
+    print(f"   text {theme:5} {f['ratio']}:1  {f['text']!r}  [{f['cls']}]  {fg} on {bg}  at {p}" + (f" (+{len(hits) - 1} more)" if len(hits) > 1 else ""))
+ok(not badtext, f"every word has at least 4.5:1 contrast (3:1 when large) in both themes ({len(badtext)} color pairs failing)")
 done()

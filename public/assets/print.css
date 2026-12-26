@@ -326,3 +326,5 @@ body.report { background: #e8ebef; color: var(--ink); font-size: 12.5px; line-he
 /* 2.46.0 signatures in a signed document's approval block (Docs\SignBlock::signedHtml) */
 .doc-sig-img { max-height: 3rem; max-width: 15rem; vertical-align: middle; }
 .doc-sig-typed { font-family: "Times New Roman", Times, serif; font-style: italic; font-weight: 700; font-size: 1.5em; color: #142469; vertical-align: middle; }
+/* 2.50.0 yellow words are unreadable on paper: the same dark amber as on screen */
+.text-warning { color: #855800 !important; }

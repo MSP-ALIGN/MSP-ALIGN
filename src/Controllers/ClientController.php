@@ -345,7 +345,7 @@ final class ClientController
         // 2.2.1: the entry names the clients (it listed only their ids, which mean nothing once a client is deleted)
         $names = array_column(DB::all("SELECT name FROM clients WHERE id IN ($in) ORDER BY name", $ids), 'name');
         Audit::log('client.bulk_' . $action, "$n client(s): " . mb_strimwidth(implode(', ', $names), 0, 1000, '…'));
-        flash('success', $action === 'exclude' ? "Removed $n client(s) from planning." : "Restored $n client(s) to planning.");
+        flash('success', $action === 'exclude' ? "Removed $n client" . ($n === 1 ? '' : 's') . ' from planning.' : "Restored $n client" . ($n === 1 ? '' : 's') . ' to planning.');
         redirect('/clients' . ($action === 'restore' ? '?view=removed' : ''));
     }
 

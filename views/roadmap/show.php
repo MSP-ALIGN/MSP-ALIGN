@@ -115,7 +115,7 @@ foreach ($plan['backlog'] as $it) {
 
             <?php if ($on('warranty') && $q['warranty']): ?>
               <details class="rm-item rm-auto border-warning">
-                <summary><i class="fas fa-fw fa-shield-halved text-warning me-1"></i><b><?= count($q['warranty']) ?> warrant<?= count($q['warranty']) > 1 ? 'ies' : 'y' ?> expire</b></summary>
+                <summary><i class="fas fa-fw fa-shield-halved text-warning me-1"></i><b><?= count($q['warranty']) ?> warrant<?= count($q['warranty']) > 1 ? 'ies' : 'y' ?> expire<?= count($q['warranty']) > 1 ? '' : 's' ?></b></summary>
                 <ul class="list-unstyled small mb-0 mt-1 ms-4">
                   <?php foreach ($q['warranty'] as $d): ?><li><a href="/devices/<?= (int) $d['id'] ?>"><?= e($d['name']) ?></a> <span class="text-muted"><?= e(fmt_date($d['warranty_end'])) ?></span></li><?php endforeach; ?>
                 </ul>

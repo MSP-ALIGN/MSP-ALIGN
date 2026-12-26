@@ -35,7 +35,9 @@ use Align\Meetings\Meetings;
         </div>
       </div>
       <div class="card-body">
-        <div id="calendar" data-events="/calendar/events" data-can-create="<?= Auth::can('tech') ? '1' : '0' ?>"></div>
+        <div id="calendar" data-events="/calendar/events" data-can-create="<?= Auth::can('tech') ? '1' : '0' ?>" data-timezone="<?= e(date_default_timezone_get()) ?>" data-now="<?= e(date('Y-m-d\TH:i:s')) ?>"></div>
+        <?php // 2.50.0 the same times as every other page, wherever the person looking is ?>
+        <p class="small text-muted mt-2 mb-0" id="calendar-timezone">Times are in <?= e(str_replace('_', ' ', date_default_timezone_get())) ?>, as on every other page.</p>
       </div>
     </div>
   </div>

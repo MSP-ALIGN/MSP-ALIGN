@@ -65,7 +65,7 @@ ok(not q("select 1 from backup_assignments"),"bulk back to automatic clears them
 jobs={"job[j-0102]":"3","job[j-0001]":"none","job[j-0100]":"auto","job[j-0101]":"auto"}
 data={"_csrf":csrf(st,"/mapping/backups"),**jobs,"wl[vm:int-7]":"1"}
 r=st.post(B+"/mapping/backups",data=data)
-ok("Saved 3 change(s)" in r.text,"save reports the changes and the new sorting")
+ok("Saved 3 changes." in r.text,"save reports the changes and the new sorting")
 w={r["name"]:r for r in q("select name,client_id,client_how from backup_workloads where name in ('HPLG-DC01','HPLG-FS01','INT-VM-001','INT-VM-007')")}
 ok(w["HPLG-DC01"]["client_id"]==3 and w["HPLG-DC01"]["client_how"]=="job" and w["HPLG-FS01"]["client_id"]==3,"job assigned by hand: its machines go to that client")
 ok(w["INT-VM-001"]["client_id"] is None and w["INT-VM-001"]["client_how"]=="job","internal job marked ours: machines are ours, not unmatched")

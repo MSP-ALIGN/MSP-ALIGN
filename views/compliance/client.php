@@ -56,7 +56,7 @@ $cid = (int) $client['id'];
               <?php endforeach; ?>
             </ul>
           <?php elseif ($s['assessed'] < 100): ?>
-            <p class="small text-muted mb-0">No gaps recorded yet. <?= $s['not_assessed'] ?> control(s) still need an answer.</p>
+            <p class="small text-muted mb-0">No gaps recorded yet. <?= (int) $s['not_assessed'] ?> <?= (int) $s['not_assessed'] === 1 ? 'control still needs' : 'controls still need' ?> an answer.</p>
           <?php endif; ?>
         </div>
       </div>
@@ -70,9 +70,9 @@ $cid = (int) $client['id'];
     <?php endif; ?>
 
     <?php if (Auth::can('tech') && $available): ?>
-      <form method="post" action="/clients/<?= $cid ?>/compliance" class="d-flex flex-wrap align-items-center">
+      <form method="post" action="/clients/<?= $cid ?>/compliance" class="d-flex flex-wrap align-items-center fit-select">
         <?= csrf_field() ?>
-        <select name="framework_id" class="form-select form-select-sm me-2">
+        <select name="framework_id" class="form-select form-select-sm me-2 my-1" aria-label="Framework to add">
           <?php foreach ($available as $f): ?><option value="<?= (int) $f['id'] ?>"><?= e($f['name']) ?></option><?php endforeach; ?>
         </select>
         <button class="btn btn-sm btn-primary"><i class="fas fa-plus me-1"></i>Add framework</button>
