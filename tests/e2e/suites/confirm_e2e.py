@@ -25,7 +25,7 @@ with sync_playwright() as p:
 
     # ---- a delete button asks in the app's own dialog; Cancel keeps everything
     sel = f"#modal-roadmap-{prj['id']}"
-    pg.goto(B + "/projects"); pg.locator(f'[data-bs-target="{sel}"]').first.click(); pg.wait_for_selector(sel + ".show"); pg.wait_for_timeout(500)
+    pg.goto(B + "/projects"); pg.locator(f'[data-panel^="/projects/{prj["id"]}/panel"]').first.click(); pg.locator(f'.list-panel [data-bs-target="{sel}"]').click(); pg.wait_for_selector(sel + ".show"); pg.wait_for_timeout(500)
     pg.locator(sel + " button[value=delete]").click()
     title, body = dialog(pg)
     ok(title == "Delete this project?" and "roadmap" in body and pg.locator("#align-confirm [data-align-confirm-ok]").inner_text().strip() == "Delete"
@@ -46,7 +46,7 @@ with sync_playwright() as p:
     ok(row and row[0]["title"] == prj["title"] + " (edited)" and not pg.locator("#align-confirm.show").count(), "Enter saves the project (not Delete, no question)")
 
     # ---- unsaved changes: closing the window asks first
-    pg.goto(B + "/projects"); pg.locator(f'[data-bs-target="{sel}"]').first.click(); pg.wait_for_selector(sel + ".show"); pg.wait_for_timeout(500)
+    pg.goto(B + "/projects"); pg.locator(f'[data-panel^="/projects/{prj["id"]}/panel"]').first.click(); pg.locator(f'.list-panel [data-bs-target="{sel}"]').click(); pg.wait_for_selector(sel + ".show"); pg.wait_for_timeout(500)
     pg.fill(sel + " input[name=title]", "Typed but not saved")
     pg.keyboard.press("Escape")
     title, body = dialog(pg)
@@ -55,7 +55,7 @@ with sync_playwright() as p:
     ok(pg.locator(sel).is_visible() and pg.input_value(sel + " input[name=title]") == "Typed but not saved", "Cancel: the window and the typing stay")
     pg.keyboard.press("Escape"); dialog(pg); go(pg); pg.wait_for_selector(sel, state="hidden")
     ok(q("select title from roadmap_items where id=%s", prj["id"])[0]["title"] == prj["title"] + " (edited)", "Discard: the window closes and nothing is saved")
-    pg.locator(f'[data-bs-target="{sel}"]').first.click(); pg.wait_for_selector(sel + ".show"); pg.wait_for_timeout(500)
+    pg.locator(f'[data-panel^="/projects/{prj["id"]}/panel"]').first.click(); pg.locator(f'.list-panel [data-bs-target="{sel}"]').click(); pg.wait_for_selector(sel + ".show"); pg.wait_for_timeout(500)
     ok(pg.input_value(sel + " input[name=title]") == prj["title"] + " (edited)", "opened again, the form shows what's saved")
     pg.keyboard.press("Escape"); pg.wait_for_selector(sel, state="hidden")
     ok(not pg.locator("#align-confirm.show").count(), "closing without changes doesn't ask")

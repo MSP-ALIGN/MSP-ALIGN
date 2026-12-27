@@ -397,6 +397,120 @@ final class DeviceController
             : 'Its ' . money($d['replacement_cost']) . ' replacement cost is not in the IT plan: ' . lcfirst($p['reason']) . ($p['fix'] ? '. ' . $p['fix'] . '.' : '.');
     }
 
+    /** The values the side panel changes, as they are now. */
+    private static function panelValues(array $d): array
+    {
+        return ['type' => $d['type'], 'replace_on' => $d['o_replace'], 'replace_note' => $d['o_replace_note']];
+    }
+
+    /** The side panel for device $d: the main facts, and a small form for techs and admins (2.54.0). */
+    private static function panelHtml(array $d): string
+    {
+        $live = !$d['removed_at'] && !$d['retired_at'];
+        $cid = (int) $d['client_id'];
+        return View::fetch('devices/_panel', [
+            'd' => $d,
+            'canEdit' => Auth::can('tech') && $live,
+            'canPlan' => $live && $d['is_hardware'] && !Lifecycle::inactive($d) && empty($d['project']),
+            'base' => \Align\Lists\Panel::base(self::panelValues($d)),
+            'backup' => $cid && \Align\Providers\ClientLinks::backupCompanyUids($cid) ? (\Align\Backup\Backup::deviceMap(null, $cid)[(int) $d['id']] ?? false) : null, // null: no backup tool; false: not in it
+        ]);
+    }
+
+    /** The evaluated device, or null when it's gone. */
+    private static function row(int $id): ?array
+    {
+        return (new Lifecycle())->devices(null, true, $id)[0] ?? null;
+    }
+
+    /** 2.54.0 A device's side panel on the lists. Any staff role; audited like its page. */
+    public static function panel(int $id): void
+    {
+        Auth::require();
+        $d = self::row($id);
+        if ($d) {
+            Audit::access('device', "#$id {$d['name']}");
+        }
+        \Align\Lists\Panel::html($d ? self::panelHtml($d) : null);
+    }
+
+    /**
+     * 2.54.0 Saves the side panel: the type, and the replacement quarter with its note. Techs and admins. The same checks,
+     * audit entries and PSA push as the device's page; only what changed is written. Answers JSON with the list's row as
+     * it is now (list: devices or client-devices, whose columns differ) and the panel; 409 when someone changed one of
+     * these since it was opened.
+     */
+    public static function panelSave(int $id): void
+    {
+        Auth::requireRole('tech');
+        // Checked and written under one lock, so two people saving at once can't both pass the check
+        [$code, $body, $push] = DB::transaction(fn() => self::panelWrite($id));
+        if ($code === 409 || $code === 200) {
+            if ($push) { // outside the lock: it waits for the PSA
+                $r = PsaAssetSync::pushDevice($id, Auth::id());
+                if (in_array($r['status'], ['queued', 'error'], true)) {
+                    $body['tone'] = 'warning';
+                    $body['message'] .= ' ' . psa_name() . ': ' . $r['message'];
+                }
+            }
+            $now = self::row($id);
+            $body += ['panel' => self::panelHtml($now), 'row' => self::rowHtml($now)];
+        }
+        \Align\Lists\Panel::json($code, $body);
+    }
+
+    /** panelSave()'s check and writes, inside its transaction. Returns [HTTP code, answer, whether to push the device to the PSA]. */
+    private static function panelWrite(int $id): array
+    {
+        DB::one('SELECT id FROM devices WHERE id = ? FOR UPDATE', [$id]);
+        DB::one('SELECT device_id FROM device_overrides WHERE device_id = ? FOR UPDATE', [$id]);
+        $d = self::row($id);
+        if (!$d) {
+            return [404, ['error' => 'This device was deleted.'], false];
+        }
+        if ($d['removed_at'] || $d['retired_at']) {
+            return [422, ['error' => 'This device is retired. Open its page to restore it.'], false];
+        }
+        if (!hash_equals(\Align\Lists\Panel::base(self::panelValues($d)), post('base'))) {
+            return [409, ['error' => 'Someone else changed this device while you had it open, so nothing was saved.'], false];
+        }
+        $type = post('device_type', $d['type']);
+        $plan = isset($_POST['replace_on']) && $d['is_hardware'] && !Lifecycle::inactive($d) && empty($d['project']);
+        $on = $plan && post('replace_on') !== '' ? (post('replace_on') === (string) $d['o_replace'] ? $d['o_replace'] : self::quarter(post('replace_on'))) : null;
+        if (!isset(Lifecycle::types()[$type]) && $type !== $d['type'] || ($plan && post('replace_on') !== '' && $on === null)) {
+            return [422, ['error' => 'Choose a type and a quarter from the lists.'], false];
+        }
+        $said = [];
+        $push = false;
+        $note = $on ? (mb_substr(post('replace_note'), 0, 255) ?: null) : null;
+        if ($plan && ($on !== $d['o_replace'] || $note !== $d['o_replace_note'])) {
+            self::setReplacement([$id], $on, $note);
+            $label = $on ? \Align\Roadmap\Plan::quarterFor($on)['label'] : null;
+            Audit::log('device.replacement', $d['name'] . ': ' . ($label ? "planned for $label" . ($note ? " ($note)" : '') : 'back to end of life'));
+            $said[] = $label ? "Replacement planned for $label." : 'Replacement follows the end-of-life date again.';
+        }
+        if ($type !== $d['type'] && ($raw = PsaAssetSync::loadDevice($id))) {
+            $before = PsaAssetSync::snapshot($id);
+            self::setType($raw, $type);
+            PsaAssetSync::recordAlignEdit($id, $before);
+            Audit::log('device.update', $d['name'] . ": type set to $type");
+            $said[] = "Type set to $type.";
+            $push = true;
+        }
+        $none = $plan && $on === null && post('replace_note') !== '' ? 'Nothing was changed: a reason is only kept with a quarter.' : 'Nothing was changed.';
+        return [200, ['message' => $said ? implode(' ', $said) : $none, 'tone' => 'success', 'changed' => (bool) $said], $push];
+    }
+
+    /** The device's row for the list named in post list. */
+    private static function rowHtml(array $d): string
+    {
+        $cid = (int) $d['client_id'];
+        $one = post('list') === 'client-devices';
+        $bkOn = $one && $cid && \Align\Providers\ClientLinks::backupCompanyUids($cid);
+        return View::fetch('devices/_row', ['d' => $d, 'showClient' => !$one, 'canBulk' => $one && Auth::can('tech'), 'bkOn' => $bkOn, 'backupMap' => $bkOn ? \Align\Backup\Backup::deviceMap(null, $cid) : [], 'panel' => true,
+            'tagCount' => !empty($d['asset_tag']) && $cid ? [$cid . '|' . mb_strtolower($d['asset_tag']) => 1 + count(self::sameTag((int) $d['id'], $d['asset_tag']))] : []]);
+    }
+
     /**
      * Sets a device's type (used by the Unassigned triage page). $type must be a key of Lifecycle::types() and $d a
      * device row (PsaAssetSync::loadDevice); the caller has checked the role. An RMM device gets an override instead.
@@ -416,7 +530,8 @@ final class DeviceController
     /** Every client's devices (1.42): the same table and filters as a client's page, with a Client column. Any staff role; the view is audited. */
     public static function index(): void
     {
-        Auth::require();
+        $u = Auth::require();
+        $views = \Align\Lists\Views::page((int) $u['id'], 'devices', '/devices'); // 2.54.0 (a default view redirects)
         $all = self::allClients();
         $filter = query('filter') === 'itflow' ? 'psa' : query('filter');
         $class = query('class');
@@ -437,11 +552,17 @@ final class DeviceController
         $scope = \Align\Lifecycle\DeviceFilters::apply($all, $df, $backupMap);
         $base = \Align\Paging::search(ClientController::filter($all, $filter, $class), $q, ClientController::DEVICE_SEARCH);
         $rows = \Align\Lifecycle\DeviceFilters::apply($base, $df, $backupMap);
+        $sort = \Align\Lists\Sort::from(\Align\Lists\Sort::DEVICES); // 2.54.0
+        if ($sort !== '') {
+            $rows = \Align\Lists\Sort::devices($rows, $sort, $backupMap);
+        }
         $limit = \Align\Paging::limit();
         $count = fn(string $f) => count(ClientController::filter($scope, $f, ''));
         View::render('devices/index', [
             'title' => 'Devices & assets',
             'nav' => 'devices',
+            'sort' => $sort,
+            'views' => $views,
             'devices' => array_slice($rows, 0, $limit),
             'matched' => count($rows),
             'total' => count($all),
@@ -487,8 +608,10 @@ final class DeviceController
         // 2.2.2: the same Filters panel values as the list. The backup map (every client's backups) is only read
         // when Backup is one of them, so a plain export costs no more than before.
         $df = \Align\Lifecycle\DeviceFilters::tidy(\Align\Lifecycle\DeviceFilters::fromQuery(), $all);
-        $map = $df && isset($df['backup']) && \Align\Backup\Backup::enabled() ? \Align\Backup\Backup::deviceMap(null, $cid ?: null) : [];
+        $sort = \Align\Lists\Sort::from(\Align\Lists\Sort::DEVICES); // 2.54.0 in the list's order
+        $map = (isset($df['backup']) || ltrim($sort, '-') === 'backup') && \Align\Backup\Backup::enabled() ? \Align\Backup\Backup::deviceMap(null, $cid ?: null) : [];
         $rows = \Align\Paging::search(ClientController::filter(\Align\Lifecycle\DeviceFilters::apply($all, $df, $map), $filter, query('class')), \Align\Paging::q(), ClientController::DEVICE_SEARCH);
+        $rows = $sort !== '' ? \Align\Lists\Sort::devices($rows, $sort, $map) : $rows;
         Audit::log('devices.export', count($rows) . ' devices');
         ClientController::csv($rows, 'devices-' . date('Y-m-d') . '.csv', true);
     }

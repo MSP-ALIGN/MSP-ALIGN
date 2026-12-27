@@ -1821,13 +1821,29 @@ alignInit.add((root) => {
     const key = 'align-cols-' + box.dataset.columns;
     let saved = null;
     try { saved = JSON.parse(window.localStorage.getItem(key) || 'null'); } catch (e) { saved = null; }
+    // 2.54.0 On a saved view: its own columns, or those ticked since (kept in this tab until the view is updated)
+    const view = box.dataset.cols !== undefined, vkey = key + '-view-' + box.dataset.viewId;
+    if (view) {
+      try { saved = JSON.parse(window.sessionStorage.getItem(vkey) || 'null'); } catch (e) { saved = null; }
+      saved = saved || box.dataset.cols.split(',').filter(Boolean);
+    }
     const boxes = Array.from(box.querySelectorAll('input[data-col]'));
     const apply = () => boxes.forEach((b) => table.classList.toggle('show-col-' + b.dataset.col, b.checked));
     if (Array.isArray(saved)) boxes.forEach((b) => { b.checked = saved.includes(b.dataset.col); });
     apply();
+    // The menu offers Update once the columns differ from the view's
+    const changed = () => {
+      const same = boxes.every((b) => b.checked === box.dataset.cols.split(',').includes(b.dataset.col));
+      if (!same) document.querySelectorAll('[data-view-changed]').forEach((el) => el.classList.remove('d-none'));
+    };
+    if (view) {
+      changed();
+      document.getElementById('view-update')?.addEventListener('submit', () => { try { window.sessionStorage.removeItem(vkey); } catch (e) { /* private window */ } });
+    }
     box.addEventListener('click', (ev) => ev.stopPropagation()); // keep the menu open while ticking
     boxes.forEach((b) => b.addEventListener('change', () => {
       apply();
+      if (view) { try { window.sessionStorage.setItem(vkey, JSON.stringify(boxes.filter((x) => x.checked).map((x) => x.dataset.col))); } catch (e) { /* private window */ } changed(); return; }
       try { window.localStorage.setItem(key, JSON.stringify(boxes.filter((x) => x.checked).map((x) => x.dataset.col))); } catch (e) { /* private window */ }
     }));
   });
@@ -2391,4 +2407,206 @@ document.addEventListener('click', (ev) => {
     box.value = old.text;
     if (mine) { say('Bringing back what wasn’t saved…'); save(); } else clash(other);
   } else forget();
+})();
+
+// ---- 2.54.0 Saved views: the columns ticked go with the form that saves a view (<form data-view-cols>)
+document.addEventListener('submit', (ev) => {
+  const box = ev.target.matches?.('form[data-view-cols]') && document.querySelector('[data-columns]');
+  if (!box) return;
+  let f = ev.target.querySelector('input[name="cols"]');
+  if (!f) { f = document.createElement('input'); f.type = 'hidden'; f.name = 'cols'; ev.target.appendChild(f); }
+  f.value = [...box.querySelectorAll('input[data-col]:checked')].map((c) => c.dataset.col).join(',');
+}, true);
+
+// ---- 2.54.0 The side panel on a list (<table data-panel-list="devices">, rows <tr data-row="ID"> with <a data-panel="URL">).
+// A click on a row opens it beside the list; the up and down arrows go to the next row, Esc closes it. Saving sends the
+// panel's form and puts the row the server answers with in place; then the page is fetched again for its tiles and totals.
+// The panel is HTML of this site, escaped by the server (as data-lazy-modal). On a phone it fills the screen and Back closes it.
+(() => {
+  const table = document.querySelector('table[data-panel-list]');
+  if (!table) return;
+  const phone = window.matchMedia('(max-width: 767.98px)');
+  const wrap = document.querySelector('.app-wrapper');
+  let panel = null, row = null, turn = 0, pushed = false, busy = false;
+  const link = (tr) => tr && tr.querySelector('a[data-panel]');
+  const form = () => panel && panel.querySelector('[data-panel-form]');
+  const dirty = () => { const f = form(); return !!f && !f.alignSubmitting && formDirty(f); };
+  const sure = () => (dirty() ? alignConfirm({ title: 'Discard your changes?', text: 'What you changed in the panel hasn’t been saved.', ok: 'Discard changes', danger: true }) : Promise.resolve(true));
+
+  /** Quarter headings span the columns shown: fewer while the panel is open (.cell-more hides) */
+  const spans = () => table.querySelectorAll('[data-span-open]').forEach((th) => {
+    th.dataset.span ||= th.colSpan;
+    th.colSpan = document.body.classList.contains('list-panel-open') && !phone.matches ? th.dataset.spanOpen : th.dataset.span;
+  });
+  /** Puts html in the panel and starts watching its form for changes. The row's windows opened before may hold old values: they load again. */
+  const fill = (html) => {
+    panel.innerHTML = html;
+    if (row && table.dataset.panelList === 'projects') ['modal-roadmap-', 'modal-start-'].forEach((m) => document.getElementById(m + row.dataset.row)?.remove());
+    const f = form();
+    if (f) { f.alignStart = formState(f); f.alignSubmitting = false; }
+    panel.querySelector('[data-panel-title]')?.focus({ preventScroll: true });
+    panel.scrollTop = 0;
+  };
+  /** A line at the top of the panel: how a save went. tone: success, warning or danger. */
+  const say = (text, tone) => {
+    panel.querySelector('.list-panel-said')?.remove();
+    const d = document.createElement('div');
+    d.className = 'list-panel-said alert alert-' + tone + ' py-2 small';
+    d.setAttribute('role', tone === 'success' ? 'status' : 'alert');
+    d.textContent = text;
+    (panel.querySelector('.list-panel-body') || panel).prepend(d);
+  };
+  /** Closes it for good (nothing is asked) and puts the focus back on the row. */
+  const shut = () => {
+    turn++;
+    panel.inert = false;
+    if (wrap) wrap.inert = false;
+    panel.hidden = true;
+    panel.innerHTML = '';
+    document.body.classList.remove('list-panel-open');
+    spans();
+    const a = link(row);
+    row?.classList.remove('is-open');
+    row = null;
+    a?.focus({ preventScroll: true });
+  };
+  const close = async () => {
+    if (!panel || panel.hidden || busy || !(await sure())) return; // (a save under way finishes first)
+    if (pushed) { shut(); pushed = false; window.history.back(); } else shut();
+  };
+  const open = async (tr) => {
+    const a = link(tr);
+    if (!a || busy || (row === tr && panel && !panel.hidden) || !(await sure())) return;
+    if (!panel) {
+      panel = document.createElement('aside');
+      panel.className = 'list-panel';
+      panel.setAttribute('aria-label', 'Details');
+      document.body.appendChild(panel);
+    }
+    const mine = ++turn;
+    row?.classList.remove('is-open');
+    row = tr;
+    row.classList.add('is-open');
+    row.scrollIntoView({ block: 'nearest' });
+    panel.hidden = false;
+    document.body.classList.add('list-panel-open');
+    spans();
+    panel.setAttribute('aria-busy', 'true');
+    panel.inert = true; // the last row's form can't be used while this one loads
+    if (wrap && phone.matches) wrap.inert = true; // it covers the page
+    if (phone.matches && !pushed) { window.history.pushState({ listPanel: true }, ''); pushed = true; }
+    try {
+      const r = await fetch(a.dataset.panel, { headers: { Accept: 'text/html' } });
+      if (r.redirected || r.status === 401) { window.location.reload(); return; }
+      const html = await r.text();
+      if (mine !== turn) return; // another row was opened meanwhile
+      panel.inert = false;
+      if (r.ok || r.status === 404) fill(html); else throw new Error('HTTP ' + r.status);
+      if (r.status === 404) panel.insertAdjacentHTML('afterbegin', '<button type="button" class="btn-close float-end m-3" data-panel-close aria-label="Close"></button>');
+    } catch (e) {
+      if (mine === turn) window.location.assign(a.href); // no panel: its page instead
+    } finally {
+      if (mine === turn) panel.removeAttribute('aria-busy');
+    }
+  };
+
+  const group = (tr) => { let n = tr; while (n && !(n.dataset.live || '').startsWith('q-')) n = n.previousElementSibling; return n ? n.dataset.live : ''; };
+  /** The row as the server has it now, in the same place, keeping its tick and whether the search box hides it. */
+  const replace = (html) => {
+    const t = document.createElement('template');
+    t.innerHTML = '<table><tbody>' + html + '</tbody></table>';
+    const fresh = t.content.querySelector('tr');
+    if (!fresh || !row) return;
+    const was = row.querySelector('[data-bulk-item]'), is = fresh.querySelector('[data-bulk-item]');
+    if (was && is) is.checked = was.checked;
+    const ticked = was && was.checked;
+    fresh.hidden = row.hidden;
+    fresh.classList.add('is-open');
+    row.replaceWith(fresh);
+    row = fresh;
+    if (ticked) (is || table).dispatchEvent(new Event('change', { bubbles: true })); // the count of ticked ones
+  };
+  /** Tiles, counts and quarter totals from the page as it is now; a row that belongs elsewhere now is marked, not moved. */
+  const refresh = async (tr) => {
+    try {
+      const r = await fetch(window.location.href, { headers: { Accept: 'text/html' } });
+      if (!r.ok || r.redirected) return;
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      ['.stat-tiles', '.page-count', '.list-footer', '.list-toolbar .view-tabs'].forEach((s) => {
+        const a = document.querySelector(s), b = doc.querySelector(s);
+        if (a && b) a.replaceWith(document.adoptNode(b));
+      });
+      table.querySelectorAll('[data-live]').forEach((a) => {
+        const b = doc.querySelector('[data-live="' + CSS.escape(a.dataset.live) + '"]');
+        if (b) a.innerHTML = b.innerHTML; else a.querySelectorAll('[data-sum]').forEach((c) => { c.textContent = ''; }); // its last project left
+      });
+      spans();
+      const there = doc.querySelector('table[data-panel-list] tr[data-row="' + CSS.escape(tr.dataset.row) + '"]');
+      if ((!there || group(there) !== group(tr)) && tr.isConnected && !tr.querySelector('.row-changed')) {
+        const b = document.createElement('span');
+        b.className = 'badge text-bg-info ms-1 row-changed';
+        b.textContent = 'changed';
+        b.title = there ? 'It’s in another quarter now. Reload to see it there.' : 'It may no longer belong in this list, or is further down it. Reload to see.';
+        link(tr).after(b);
+      }
+    } catch (e) { /* the totals catch up on the next load */ }
+  };
+
+  table.addEventListener('click', (ev) => {
+    const tr = ev.target.closest('tr[data-row]');
+    if (!tr || ev.defaultPrevented || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+    const a = ev.target.closest('a, button, input, label, select');
+    if (a ? !a.matches('a[data-panel]') : String(window.getSelection()) !== '') return; // other links and boxes do their own thing; so does selecting text
+    ev.preventDefault();
+    open(tr);
+  });
+  document.addEventListener('click', (ev) => { if (panel && ev.target.closest?.('[data-panel-close]')) close(); });
+  document.addEventListener('keydown', (ev) => {
+    if (!panel || panel.hidden || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest('.modal') || document.querySelector('.modal.show')) return; // (Esc in a window has closed it by now)
+    if (ev.key === 'Escape') { if (!ev.target.closest('.dropdown-menu, [data-bs-toggle="dropdown"]')) close(); return; }
+    if ((ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') || ev.target.closest('input, select, textarea, .dropdown-menu, [data-bs-toggle="dropdown"]')) return;
+    const all = [...table.querySelectorAll('tr[data-row]')].filter((t) => !t.hidden);
+    const next = all[all.indexOf(row) + (ev.key === 'ArrowDown' ? 1 : -1)];
+    ev.preventDefault();
+    if (next) open(next);
+  });
+  window.addEventListener('popstate', async () => {
+    if (!pushed || !panel || panel.hidden) return;
+    pushed = false;
+    const win = document.querySelector('.modal.show');
+    if (win) bsModal(win).hide(); // a window over it goes first
+    if (!win && !busy && await sure()) shut(); else { window.history.pushState({ listPanel: true }, ''); pushed = true; }
+  });
+  document.addEventListener('submit', async (ev) => {
+    const f = ev.target;
+    if (!f.matches?.('[data-panel-form]') || ev.defaultPrevented) return;
+    ev.preventDefault();
+    if (busy) return;
+    busy = true;
+    const btn = f.querySelector('button:not([type="button"])');
+    const now = formState(f), mine = Object.keys(now).filter((k) => !sameField(now[k], (f.alignStart || {})[k])).map((k) => [k, f.elements[k].value]); // what was changed in it
+    btn.disabled = true;
+    try {
+      const body = new FormData(f);
+      body.set('list', table.dataset.panelList);
+      if (table.dataset.flat) body.set('flat', '1');
+      const r = await fetch(f.action, { method: 'POST', body, headers: { Accept: 'application/json' } });
+      if (r.redirected || [401, 403, 419].includes(r.status)) { say('Not saved: you were signed out. Copy what you need, then reload the page.', 'danger'); return; }
+      const j = await r.json();
+      if (j.panel) fill(j.panel);
+      if (j.row) replace(j.row);
+      let text = j.message || j.error || 'Not saved.';
+      if (r.status === 409) { // someone else's values, with what was changed here put back and marked: saving again is then a choice
+        const back = mine.filter(([k, v]) => { const el = form()?.elements[k]; if (!el || el.value === v) return false; el.value = v; el.classList.add('border-warning', 'border-2'); return true; });
+        text += back.length ? ' The rest is as it is now; your changes are marked. Save again to use them.' : ' This is how it is now.';
+      }
+      say(text, r.ok ? (j.tone || 'success') : 'danger');
+      if (j.changed || r.status === 409) refresh(row);
+    } catch (e) {
+      say('Not saved: the server couldn’t be reached. Try again.', 'danger');
+    } finally {
+      busy = false;
+      btn.disabled = false;
+    }
+  });
 })();

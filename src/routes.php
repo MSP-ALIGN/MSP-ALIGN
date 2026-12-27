@@ -135,6 +135,8 @@ $r->get('/licenses/{id}/form', [\Align\Controllers\FormController::class, 'licen
 $r->get('/licenses/{id}/people', [\Align\Controllers\LicenseController::class, 'people']); // 2.19.0
 $r->post('/licenses/{id}/people', [\Align\Controllers\LicenseController::class, 'assign']);
 $r->get('/contacts/{id}/form', [\Align\Controllers\FormController::class, 'contact']);
+$r->get('/projects/{id}/panel', [RoadmapController::class, 'panel']); // 2.54.0 the side panel
+$r->post('/projects/{id}/panel', [RoadmapController::class, 'panelSave']);
 $r->get('/projects/{id}/form', [\Align\Controllers\FormController::class, 'project']);
 // 2.2.2 Ready to start: a project's QUOTE- ticket, made only when asked for
 $r->get('/projects/{id}/start', [\Align\Controllers\ProjectTicketController::class, 'form']);
@@ -211,6 +213,10 @@ $r->get('/libraries', [\Align\Controllers\LibraryController::class, 'index']); /
 $r->get('/clients/{id}/reports', [\Align\Controllers\TodoController::class, 'clientReports']);
 $r->post('/devices/bulk-type', [DeviceController::class, 'bulkType']);
 $r->get('/devices/{id}', [DeviceController::class, 'show']);
+$r->get('/devices/{id}/panel', [DeviceController::class, 'panel']); // 2.54.0 the side panel
+$r->post('/devices/{id}/panel', [DeviceController::class, 'panelSave']);
+$r->post('/list-views', [\Align\Controllers\ListViewController::class, 'create']); // 2.54.0 My views
+$r->post('/list-views/{id}', [\Align\Controllers\ListViewController::class, 'update']);
 $r->post('/devices/{id}/push', [DeviceController::class, 'push']);
 $r->post('/devices/{id}/psa-sync', [DeviceController::class, 'toggleSync']);
 $r->post('/devices/{id}/itflow-sync', [DeviceController::class, 'toggleSync']); // before 1.28

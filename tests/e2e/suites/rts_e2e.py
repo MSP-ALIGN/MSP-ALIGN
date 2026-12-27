@@ -237,7 +237,7 @@ dv = st.get(B + "/clients/1/devices").text
 ok('id="mp-ticket"' in dv and not re.search(r'id="mp-ticket"[^>]*checked', dv) and "Make the QUOTE- ticket now" in dv, "Make projects: the ticket box starts unticked")
 
 pg = st.get(B + "/projects?client=1&status=all").text
-ok("<th>Ticket</th>" in pg and f'data-lazy-modal="/projects/{a1}/start' not in pg and f'data-lazy-modal="/projects/{ids["RTS later"]}/start' in pg,
+ok(">Ticket<i" in pg and f'data-lazy-modal="/projects/{a1}/start' not in pg and f'data-lazy-modal="/projects/{ids["RTS later"]}/start' in pg,
    "Projects has a Ticket column, with Ready to start for projects not due yet too (but not for ones with a ticket)")
 ok('data-ticket-state="ticket"' in pg and 'data-ticket-state="later"' in pg and 'data-ticket-state="unscheduled"' in pg, "each row says where its ticket stands")
 rd = st.get(B + "/projects?client=1&ticket=ready").text
@@ -300,7 +300,7 @@ with sync_playwright() as pw:
     ok(proj("RTS browser two")["psa_ticket_id"] and len(created()) == n4 + 1 and "/todo" in pg.url, "Create the ticket makes it and comes back to To do")
     # from inside the project window on the Projects page: the window closes and the confirm opens
     pg.goto(B + "/projects?client=1&status=all")
-    pg.click(f"a[data-bs-target='#modal-roadmap-{b3}']"); pg.wait_for_selector(f"#modal-roadmap-{b3}.show"); pg.wait_for_timeout(300)
+    pg.click(f"tr[data-row='{b3}'] a[data-panel]"); pg.click(f".list-panel a[data-bs-target='#modal-roadmap-{b3}']"); pg.wait_for_selector(f"#modal-roadmap-{b3}.show"); pg.wait_for_timeout(300)
     strip = pg.locator(f"#modal-roadmap-{b3} [data-ticket-state='later']")
     ok(strip.count() == 1 and "Goes on To do" in strip.inner_text(), "the project window shows when it goes on To do")
     strip.locator("a", has_text="Ready to start").click()

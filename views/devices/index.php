@@ -5,7 +5,7 @@
  */
 $base = '/devices';
 // What the Client menu's links keep (2.2.2: the Filters panel values too)
-$keep = array_filter(['client' => $clientId ?: '', 'q' => $q, 'class' => $class], fn($v) => $v !== '') + \Align\Lifecycle\DeviceFilters::query($dfilters);
+$keep = array_filter(['client' => $clientId ?: '', 'q' => $q, 'class' => $class, 'sort' => $sort, 'view' => $views['keep']], fn($v) => $v !== '') + \Align\Lifecycle\DeviceFilters::query($dfilters);
 echo \Align\View::fetch('partials/page_header', [
     'icon' => 'fa-desktop', 'title' => 'Devices & assets', 'count' => $matched !== $total ? num($matched) . ' of ' . num($total) : $total,
     'desc' => 'Every client\'s computers, servers and network gear. Search by name, serial, last user or model; open a device to change its type, dates or replacement plan.',
@@ -13,7 +13,7 @@ echo \Align\View::fetch('partials/page_header', [
     'help' => \Align\Auth::can('tech') ? 'guide-lifecycle' : null,
 ]);
 // A tile opens its view for the same client and filters (the tile counts follow the filters, so the list matches)
-$tileLink = fn(string $f) => $base . '?' . http_build_query(array_filter(['client' => $clientId ?: '', 'filter' => $f] + \Align\Lifecycle\DeviceFilters::query($dfilters)));
+$tileLink = fn(string $f) => $base . '?' . http_build_query(array_filter(['client' => $clientId ?: '', 'filter' => $f, 'sort' => $sort, 'view' => $views['keep']] + \Align\Lifecycle\DeviceFilters::query($dfilters)));
 echo \Align\View::fetch('partials/tiles', ['tiles' => [
     ['label' => 'Needs attention', 'value' => $tiles['attention'], 'tone' => $tiles['attention'] ? 'danger' : 'success', 'href' => $tileLink('attention'), 'active' => $filter === 'attention'],
     ['label' => 'Replace / plan', 'value' => $tiles['replace'], 'tone' => 'warning', 'href' => $tileLink('replace'), 'active' => $filter === 'replace', 'title' => 'Past or near end of life, or with a replacement planned'],
@@ -35,10 +35,11 @@ $clientMenu .= '</div></div>';
 ?>
 <div class="card">
   <?php // The CSV link carries everything the list is narrowed by, so the file holds what is on screen ?>
-  <?= \Align\View::fetch('devices/_toolbar', ['base' => $base, 'keep' => $clientId ? ['client' => $clientId] : [], 'filter' => $filter, 'class' => $class, 'q' => $q, 'bkOn' => false, 'dfilters' => $dfilters, 'dopts' => $dopts,
-      'export' => '/devices/export?' . http_build_query(array_filter(['client' => $clientId ?: '', 'filter' => $filter, 'class' => $class, 'q' => $q] + \Align\Lifecycle\DeviceFilters::query($dfilters))), 'counts' => $counts, 'extraMenus' => [$clientMenu]]) ?>
+  <?= \Align\View::fetch('devices/_toolbar', ['base' => $base, 'keep' => $clientId ? ['client' => $clientId] : [], 'filter' => $filter, 'class' => $class, 'q' => $q, 'bkOn' => false, 'sort' => $sort, 'saved' => $views, 'showClient' => true, 'dfilters' => $dfilters, 'dopts' => $dopts,
+      'export' => '/devices/export?' . http_build_query(array_filter(['client' => $clientId ?: '', 'filter' => $filter, 'class' => $class, 'q' => $q, 'sort' => $sort] + \Align\Lifecycle\DeviceFilters::query($dfilters))), 'counts' => $counts, 'extraMenus' => [$clientMenu]]) ?>
   <div class="card-body p-0">
-    <?= \Align\View::fetch('devices/_table', ['devices' => $devices, 'showClient' => true]) ?>
+    <?= \Align\View::fetch('devices/_table', ['devices' => $devices, 'showClient' => true, 'sort' => $sort, 'panel' => 'devices']) ?>
   </div>
   <?= \Align\View::fetch('partials/list_footer', ['shown' => count($devices), 'total' => $matched, 'moreUrl' => \Align\Paging::moreUrl($limit)]) ?>
 </div>
+<?= \Align\View::fetch('lists/_views', ['views' => $views]) ?>

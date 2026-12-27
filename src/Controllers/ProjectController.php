@@ -33,13 +33,21 @@ final class ProjectController
     /** The Ready to start filter (2.2.2): ?ticket= value => label ("Started" covers a ticket made or marked started). */
     public const TICKET_VIEWS = ['ready' => 'Ready to start', 'waiting' => 'Not yet', 'has' => 'Started'];
 
+    /** Whether an open project's quarter has passed. */
+    public static function overdue(array $it): bool
+    {
+        return $it['target_quarter'] && $it['target_quarter'] < Plan::quarters()[Plan::currentIndex()]['start'] && !in_array($it['status'], ['done', 'declined'], true);
+    }
+
     /**
      * The Projects page: totals per plan year and per quarter (declined projects left out of the money), overdue
      * open projects counted in the current quarter, then the ones beyond the plan and the unscheduled.
      */
     public static function index(): void
     {
-        Auth::require();
+        $u = Auth::require();
+        $views = \Align\Lists\Views::page((int) $u['id'], 'projects', '/projects'); // 2.54.0 (a default view redirects)
+        $sort = \Align\Lists\Sort::from(\Align\Lists\Sort::PROJECTS);
         $status = isset(self::VIEWS[query('status')]) ? query('status') : 'open';
         $clientId = (int) query('client');
         $category = isset(Roadmap::CATEGORIES[query('category')]) ? query('category') : '';
@@ -84,7 +92,6 @@ final class ProjectController
         foreach (Plan::quarters() as $q) {
             $quarters[$q['index']] = $q + ['items' => [], 'cost' => 0.0, 'recurring' => 0.0];
         }
-        $curStart = $quarters[Plan::currentIndex()]['start'];
         $unscheduled = [];
         $beyond = [];
         foreach ($items as $it) {
@@ -97,7 +104,7 @@ final class ProjectController
                 }
                 continue;
             }
-            $it['overdue'] = $it['target_quarter'] < $curStart && !in_array($it['status'], ['done', 'declined'], true);
+            $it['overdue'] = self::overdue($it);
             $quarters[$i]['items'][] = $it;
             if ($it['status'] !== 'declined') {
                 $quarters[$i]['cost'] += (float) $it['cost'];
@@ -120,7 +127,13 @@ final class ProjectController
             $quarters = array_filter($quarters, fn($q) => $q['year'] === $year);
         }
 
+        // 2.54.0 Sorted by a column: one list of what the page would show, instead of quarter by quarter
+        $flat = $sort !== '' ? \Align\Lists\Sort::projects(array_merge(...array_column($quarters, 'items'), ...($year === null ? [$beyond, $unscheduled] : [])), $sort) : null;
+
         View::render('projects/index', [
+            'sort' => $sort,
+            'views' => $views,
+            'flat' => $flat,
             'title' => 'Projects',
             'nav' => 'projects',
             'quarters' => $quarters,

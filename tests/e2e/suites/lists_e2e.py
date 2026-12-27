@@ -14,10 +14,11 @@ con = q("select k.id, k.client_id, k.name from contacts k join clients c on c.id
 prj = q("select r.id, r.title from roadmap_items r join clients c on c.id = r.client_id where r.status in ('proposed','approved','scheduled') and c.is_archived = 0 and c.planning_excluded = 0 order by r.id limit 1")[0]
 
 # ---- the lists carry links, not a form per row
-for path, kind, row in [("/licenses", "license", lic), ("/contacts", "contact", con), ("/projects", "roadmap", prj)]:
+for path, kind, row in [("/licenses", "license", lic), ("/contacts", "contact", con)]:
     t = tech.get(B + path).text
     ok(not errs(t) and f'data-bs-target="#modal-{kind}-{row["id"]}"' in t and f'id="modal-{kind}-{row["id"]}"' not in t and "data-lazy-modal=" in t,
        f"{path}: rows link to a form loaded on open, none in the page")
+t = tech.get(B + "/projects").text; ok(f'data-panel="/projects/{prj["id"]}/panel' in t and "data-panel-form" not in t and not errs(t), "/projects: rows link to a side panel loaded on open (2.54.0)")
 t = viewer.get(B + "/licenses").text
 ok("data-lazy-modal=" not in t and not errs(t), "viewers get no edit links")
 
@@ -125,7 +126,7 @@ ok("devices need a type" not in H.unescape(admin.get(B + "/todo?show=licensing")
 # ---- all-clients devices: views, search on the server, paging, CSV
 t = admin.get(B + "/devices").text
 total = q("select count(*) n from devices where removed_at is null")[0]["n"]
-ok(not errs(t) and "Devices &amp; assets" in t and "list-toolbar" in t and 'data-columns="device-table"' in t and "<th>Client</th>" in t, "Devices & assets: every client, with a Client column and the Columns menu")
+ok(not errs(t) and "Devices &amp; assets" in t and "list-toolbar" in t and 'data-columns="device-table"' in t and 'data-sort="client"' in t, "Devices & assets: every client, with a Client column and the Columns menu")
 ok(t.count('href="/devices/') >= min(100, total) and ("Show 100 more" in t or total <= 100), f"shows 100 at a time ({total} devices)")
 ser = q("select serial, display_name from devices where removed_at is null and serial like 'SN%%' order by id limit 1")[0]
 t = admin.get(B + "/devices", params={"q": ser["serial"]}).text
