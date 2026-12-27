@@ -7,8 +7,7 @@ use Align\Api\Spec;
  * @var array $spec, $routes; string $baseUrl; bool $enabled
  * Security: everything here comes from code (route table, rules, spec); $md escapes before adding <b> and <code>.
  */
-$tab = 'api';
-require __DIR__ . '/_tabs.php';
+echo \Align\View::fetch('settings/_tabs', ['tab' => 'api']); // on its own: its variables aren't this page's
 $md = fn(string $t) => preg_replace(['/\*\*(.+?)\*\*/', '/`([^`]+)`/'], ['<b>$1</b>', '<code>$1</code>'], e($t));
 $byTag = [];
 foreach ($routes as $r) {

@@ -1292,3 +1292,29 @@ table[data-panel-list] tr.is-open > * { --bs-table-bg-state: rgba(var(--align-br
   .list-cards tr.proj-quarter th { display: inline-block; border: 0; padding: 0 .5rem 0 0; background: transparent; }
   .list-cards .proj-desc { max-width: 100%; }
 }
+
+/* 2.55.0 The client menu's areas (buttons that open), and Settings' side list */
+.sidebar-menu button.nav-link { width: 100%; border: 0; background: none; text-align: left; }
+.sidebar-menu .nav-area.is-here > .nav-link { font-weight: 600; color: var(--lte-sidebar-hover-color); }
+.sidebar-menu .nav-area.menu-open .nav-area-badge { display: none; }
+.sidebar-menu button.nav-link:focus-visible { outline: 2px solid var(--align-brand); outline-offset: -2px; }
+.settings-nav { margin-bottom: 1rem; }
+.settings-nav .nav-link { padding: .38rem .65rem; border-radius: .45rem; font-size: .875rem; color: var(--bs-body-color); }
+.settings-nav .nav-link:hover { background: var(--bs-tertiary-bg); }
+.settings-nav .nav-link.active { background: var(--align-brand); color: var(--align-brand-text); font-weight: 600; }
+.settings-group { font-size: .7rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); padding: .9rem .65rem .25rem; }
+.settings-more { margin-top: .75rem; padding-top: .5rem; border-top: 1px solid var(--bs-border-color); }
+.settings-find ul { border: 1px solid var(--bs-border-color); border-radius: .5rem; background: var(--bs-body-bg); max-height: 60vh; overflow-y: auto; }
+.settings-find li a { display: block; padding: .35rem .65rem; text-decoration: none; color: var(--bs-body-color); font-size: .875rem; }
+.settings-find li a:hover, .settings-find li a:focus { background: var(--bs-tertiary-bg); }
+.settings-find li small { display: block; color: var(--bs-secondary-color); }
+.found-setting { scroll-margin-top: 5rem; animation: found-setting 3s ease-out; border-radius: .4rem; }
+@keyframes found-setting { 0%, 60% { box-shadow: 0 0 0 3px var(--align-brand); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .found-setting { animation: none; box-shadow: 0 0 0 3px var(--align-brand); } }
+@media (min-width: 1400px) {
+  .app-staff.layout-fixed .app-main:has(.settings-nav) { overflow: visible; } /* the list sticks to the window, which is what scrolls */
+  .app-content > .container-fluid:has(> .settings-nav) { display: grid; grid-template-columns: 13rem minmax(0, 1fr); column-gap: 1.75rem; align-content: start; }
+  .app-content > .container-fluid:has(> .settings-nav) > * { grid-column: 2; min-width: 0; }
+  .app-content > .container-fluid:has(> .settings-nav) > h1, .app-content > .container-fluid:has(> .settings-nav) > .alert:has(~ .settings-nav) { grid-column: 1 / -1; } /* the layout's messages; the page's own stay beside the list */
+  .app-content > .container-fluid > .settings-nav { grid-column: 1; grid-row: span 60; position: sticky; top: calc(var(--lte-app-header-height, 3.5rem) + .75rem); align-self: start; max-height: calc(100vh - 5.5rem); overflow-y: auto; }
+}

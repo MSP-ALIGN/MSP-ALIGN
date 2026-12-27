@@ -2610,3 +2610,59 @@ document.addEventListener('submit', (ev) => {
     }
   });
 })();
+
+// ---- 2.55.0 Settings: search every setting by name (the side list, data-settings-find), and #find=<field>: the field of
+// that name, or the element of that id, is scrolled to and marked (from the search, Find anything or a shared link).
+(() => {
+  const box = document.querySelector('[data-settings-find]');
+  if (!box) return;
+  const input = box.querySelector('input'), list = box.querySelector('ul'), none = box.querySelector('[data-settings-none]'), count = box.querySelector('[data-settings-count]');
+  const rows = [...list.querySelectorAll('a[data-words]')];
+  const shown = () => rows.filter((a) => !a.parentElement.hidden);
+  const search = () => {
+    const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    rows.forEach((a) => { a.parentElement.hidden = !words.length || !words.every((w) => a.dataset.words.includes(w)); });
+    const n = shown().length;
+    list.hidden = !words.length;
+    none.hidden = !words.length || n > 0;
+    count.classList.add('visually-hidden');
+    count.textContent = words.length ? n + (n === 1 ? ' setting' : ' settings') : '';
+  };
+  input.addEventListener('input', search);
+  box.addEventListener('keydown', (ev) => {
+    const at = shown(), i = at.indexOf(document.activeElement);
+    if (ev.key === 'Enter' && ev.target === input) { ev.preventDefault(); if (at[0]) at[0].click(); }
+    if (ev.key === 'ArrowDown' && at[i + 1]) { ev.preventDefault(); at[i + 1].focus(); }
+    if (ev.key === 'ArrowUp' && i >= 0) { ev.preventDefault(); (at[i - 1] || input).focus(); }
+    if (ev.key === 'Escape' && input.value) { ev.preventDefault(); input.value = ''; search(); input.focus(); }
+  });
+  const go = () => {
+    const m = /^#find=([\w-]+)$/.exec(location.hash);
+    if (!m) return;
+    const quick = document.querySelector('#modal-quick.show');
+    if (quick) bsModal(quick).hide(); // picked in Find anything, on this same page
+    if (input.value) { input.value = ''; search(); }
+    const page = document.querySelector('.app-content');
+    const el = page.querySelector('[name="' + m[1] + '"]:not([type=hidden])') || document.getElementById(m[1]);
+    if (!el) return; // not on the page just now
+    for (let d = el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+    const spot = el.matches('input, select, textarea') ? el.closest('.theme-picker, .mb-3, .form-check, td, .input-group, .row') || el : el;
+    if (!spot.offsetParent) { // hidden: it depends on what's connected
+      count.classList.remove('visually-hidden');
+      count.textContent = 'That setting isn’t used with what’s connected now.';
+      return;
+    }
+    document.querySelectorAll('.found-setting').forEach((x) => x.classList.remove('found-setting'));
+    void spot.offsetWidth; // the same one again starts over
+    spot.classList.add('found-setting');
+    setTimeout(() => {
+      spot.scrollIntoView({ block: el === spot ? 'start' : 'center' });
+      if (el.matches('input, select, textarea') && !el.disabled) el.focus({ preventScroll: true });
+      else { spot.tabIndex = -1; spot.focus({ preventScroll: true }); }
+    }, quick ? 350 : 0);
+  };
+  // The same one picked twice doesn't change the address
+  document.addEventListener('click', (ev) => { const a = ev.target.closest?.('a[href*="#find="]'); if (a && a.href === location.href) { ev.preventDefault(); go(); } });
+  window.addEventListener('hashchange', go);
+  go();
+})();

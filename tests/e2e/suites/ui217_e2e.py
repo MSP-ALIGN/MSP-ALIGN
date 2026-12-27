@@ -88,9 +88,9 @@ with sync_playwright() as p:
     card = pg.evaluate("getComputedStyle(document.querySelector('.app-content .card')).backgroundColor")
     ok(card == "rgb(22, 29, 39)", "...and in dark mode: " + card)
     cx.close()
-    # a phone: the settings tabs and section tabs scroll sideways instead of wrapping
+    # a phone: section tabs (Help; Settings has a side list from 2.55.0) scroll sideways instead of wrapping
     cx = b.new_context(viewport={"width": 390, "height": 800}); cx.add_cookies(jar); pg = cx.new_page()
-    pg.goto(B + "/settings"); pg.wait_for_timeout(250)
+    pg.goto(B + "/help"); pg.wait_for_timeout(250)
     tabs = pg.evaluate("(() => { const t = document.querySelector('.nav-tabs'); const cs = getComputedStyle(t); return [cs.flexWrap, cs.overflowX, t.scrollWidth > t.clientWidth]; })()")
     ok(tabs[0] == "nowrap" and tabs[1] == "auto" and tabs[2], "on a phone the tabs scroll sideways " + str(tabs))
     ok(pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "...and the page itself doesn't scroll sideways")

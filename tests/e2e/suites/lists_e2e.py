@@ -111,7 +111,7 @@ ok('group-tabs' in t and all(h in t for h in ['href="/integrations"', 'href="/ma
 t = admin.get(B + "/portal-users").text
 ok('group-tabs' in t and 'href="/users"' in t and not errs(t), "People: Staff and Client portal users tabs")
 cm = side(admin.get(B + "/clients/1").text)
-ok([x for x in re.findall(r'<li class="nav-header">([^<]+)</li>', cm)] == ["THEIR IT", "THE PLAN", "MEETINGS &amp; REPORTS", "SETUP"] and 'href="/clients/1/reports"' in cm, "client menu grouped, with Reports and (2.16.0) Setup")
+ok(re.findall(r'data-area="(\w+)"', cm) == ["it", "plan", "compliance", "meetings", "setup"] and 'href="/clients/1/reports"' in cm, "client menu grouped, with Reports and (2.16.0) Setup")
 
 # ---- To do
 t = H.unescape(admin.get(B + "/todo?who=all&limit=5000").text)

@@ -28,7 +28,7 @@ final class QuickFind
     private const CLIENTS = 100;
 
     /**
-     * Matches for $q: clients, actions, pages, devices, contacts and licenses. With no text, the actions and the pages
+     * Matches for $q: clients, actions, pages, settings, devices, contacts and licenses. With no text, the actions and the pages
      * nearest to hand. $clientId: the client whose page this was opened on, or 0.
      * @return list<array{label:string,items:list<array>}>
      */
@@ -48,6 +48,7 @@ final class QuickFind
         }
         $groups[] = ['label' => 'Pages', 'items' => $q === '' && $client ? [] : $pages];
         if (mb_strlen($q) >= 2) {
+            $groups[] = ['label' => 'Settings', 'items' => array_slice(self::matching(self::settings(), $q), 0, self::EACH)]; // 2.55.0
             array_push($groups, ...self::records($q));
             $groups[] = ['label' => 'Search', 'items' => [self::item('All results for "' . $q . '"', null, 'fa-magnifying-glass', '/search?q=' . rawurlencode($q))]];
         }
@@ -64,7 +65,7 @@ final class QuickFind
         $page = null;
         if ($nav !== 'overview' && ($now = DB::one('SELECT id, psa_id FROM clients WHERE id = ?', [$clientId]))) {
             foreach (Menu::client($now) as $i) {
-                $page = is_array($i) && $i[0] === $nav ? $i[2] : $page;
+                $page = $i[0] === $nav ? $i[2] : $page;
             }
         }
         $rows = self::clientRows($q, self::CLIENTS + 1, $clientId);
@@ -122,10 +123,10 @@ final class QuickFind
     /** The client's own menu. */
     private static function clientPages(array $client): array
     {
-        return array_map(fn($i) => self::item($i[2], null, $i[3], $i[1]), array_values(array_filter(Menu::client($client), 'is_array')));
+        return array_map(fn($i) => self::item($i[2], null, $i[3], $i[1]), Menu::client($client));
     }
 
-    /** The main menu, Administration, its tabs and the Settings tabs, as far as this person's role goes. */
+    /** The main menu, Administration, its tabs and the Settings pages, as far as this person's role goes. */
     private static function pages(): array
     {
         $out = [];
@@ -159,6 +160,12 @@ final class QuickFind
         $add('Your account', null, 'fa-user-gear', '/account', 'password 2fa two-factor light dark theme');
         $add('Help & how-to', null, 'fa-circle-question', '/help', 'guides what\'s new');
         return array_values($out);
+    }
+
+    /** Single settings by name (2.55.0; admins), each leading to its field. */
+    private static function settings(): array
+    {
+        return Auth::can('admin') ? array_map(fn($s) => self::item($s[2], Menu::SETTINGS[$s[0]][1], 'fa-gear', $s[4], ['words' => 'settings ' . $s[3] . ' ' . Menu::SETTINGS[$s[0]][1]]), SettingsFind::all()) : [];
     }
 
     /** Clients in planning whose name contains $q (all of them for ''), those starting with it first. */

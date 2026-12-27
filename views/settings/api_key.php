@@ -2,8 +2,7 @@
 use Align\Api\Keys;
 
 /** Settings -> API -> one key. @var array $apiKey (decoded); array $clients, $requests. Never the secret, only its prefix; all escaped. */
-$tab = 'api';
-require __DIR__ . '/_tabs.php';
+echo \Align\View::fetch('settings/_tabs', ['tab' => 'api']); // on its own: its variables aren't this page's
 $st = Keys::state($apiKey);
 $revoked = $st === 'revoked';
 ?>

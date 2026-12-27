@@ -32,9 +32,9 @@ ok('<a href="/renewals" class="nav-link' not in side(rt) and 'href="/licenses" c
 # ---- the client menu: Setup group for techs and admins
 ct = tech.get(B + f"/clients/{C}").text
 cm = side(ct)
-setup = cm.split(">SETUP<")[1] if ">SETUP<" in cm else ""
+setup = cm.split('data-area="setup"')[1] if 'data-area="setup"' in cm else ""
 ok(f'href="/clients/{C}/connectors"' in setup and f'href="/clients/{C}/portal"' in setup and f'href="/clients/{C}/onboarding"' in setup, "the client menu has a Setup group: Connectors, Client portal, Onboarding")
-ok(">SETUP<" not in side(viewer.get(B + f"/clients/{C}").text), "viewers don't get the Setup group")
+ok('data-area="setup"' not in side(viewer.get(B + f"/clients/{C}").text), "viewers don't get the Setup group")
 ok("Welcome &amp; onboarding" not in ct, "Welcome & onboarding left the client's … menu")
 
 # ---- Libraries

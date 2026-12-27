@@ -48,7 +48,7 @@ foreach (N::CATALOG as $ck => [$cl, , $caud]) {
   <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-bell me-2"></i>Notifications</h3>
     <div class="card-tools"><button class="btn btn-sm btn-primary"><i class="fas fa-check me-1"></i>Save notifications</button></div></div>
   <div class="card-body py-2 small text-muted border-bottom">Switch each email on or off and choose who gets staff notifications by default. Everyone can change their own choices under <b>Account → Email notifications</b>; "vCIO" also sends it to each client's vCIO for their clients. Extra addresses (a shared inbox or your ticketing system's email) get the all-clients version.</div>
-  <div class="card-body p-0"><div class="table-responsive">
+  <div class="card-body p-0"><div class="table-responsive position-relative">
     <table class="table table-sm mb-0">
       <thead class="text-dark"><tr><th style="width:1%">On</th><th>Email</th><th>When</th><th class="text-center">Default for</th><th class="text-center">vCIO</th><th style="min-width:220px">Also send to</th><th></th></tr></thead>
       <tbody>

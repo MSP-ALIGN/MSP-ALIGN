@@ -70,7 +70,7 @@ $docker = Agent::docker();
 
 <div class="row">
   <div class="col-xl-6">
-    <div class="card card-dark">
+    <div id="sys-updates" class="card card-dark">
       <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-circle-arrow-up me-2"></i>Updates</h3>
         <div class="card-tools"><?= $newer ? '<span class="badge text-bg-info px-2 py-1">Update available</span>' : ($update && !$update['error'] ? '<span class="badge text-bg-success px-2 py-1">Up to date</span>' : '') ?></div></div>
       <div class="card-body">
@@ -131,7 +131,7 @@ $docker = Agent::docker();
   </div>
 
   <div class="col-xl-6">
-    <div class="card card-dark">
+    <div id="sys-backup" class="card card-dark">
       <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-download me-2"></i>Backup</h3>
         <div class="card-tools"><span class="badge text-bg-<?= $overdue ? 'warning' : 'success' ?> px-2 py-1"><?= $lastDownload ? 'Last ' . e(rel_time($lastDownload)) : 'Never downloaded' ?></span></div></div>
       <div class="card-body">

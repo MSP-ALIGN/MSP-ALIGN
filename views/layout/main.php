@@ -38,9 +38,9 @@ $navGroup = ['mapping' => 'integrations', 'hosted-backups' => 'integrations', 's
 $tabKey = $nav;
 $nav = $navGroup[$nav] ?? $nav;
 $inAdmin = $ready && in_array($nav, ['admin', ...array_column($adminSections, 0)], true); // 2.35.0 an Administration page
-// Client menu in workflow order (1.42: grouped): what they have -> the plan -> meetings.
+// Client menu in workflow order: what they have -> the plan -> compliance -> meetings -> setup (2.55.0: six areas)
 $cidM = $client ? (int) $client['id'] : 0;
-$clientMenu = $client ? \Align\Workflow\Menu::client($client) : [];
+$clientAreas = $client ? \Align\Workflow\Menu::clientAreas($client) : [];
 $item = function (array $i, string $active) {
     [$key, $href, $label, $icon] = $i;
     $badge = !empty($i[5]) ? ' <span class="nav-badge badge text-bg-' . (is_string($i[5]) ? 'info' : 'warning') . ' me-2">' . (is_string($i[5]) ? e($i[5]) : (int) $i[5]) . '</span>' : '';
@@ -148,7 +148,7 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
     </div>
     <div class="sidebar-wrapper">
       <nav class="mt-2" aria-label="Main menu">
-        <ul class="nav sidebar-menu flex-column" data-lte-toggle="treeview" role="navigation" data-accordion="false">
+        <ul class="nav sidebar-menu flex-column" data-lte-toggle="treeview" data-accordion="<?= $client ? 'true' : 'false' ?>">
           <?php if ($client): ?>
             <li class="nav-item"><a href="/clients" class="nav-link"><i class="nav-icon fas fa-fw fa-arrow-left"></i><p>All clients</p></a></li>
             <li class="nav-item sidebar-client">
@@ -157,7 +157,16 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
                 <span class="sidebar-client-text"><span class="sidebar-client-label">Client</span><span class="sidebar-client-name"><?= e($client['name']) ?></span></span>
               </a>
             </li>
-            <?php foreach ($clientMenu as $i) echo is_string($i) ? '<li class="nav-header">' . e($i) . '</li>' : $item($i, $clientNav); ?>
+            <?php // 2.55.0 Six areas: one page is a link, more open (one area at a time, AdminLTE's treeview); the page's own is open
+            foreach ($clientAreas as $area => [$aLabel, $aIcon, $pages]):
+                if (count($pages) === 1) { echo $item($pages[0], $clientNav); continue; }
+                $here = in_array($clientNav, array_column($pages, 0), true);
+                $flags = array_values(array_filter(array_column($pages, 5), fn($b) => !empty($b))); // the only one: an onboarding under way (Setup), shown while the area is closed ?>
+              <li class="nav-item nav-area<?= $here ? ' menu-open is-here' : '' ?>" data-area="<?= e($area) ?>">
+                <button type="button" class="nav-link" title="<?= e($aLabel) ?>" aria-label="<?= e($aLabel . ($flags ? ', onboarding under way' : '')) ?>" aria-expanded="<?= $here ? 'true' : 'false' ?>" aria-controls="area-<?= e($area) ?>"><i class="nav-icon fas fa-fw <?= e($aIcon) ?>"></i><p><?= e($aLabel) ?><?php if ($flags): ?> <span class="nav-badge badge text-bg-info me-4 nav-area-badge">onboarding</span><?php endif; ?><i class="nav-arrow fas fa-angle-right"></i></p></button>
+                <ul class="nav nav-treeview" id="area-<?= e($area) ?>"><?php foreach ($pages as $i) echo $item($i, $clientNav); ?></ul>
+              </li>
+            <?php endforeach; ?>
             <li class="nav-item mt-2">
               <a href="#" class="nav-link"><i class="nav-icon fas fa-fw fa-grip"></i><p>All tools<?= $todoCount ? ' <span class="nav-badge badge text-bg-warning me-4" title="To do">' . (int) $todoCount . '</span>' : '' ?><i class="nav-arrow fas fa-angle-right"></i></p></a>
               <ul class="nav nav-treeview">
