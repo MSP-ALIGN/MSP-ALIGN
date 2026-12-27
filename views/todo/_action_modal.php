@@ -22,7 +22,7 @@ $client = $item ? (int) $item['client_id'] : (int) $presetClient;
           <div class="col-sm-6"><label for="w-due-<?= $id ?>">Due <small class="text-muted">(optional)</small></label><input type="date" id="w-due-<?= $id ?>" name="due_date" class="form-control" value="<?= e($item['due_date'] ?? '') ?>"></div>
         </div>
         <div class="mb-0"><label for="w-notes-<?= $id ?>">Notes <small class="text-muted">(optional)</small></label><textarea id="w-notes-<?= $id ?>" name="notes" class="form-control" rows="4" maxlength="5000"><?= e($item['notes'] ?? '') ?></textarea></div>
-        <?php if ($item): ?><p class="small text-muted mt-2 mb-0">Added <?= e(fmt_date($item['created_at'])) ?><?= $item['created_name'] ? ' by ' . e($item['created_name']) : '' ?><?= $item['done_at'] ? ' · done ' . e(fmt_date($item['done_at'])) : '' ?>. Clients never see action items.</p>
+        <?php if ($item): ?><p class="small text-muted mt-2 mb-0">Added <?= e(fmt_date($item['created_at'])) ?><?= $item['created_name'] ? ' by ' . e($item['created_name']) : '' ?><?= $item['meeting_id'] ? ' in <a href="/meetings/' . (int) $item['meeting_id'] . '">' . e($item['meeting_title']) . '</a>' : '' ?><?= $item['done_at'] ? ' · done ' . e(fmt_date($item['done_at'])) : '' ?>. Clients never see action items.</p>
         <?php else: ?><p class="small text-muted mt-2 mb-0">Clients never see action items.</p><?php endif; ?>
       </div>
       <div class="modal-footer">

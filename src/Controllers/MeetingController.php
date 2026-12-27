@@ -6,10 +6,15 @@ namespace Align\Controllers;
 use Align\Audit;
 use Align\Auth;
 use Align\DB;
+use Align\Meetings\Decisions;
+use Align\Meetings\Guide;
 use Align\Meetings\Ics;
 use Align\Meetings\Meetings;
+use Align\Meetings\Notes;
 use Align\Settings;
 use Align\View;
+use Align\Workflow\ActionItems;
+use Align\Workflow\WorkList;
 
 /**
  * Staff meeting pages: lists, a meeting's page, scheduling (one-off or a series), editing, status changes, notes,
@@ -83,8 +88,9 @@ final class MeetingController
     }
 
     /**
-     * A meeting's page with its series and what to prepare. Any staff role; audited as a view. A meeting of a
-     * deleted client answers 404 (ClientController::load).
+     * A meeting's page, guided (2.53.0): prepare, run or wrap up, by the clock (Guide::stage) or ?stage=, and a summary once
+     * it's completed or cancelled. ?suggest=1 puts a suggested agenda in the agenda box, unsaved. Any staff role (viewers read);
+     * audited as a view. A meeting of a deleted client answers 404 (ClientController::load).
      */
     public static function show(int $id): void
     {
@@ -92,8 +98,28 @@ final class MeetingController
         $m = self::load($id);
         $client = $m['client_id'] ? ClientController::load((int) $m['client_id']) : null;
         Audit::access('meeting', "#$id {$m['title']}" . ($client ? " ({$client['name']})" : ''));
+        $with = Guide::withClient($m);
+        $now = Guide::stage($m);
+        $stage = $now !== 'summary' && isset(Guide::STAGES[query('stage')]) ? query('stage') : $now;
+        $prep = $client ? self::prep((int) $client['id'], $client) : null;
+        $mine = $_SESSION['notes_conflict'][$id] ?? null; // notes that couldn't be saved, from a form without JavaScript; kept until some are
+        if (query('discard') === '1') {
+            unset($_SESSION['ai_agenda']); // "Leave it as it was": this person's own unsaved draft
+        }
         View::render('meetings/show', [
             'title' => $m['title'],
+            'stage' => $stage,
+            'now' => $now,
+            'withClient' => $with,
+            'waiting' => $with ? Decisions::waiting((int) $m['client_id'], $id) : [],
+            'decided' => $client ? Decisions::made($id, (int) $m['client_id']) : [],
+            'items' => ActionItems::ofMeeting($id),
+            'before' => $m['client_id'] ? ActionItems::openForClient((int) $m['client_id'], $id) : [],
+            'staff' => WorkList::staff(),
+            'suggested' => $with && Auth::can('tech') && query('suggest') === '1' ? Guide::agenda($m, $prep) : null,
+            'next' => $with ? Guide::next($m) : null,
+            'nextDate' => $with ? Guide::nextDate($m, $client) : null,
+            'typed' => is_string($mine) ? $mine : null,
             'nav' => $client ? 'clients' : 'meetings',
             'client' => $client,
             'clientNav' => 'meetings',
@@ -101,7 +127,7 @@ final class MeetingController
             'clients' => DB::all('SELECT id, name FROM clients WHERE (is_archived = 0 AND planning_excluded = 0) OR id = ? ORDER BY name', [(int) $m['client_id']]),
             'users' => ClientController::users(),
             'series' => $m['series_id'] ? DB::all("SELECT id, starts_at, status FROM meetings WHERE series_id = ? ORDER BY starts_at", [$m['series_id']]) : [],
-            'prep' => $client ? self::prep((int) $client['id'], $client) : null,
+            'prep' => $prep,
             // 2.31.0 AI meeting prep (client meetings, techs and admins): the agenda AI drafted (this session's, not saved yet) and reviews waiting
             'ai' => $client && Auth::can('tech') ? [
                 'usable' => \Align\Ai\Ai::usable('meetings'),
@@ -264,14 +290,19 @@ final class MeetingController
             DB::run('UPDATE meetings SET agenda = ? WHERE id = ?', [self::text(post('agenda'), 20000), $id]);
             unset($_SESSION['ai_agenda']);
             Audit::log('meeting.agenda', $m['title'] . (post('from_ai') === '1' ? ' (drafted with AI)' : ''));
-            flash('success', 'Agenda saved.');
-            redirect("/meetings/$id");
+            flash('success', 'Agenda saved.' . ($m['invites_sent_at'] && $m['status'] === 'scheduled' ? ' The invitation already sent has the old one: Edit → Send the update to attendees sends this.' : ''));
+            redirect(self::stageUrl($id));
         }
-        if ($action === 'notes') {
-            DB::run('UPDATE meetings SET notes = ? WHERE id = ?', [self::text(post('notes'), 50000), $id]);
-            Audit::log('meeting.notes', $m['title']);
-            flash('success', 'Notes saved.');
-            redirect("/meetings/$id");
+        if ($action === 'notes') { // the form without JavaScript; with it, notes() saves as you type
+            $r = Notes::save($id, post('notes'), post('version') ?: Notes::version($m['notes']));
+            if ($r && !$r['ok']) {
+                $_SESSION['notes_conflict'][$id] = mb_strcut(post('notes'), 0, 200000, 'UTF-8');
+                flash('warning', $r['error'] ?? 'Someone else saved these notes while you were typing. Theirs are in the box, and yours are under it: put them together and save.');
+            } else {
+                unset($_SESSION['notes_conflict'][$id]);
+                flash('success', 'Notes saved.');
+            }
+            redirect(self::stageUrl($id));
         }
         [$f, $err] = self::fields();
         if ($err) {
@@ -284,6 +315,65 @@ final class MeetingController
         $inv = post('send_invites') === '1' && $m['status'] === 'scheduled' ? \Align\Mail\Invites::send($id) : null;
         flash($inv && str_contains($inv, 'not sent') ? 'warning' : 'success', 'Meeting updated.' . ($inv ? ' ' . $inv : ''));
         redirect("/meetings/$id");
+    }
+
+    /** The meeting's page at the stage the form was on (post stage), or wherever the clock has it. */
+    private static function stageUrl(int $id): string
+    {
+        return "/meetings/$id" . (isset(Guide::STAGES[post('stage')]) ? '?stage=' . post('stage') : '');
+    }
+
+    /**
+     * 2.53.0 Saves the notes as they're typed (JSON; tech): notes, and version, the one they were typed over. 409 with
+     * the notes as they are now when someone else has saved since; nothing of theirs is overwritten (Notes::save). 422 when
+     * they're too long. The page keeps what isn't saved (app.js).
+     */
+    public static function notes(int $id): void
+    {
+        Auth::requireRole('tech');
+        header('Content-Type: application/json');
+        $r = Notes::save($id, post('notes'), post('version'));
+        http_response_code($r === null ? 404 : ($r['ok'] ? 200 : (isset($r['error']) ? 422 : 409)));
+        if ($r && $r['ok']) {
+            unset($_SESSION['notes_conflict'][$id]);
+        }
+        echo json_encode($r ?? ['ok' => false, 'error' => 'This meeting was deleted.'], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    /**
+     * 2.53.0 Records what the client decided about one of its proposed projects (tech): approve (with the quarter picked),
+     * decline, later, or undo, which takes this meeting's own decision back. Meetings with a client only.
+     */
+    public static function decide(int $id): void
+    {
+        Auth::requireRole('tech');
+        $m = self::load($id);
+        if (!Guide::withClient($m)) {
+            flash('error', 'Decisions are for meetings with a client.');
+            redirect("/meetings/$id");
+        }
+        if ($m['status'] !== 'scheduled') { // its figures were saved when it was completed
+            flash('error', 'This meeting is ' . $m['status'] . '. Reopen it to change its decisions.');
+            redirect("/meetings/$id");
+        }
+        $client = ClientController::load((int) $m['client_id']);
+        $item = ctype_digit(post('item')) ? (int) post('item') : 0;
+        $do = post('decision');
+        if ($do === 'undo') {
+            $error = Decisions::undo($client, $m, $item);
+            flash($error === null ? 'success' : 'error', $error ?? 'Taken back: it\'s waiting for a decision again.');
+            redirect(self::stageUrl($id));
+        }
+        $quarter = preg_match('/^\d{4}-\d{2}-\d{2}$/D', post('quarter')) && in_array(post('quarter'), array_column(array_filter(\Align\Roadmap\Plan::quarters(), fn($q) => !$q['past']), 'start'), true) ? post('quarter') : null;
+        $title = match ($do) {
+            'approve' => Decisions::decide($client, $m, $item, 'approved', null, $quarter),
+            'decline' => Decisions::decide($client, $m, $item, 'declined'),
+            'later' => Decisions::later($client, $m, $item),
+            default => null,
+        };
+        flash($title !== null ? 'success' : 'error', $title === null ? 'Nothing changed: that project isn\'t waiting for a decision any more.'
+            : ['approve' => 'Approved', 'decline' => 'Declined', 'later' => 'Left for later:'][$do] . " \"$title\"" . ($do === 'later' ? '. It stays on the list.' : '.'));
+        redirect(self::stageUrl($id));
     }
 
     /**
@@ -349,7 +439,7 @@ final class MeetingController
     /** What to bring to a client meeting: reports, readiness and talking points. $client is a loaded row. */
     private static function prep(int $clientId, array $client): array
     {
-        $proposed = DB::all("SELECT title, cost FROM roadmap_items WHERE client_id = ? AND status = 'proposed' ORDER BY target_quarter IS NULL, target_quarter LIMIT 5", [$clientId]);
+        $proposed = DB::all("SELECT title, cost FROM roadmap_items WHERE client_id = ? AND status = 'proposed' ORDER BY target_quarter IS NULL, target_quarter LIMIT 8", [$clientId]);
         $gaps = (int) DB::value("SELECT COUNT(*) FROM client_control_status s JOIN client_frameworks cf ON cf.client_id = s.client_id
             JOIN compliance_controls c ON c.id = s.control_id AND c.framework_id = cf.framework_id WHERE s.client_id = ? AND s.status IN ('not_met','partial')", [$clientId]);
         return [

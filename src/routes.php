@@ -228,6 +228,8 @@ $r->post('/meetings', [MeetingController::class, 'create']);
 $r->get('/meetings/{id}', [MeetingController::class, 'show']);
 $r->post('/meetings/{id}', [MeetingController::class, 'update']);
 $r->post('/meetings/{id}/delete', [MeetingController::class, 'delete']);
+$r->post('/meetings/{id}/notes', [MeetingController::class, 'notes']); // 2.53.0 saved as typed (JSON)
+$r->post('/meetings/{id}/decide', [MeetingController::class, 'decide']); // 2.53.0
 $r->get('/meetings/{id}/ics', [MeetingController::class, 'ics']);
 // 2.31.0 AI meeting prep: draft an agenda; turn the notes into roadmap items, decisions and a follow-up (reviewed first)
 $r->post('/meetings/{id}/ai-agenda', [\Align\Controllers\AiMeetingController::class, 'agenda']);

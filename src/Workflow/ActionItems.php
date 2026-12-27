@@ -35,6 +35,18 @@ final class ActionItems
         return DB::all(self::SELECT . ' WHERE a.done_at >= ? ORDER BY a.done_at DESC, a.id DESC', [date('Y-m-d 00:00:00', strtotime('-' . self::DONE_DAYS . ' days'))]);
     }
 
+    /** 2.53.0 Those written down in a meeting, open ones first. */
+    public static function ofMeeting(int $meetingId): array
+    {
+        return DB::all(self::SELECT . ' WHERE a.meeting_id = ? ORDER BY a.done_at IS NOT NULL, a.due_date IS NULL, a.due_date, a.id', [$meetingId]);
+    }
+
+    /** 2.53.0 A client's open ones from before a meeting (not written down in it), soonest first. */
+    public static function openForClient(int $clientId, int $exceptMeeting): array
+    {
+        return DB::all(self::SELECT . ' WHERE a.client_id = ? AND a.done_at IS NULL AND (a.meeting_id IS NULL OR a.meeting_id <> ?) ORDER BY a.due_date IS NULL, a.due_date, a.id', [$clientId, $exceptMeeting]);
+    }
+
     /** One action item with its names, or null. */
     public static function get(int $id): ?array
     {
@@ -77,13 +89,18 @@ final class ActionItems
         return [['title' => $title, 'client_id' => $client, 'owner_id' => $owner, 'due_date' => $due, 'notes' => $notes !== '' ? $notes : null], null];
     }
 
-    /** Adds one. Returns [id or null, error or null]. */
+    /** Adds one. Returns [id or null, error or null]. 2.53.0 meeting_id: the meeting it's from, whose client it then has. */
     public static function create(array $in, int $userId): array
     {
-        [$f, $error] = self::clean($in);
+        $meeting = is_string($in['meeting_id'] ?? null) && ctype_digit($in['meeting_id']) ? DB::one('SELECT id, client_id FROM meetings WHERE id = ?', [(int) $in['meeting_id']]) : null;
+        if ($meeting) {
+            $in['client_id'] = (string) $meeting['client_id'];
+        }
+        [$f, $error] = self::clean($in, $meeting); // (the meeting's client is right even when it's archived)
         if ($error !== null) {
             return [null, $error];
         }
+        $f += $meeting ? ['meeting_id' => (int) $meeting['id']] : [];
         $id = DB::insert('action_items', $f + ['created_by' => $userId] + ($f['owner_id'] !== null ? ['owner_at' => date('Y-m-d H:i:s'), 'owner_by' => $userId] : []));
         self::log('add', $id);
         return [$id, null];

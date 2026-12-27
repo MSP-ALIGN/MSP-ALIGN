@@ -1249,3 +1249,10 @@ kbd { background: var(--bs-secondary-bg); color: var(--bs-secondary-color); bord
 .todo-notes { max-width: 60rem; }
 .todo-snooze { min-width: 15rem; }
 @media (max-width: 575.98px) { .todo-owner { flex: 1 1 7rem; min-width: 0; } .todo-owner .form-select { width: 100%; } }
+
+/* 2.53.0 Guided meetings: the three stages, and the meeting's facts in one line */
+.meeting-stages { gap: .35rem; }
+.meeting-stages .nav-link { padding: .4rem .85rem; border: 1px solid var(--bs-border-color); }
+.meeting-stages .nav-link.active { border-color: transparent; }
+.meeting-facts .list-inline-item { margin-right: 1.25rem; overflow-wrap: anywhere; }
+@media (max-width: 575.98px) { .meeting-stages .nav-link { padding: .4rem .6rem; } }

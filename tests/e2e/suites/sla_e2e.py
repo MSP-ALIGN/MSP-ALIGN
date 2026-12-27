@@ -78,9 +78,9 @@ t=st.get(B+"/clients/1/report/qbr?s_sla=0").text; ok(not re.search(r'<b>\d\d</b>
 t=st.get(B+"/reports/sla").text; ok(not errs(t) and "By client" in t and "Cedar Ridge Family Dental" in t and "Open tickets past or close to target" in t and "no SLA assigned" in t,"all-clients report")
 t=st.get(B+"/reports").text; ok("/report/sla" in t and 'action="/reports/sla"' in t and '"sla":true' in t,"reports hub offers both SLA reports")
 t=st.get(B+"/").text; ok('data-card="sla"' in t and "open past target" in t and "SLA targets met" in t,"dashboard card and tile")
-mid=q("select id from meetings where client_id=1 limit 1")
+mid=q("select id from meetings where client_id=1 and status='scheduled' limit 1")
 if mid:
-    t=st.get(B+f"/meetings/{mid[0]['id']}").text; ok("responded and" in t and "/report/sla" in t,"meeting talking points include service levels")
+    t=st.get(B+f"/meetings/{mid[0]['id']}?stage=prepare").text; ok("responded and" in t and "/report/sla" in t,"meeting talking points include service levels")
 
 # ---- integration settings
 t=st.get(B+"/integrations/itflow").text; ok('name="psa_sla_sync_present"' in t and 'name="sla_target"' not in t and "Tickets for SLA reporting" in t,"ITFlow page has the SLA switch and status (the goal is under Health & checks, 2.16.0)")

@@ -6,6 +6,7 @@ namespace Align\Ai\Meetings;
 use Align\Audit;
 use Align\Auth;
 use Align\DB;
+use Align\Meetings\Decisions;
 use Align\Meetings\Meetings;
 use Align\Roadmap\Plan;
 use Align\Roadmap\Roadmap;
@@ -15,7 +16,7 @@ use Align\Roadmap\Roadmap;
  * now): new roadmap items added as the roadmap's form adds them (as proposed projects), decisions recorded as
  * decided in the meeting (approve and decline set the status, who recorded it and when, as a portal decision does;
  * defer keeps the status and adds a neutral dated line to the description), and the follow-up meeting scheduled as
- * the meetings form schedules one, without attendees, invitations or reminders. Nothing from the notes goes into a
+ * the meetings form schedules one, without attendees, invitations or reminders; and action items on the work list (2.53.0). Nothing from the notes goes into a
  * project's description (the portal shows it): quotes and comments go to the audit log and the staff-only comment. Each change is audited, marked "from meeting notes".
  *
  * Security assumptions: the caller checked the role (techs and admins), the CSRF token and that the review belongs
@@ -60,7 +61,8 @@ final class ApplyActions
             foreach ($rows as $r) {
                 match ($r['kind']) {
                     'new_item' => $try(fn() => self::newItem($client, $r['set'], $when), 'Adding ' . $r['what']),
-                    'decision' => $try(fn() => self::decide($client, $r, $when), 'Recording the decision on ' . $r['what']),
+                    'decision' => $try(fn() => self::decide($m, $client, $r), 'Recording the decision on ' . $r['what']),
+                    'action_item' => $try(fn() => self::actionItem($m, $client, $r['set']), 'Adding ' . $r['what']),
                     'follow_up' => $try(fn() => self::followUp($m, $client, $r['set']), 'Scheduling the follow-up meeting'),
                     default => null,
                 };
@@ -101,37 +103,27 @@ final class ApplyActions
     }
 
     /**
-     * Records a decision made in the meeting. Approve and decline set the status with who recorded it ("<name>
-     * (decided in meeting)"), when and the comment, only while the project still has a status the decision applies
-     * to; defer adds a dated line to the description and keeps the status.
+     * Records a decision made in the meeting, as the meeting's own page does (Meetings\Decisions, 2.53.0): approve and
+     * decline set the status, defer keeps it and leaves a neutral dated line; the comment is for staff only.
      */
-    private static function decide(array $client, array $r, string $when): string
+    private static function decide(array $m, array $client, array $r): string
     {
-        $dec = Actions::DECISIONS[$r['decision']];
         $id = (int) $r['item'];
-        $statuses = $dec[2];
-        $in = implode(',', array_fill(0, count($statuses), '?'));
-        $comment = is_string($r['comment'] ?? null) && $r['comment'] !== '' ? mb_substr($r['comment'], 0, 2000) : null;
-        $title = DB::value('SELECT title FROM roadmap_items WHERE id = ? AND client_id = ?', [$id, $client['id']]);
-        if ($dec[1] === null) {
-            $line = "Deferred in a meeting on $when."; // 2.31.0 neutral: the description is shown in the portal; the comment goes to the audit log only
-            $n = DB::run("UPDATE roadmap_items SET description = LEFT(CONCAT_WS('\n\n', NULLIF(description, ''), ?), 10000) WHERE id = ? AND client_id = ? AND status IN ($in)",
-                [$line, $id, $client['id'], ...$statuses])->rowCount();
-            if (!$n) {
-                return "\"$title\" wasn't changed: its status changed meanwhile.";
-            }
-            Audit::log('roadmap.update', "{$client['name']}: $title (deferred in meeting, from meeting notes" . ($comment !== null ? ": $comment" : '') . ')');
-            return "Noted that \"$title\" was deferred.";
+        $comment = is_string($r['comment'] ?? null) && $r['comment'] !== '' ? $r['comment'] : null;
+        $status = Actions::DECISIONS[$r['decision']][1];
+        $title = $status === null ? Decisions::later($client, $m, $id, $comment, 'in meeting, from meeting notes') : Decisions::decide($client, $m, $id, $status, $comment, null, 'in meeting, from meeting notes');
+        if ($title === null) {
+            return "\"{$r['what']}\" wasn't changed: its status changed meanwhile.";
         }
-        $by = mb_substr((string) (Auth::user()['name'] ?? 'Staff') . ' (decided in meeting)', 0, 190);
-        $n = DB::run("UPDATE roadmap_items SET status = ?, decided_by_portal_user_id = NULL, decided_by_name = ?, decided_at = NOW(), decision_comment = ?
-            WHERE id = ? AND client_id = ? AND status IN ($in)", [$dec[1], $by, $comment, $id, $client['id'], ...$statuses])->rowCount();
-        if (!$n) {
-            return "\"$title\" wasn't changed: its status changed meanwhile.";
-        }
-        Roadmap::stampStatus($id);
-        Audit::log('roadmap.update', "{$client['name']}: $title ({$dec[1]} in meeting, from meeting notes)");
-        return ($dec[1] === 'approved' ? 'Approved' : 'Declined') . " \"$title\".";
+        return $status === null ? "Noted that \"$title\" was deferred." : ($status === 'approved' ? 'Approved' : 'Declined') . " \"$title\".";
+    }
+
+    /** Adds an action item to the work list (2.53.0), linked to the meeting, with no owner: it falls to the client's vCIO. */
+    private static function actionItem(array $m, array $client, array $t): string
+    {
+        [$id, $error] = \Align\Workflow\ActionItems::create(['title' => (string) ($t['title'] ?? ''), 'client_id' => (string) $client['id'], 'due_date' => (string) ($t['due'] ?? ''),
+            'meeting_id' => (string) $m['id']], (int) Auth::id());
+        return $error === null ? 'Added "' . $t['title'] . '" to To do.' : '"' . ($t['title'] ?? '') . '" wasn\'t added: ' . $error;
     }
 
     /**

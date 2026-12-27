@@ -2301,3 +2301,94 @@ document.addEventListener('click', (ev) => {
     if (!document.querySelector('.modal.show')) open('', '');
   });
 })();
+
+// ---- 2.53.0 Meeting notes that save as you type (<form data-notes="/meetings/ID/notes">). Each save names the version it
+// was typed over; when someone else has saved since (409), nothing is overwritten: saving stops and their notes show under
+// the box to put together. Leaving the box saves at once. Until the server says it's saved, a copy stays in this tab
+// (sessionStorage, data-keep), so words whose save fails as the page is left come back the next time it opens.
+(() => {
+  const form = document.querySelector('form[data-notes]');
+  if (!form) return;
+  const box = form.querySelector('textarea[name="notes"]'), version = form.querySelector('[name="version"]');
+  const state = form.closest('.card').querySelector('[data-notes-state]'), conflict = form.querySelector('[data-notes-conflict]');
+  const theirs = form.querySelector('[data-notes-theirs]'), key = form.dataset.keep;
+  let saved = box.value, timer = null, busy = false, held = false, leaving = null;
+  form.querySelector('[data-notes-button]').classList.add('d-none');
+  // What to say beside the title; a problem is read out, the routine isn't
+  const say = (t, problem = false) => { if (problem) state.setAttribute('role', 'alert'); else state.removeAttribute('role'); state.textContent = t; };
+  const later = (ms) => { clearTimeout(timer); timer = setTimeout(save, ms); };
+  // kept: {text, version it was typed over, sent: the last text posted}
+  const keep = (sent) => { try { sessionStorage.setItem(key, JSON.stringify({ text: box.value, version: version.value, sent })); } catch (e) { /* storage is off or full: leaving asks first */ } };
+  const kept = () => { try { return JSON.parse(sessionStorage.getItem(key)); } catch (e) { return null; } };
+  const forget = () => { try { sessionStorage.removeItem(key); } catch (e) { /* nothing was kept */ } };
+  const clash = (other) => {
+    held = true;
+    theirs.value = other;
+    conflict.classList.remove('d-none');
+    say('Not saved', true);
+  };
+  async function save() {
+    clearTimeout(timer);
+    if (busy || held || box.value === saved) return;
+    busy = true;
+    const text = box.value;
+    say('Saving…');
+    keep(text);
+    let next = 0;
+    try {
+      const body = new URLSearchParams({ _csrf: form.querySelector('[name="_csrf"]').value, notes: text, version: version.value });
+      const alive = body.toString().length < 60000; // the save then finishes even when the page is left (browsers' limit is 64 KB)
+      leaving = alive ? text : null;
+      const r = await fetch(form.dataset.notes, { method: 'POST', body, headers: { Accept: 'application/json' }, keepalive: alive });
+      if (r.redirected || [401, 403, 419].includes(r.status)) {
+        say('Not saved: you were signed out. Reload the page; your words are kept in this tab.', true);
+        next = null;
+        return;
+      }
+      const j = await r.json();
+      if (r.status === 409) {
+        version.value = j.version;
+        clash(j.theirs);
+      } else if (r.ok && j.ok) {
+        saved = text;
+        version.value = j.version;
+        if (box.value === text) forget(); else keep();
+        say('Saved');
+        const any = text.trim() !== '';
+        document.querySelectorAll('[data-needs-notes]').forEach((f) => f.classList.toggle('d-none', !any));
+        document.querySelectorAll('[data-notes-written]').forEach((s) => { s.textContent = any ? 'Notes written' : 'No notes yet'; });
+        next = 800;
+      } else {
+        say(j.error || 'Not saved', true);
+        next = null; // too long, or the meeting is gone: trying again wouldn't help until it's changed
+      }
+    } catch (e) {
+      say('Not saved. Trying again…', true); // offline
+      next = 15000;
+    } finally {
+      busy = false;
+      leaving = null;
+      if (next !== null && !held && box.value !== saved) later(next);
+    }
+  }
+  box.addEventListener('input', () => { keep(kept()?.sent); if (!held) { say('…'); later(1000); } });
+  box.addEventListener('blur', save);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); save(); });
+  form.querySelector('[data-notes-both]').addEventListener('click', () => { box.value = box.value.replace(/\s+$/, '') + '\n\n' + theirs.value; keep(); });
+  form.querySelector('[data-notes-merged]').addEventListener('click', () => {
+    held = false;
+    conflict.classList.add('d-none');
+    saved = null; // whatever is in the box is saved now, over the version just shown
+    save();
+  });
+  window.addEventListener('beforeunload', (ev) => { if (box.value !== saved && box.value !== leaving) { ev.preventDefault(); ev.returnValue = ''; } });
+  // Words an earlier page of this tab couldn't save
+  const old = kept(), now = box.value.trim();
+  if (old && typeof old.text === 'string' && old.text.trim() !== now) {
+    const mine = old.version === version.value || (typeof old.sent === 'string' && old.sent.trim() === now); // nobody else has saved since
+    const other = box.value;
+    box.value = old.text;
+    if (mine) { say('Bringing back what wasn’t saved…'); save(); } else clash(other);
+  } else forget();
+})();
