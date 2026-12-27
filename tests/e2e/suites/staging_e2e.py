@@ -45,7 +45,7 @@ try:
     fr = st.get(S_URL + f"/projects/{sid}/form").text
     ok(f"Pretend ticket TEST-{sid}" in fr and "agent/ticket.php" not in fr, "the project window calls it a pretend ticket, with no link into ITFlow")
     pg = st.get(S_URL + "/projects?client=1&ticket=has&status=all").text
-    ok("<th>Ticket</th>" in pg and "STG ready" in pg, "Projects keeps its Ticket column on the test server")
+    ok(">Ticket<i" in pg and "STG ready" in pg, "Projects keeps its Ticket column on the test server")
     dv = st.get(S_URL + "/clients/1/devices").text
     ok('id="mp-ticket"' in dv, "and Make projects still offers the ticket box")
     q("delete from roadmap_items where title = 'STG ready'")
