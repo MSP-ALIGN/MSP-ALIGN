@@ -8,32 +8,23 @@ use Align\DB;
 use Align\Lifecycle\Lifecycle;
 
 /**
- * The To do list (1.42): one place for everything waiting on the team, from every client. Each item is a
- * count worked out from live data, so it leaves the list by itself once the work is done. Projects whose quarter has
- * come and that have no ticket yet are listed one by one (2.2.2, Roadmap\ProjectTickets).
+ * The upkeep Align finds for the team (1.42), part of the work list since 2.52.0 (WorkList), and the tabs and sections of
+ * the menus. Each item is a count worked out from live data, so it leaves the list by itself once the work is done.
+ * Projects whose quarter has come and that have no ticket yet are listed one by one (2.2.2, Roadmap\ProjectTickets).
  *
- * Security assumptions: everything here is work for techs and admins; viewers get an empty list (the To do page
- * also requires tech). Provider keys put into SQL are reduced to [a-z0-9_-]. Texts are plain text with same-site links.
+ * Security assumptions: found() is work for techs and admins, and its callers check that. Provider keys put into SQL are reduced to [a-z0-9_-]. Texts are plain text with same-site links.
  */
 final class Todo
 {
-    public const CATEGORIES = ['projects' => 'Projects', 'hardware' => 'Hardware', 'licensing' => 'Licensing', 'integrations' => 'Integrations', 'clients' => 'From clients'];
-
-    private static ?array $items = null;
-
     /**
-     * 2.2.2: projects ready to start come first, one line each, with 'project' set (the view shows Not yet and
-     * Ready to start for them instead of the usual button).
-     * @return list<array{key:string,category:string,icon:string,tone:string,title:string,detail:string,link:string,action:string,count:int,project?:array}>
+     * The upkeep Align finds itself, whoever asks (the caller checks the role: techs and admins). Projects ready to start
+     * come first, one line each, with 'project' set (2.2.2: the view shows Not yet and Ready to start for them instead of
+     * the usual button). 'category' is one of WorkList::CATEGORIES; client and client_id are null for work that isn't one
+     * client's.
+     * @return list<array{key:string,category:string,icon:string,tone:string,title:string,detail:string,link:string,action:string,count:int,client?:?string,client_id?:?int,project?:array}>
      */
-    public static function items(): array
+    public static function found(): array
     {
-        if (self::$items !== null) {
-            return self::$items;
-        }
-        if (!Auth::can('tech')) {
-            return self::$items = []; // viewers have nothing to act on
-        }
         $out = [];
         $plural = fn(int $n, string $one, string $many) => $n . ' ' . ($n === 1 ? $one : $many);
         $psa = psa_on() ? psa_name() : null;
@@ -43,7 +34,7 @@ final class Todo
             $q = \Align\Roadmap\Plan::quarterFor((string) $r['target_quarter'])['label'] ?? '';
             $n = (int) $r['device_count'];
             $out[] = ['key' => 'project-' . (int) $r['id'], 'category' => 'projects', 'icon' => $catIcon, 'tone' => $r['target_quarter'] < $cur ? 'warning' : 'primary',
-                'title' => $r['title'], 'client' => $r['client_name'],
+                'title' => $r['title'], 'client' => $r['client_name'], 'client_id' => (int) $r['client_id'],
                 'detail' => ($r['target_quarter'] < $cur ? "$q, overdue" : $q) . ' · ' . $catLabel . ' · ' . (\Align\Roadmap\Roadmap::STATUSES[$r['status']][0] ?? $r['status'])
                     . ' · ' . money((float) $r['cost']) . ($n ? ' · ' . $plural($n, 'device', 'devices') : ''),
                 'overdue' => $r['target_quarter'] < $cur,
@@ -66,108 +57,84 @@ final class Todo
                 'title' => $plural($n, 'license needs a price', 'licenses need a price'), 'detail' => 'Needed for budgets and the licensing report.',
                 'link' => '/licenses?filter=unpriced', 'action' => 'Price them', 'count' => $n];
         }
-        if (Auth::can('tech')) {
-            foreach (array_merge(array_values(\Align\Providers\Providers::rmmConfigured()), array_values(\Align\Providers\Providers::backupConfigured())) as $c) {
-                $k = preg_replace('/[^a-z0-9_-]/', '', $c->key());
-                // Clients with no link at all (a client kept unlinked on purpose has a row with no id and isn't counted)
-                $n = (int) DB::value("SELECT COUNT(*) FROM clients c WHERE c.is_archived = 0 AND c.planning_excluded = 0 AND c.is_demo = 0
-                    AND NOT EXISTS (SELECT 1 FROM client_links l WHERE l.client_id = c.id AND l.provider = '$k')"
-                    // 2.26.0 a client set to not need backups (in any backup product) isn't missing a backup link
-                    . ($c instanceof \Align\Integrations\BackupConnector ? " AND NOT EXISTS (SELECT 1 FROM client_links n WHERE n.client_id = c.id AND n.match_method = 'not_needed' AND n.external_id IS NULL)" : ''));
-                if ($n) {
-                    $out[] = ['key' => "mapping-$k", 'category' => 'integrations', 'icon' => 'fa-link', 'tone' => 'warning',
-                        'title' => $plural($n, 'client', 'clients') . ' not linked to ' . $c->name(),
-                        'detail' => 'Link each one on Client mapping, or set it to Not linked if it has nothing there.',
-                        'link' => '/mapping?tool=' . rawurlencode($k) . '&show=missing', 'action' => 'Client mapping', 'count' => $n]; // 2.38.0 that tool's tab
-                }
-            }
-            if (\Align\Backup\Backup::enabled() && ($n = \Align\Backup\Backup::hostedUnmatched())) {
-                $out[] = ['key' => 'hosted', 'category' => 'integrations', 'icon' => 'fa-building', 'tone' => 'info',
-                    'title' => $plural($n, 'hosted backup machine', 'hosted backup machines') . ' to match',
-                    'detail' => 'Backups on your own backup server that aren\'t assigned to a client yet.',
-                    'link' => '/mapping/backups', 'action' => 'Match', 'count' => $n];
-            }
-            // 2.15.0 Tech closet: overdue checkouts and low stock, one line per closet
-            try {
-                foreach (\Align\Closet\Closet::overdueByOwner() as $o) {
-                    $n = (int) $o['n'];
-                    $out[] = ['key' => 'closet-overdue-' . ($o['owner'] ?? 'msp'), 'category' => 'hardware', 'icon' => 'fa-boxes-stacked', 'tone' => 'warning',
-                        'title' => $plural($n, 'checkout', 'checkouts') . ' overdue' . ($o['owner'] ? " at {$o['name']}" : ' from your stock'),
-                        'detail' => 'Tech closet items past their due date. Check them in, or chase them up.',
-                        'link' => $o['owner'] ? '/clients/' . (int) $o['owner'] . '/closet#checked-out' : '/closet', 'action' => 'Tech closet', 'count' => $n];
-                }
-                foreach (\Align\Closet\Closet::lowByOwner() as $o) {
-                    $n = (int) $o['n'];
-                    $out[] = ['key' => 'closet-low-' . ($o['owner'] ?? 'msp'), 'category' => 'hardware', 'icon' => 'fa-arrow-trend-down', 'tone' => 'info',
-                        'title' => $plural($n, 'closet item', 'closet items') . ' running low' . ($o['owner'] ? " at {$o['name']}" : ' in your stock'),
-                        'detail' => 'Fewer on the shelf than the minimum you set.',
-                        'link' => $o['owner'] ? '/clients/' . (int) $o['owner'] . '/closet' : '/closet', 'action' => 'Restock', 'count' => $n];
-                }
-            } catch (\Throwable) {
-                // before the 2.15.0 migration has run
-            }
-            try {
-                $subs = DB::all("SELECT s.client_id, c.name, s.kind, COUNT(*) AS n FROM portal_submissions s JOIN clients c ON c.id = s.client_id
-                    WHERE s.status = 'pending' GROUP BY s.client_id, c.name, s.kind ORDER BY c.name, s.kind");
-            } catch (\Throwable) {
-                $subs = [];
-            }
-            // 2.40.0 recurring compliance tasks due within 30 days or overdue, and client answers waiting for review
-            try {
-                $byClient = [];
-                foreach (\Align\Compliance\Tasks::dueAll() as $t) {
-                    $byClient[$t['client_id']]['name'] = $t['client_name'];
-                    $byClient[$t['client_id']]['tasks'][] = $t;
-                }
-                foreach ($byClient as $cid => $b) {
-                    $n = count($b['tasks']);
-                    $over = count(array_filter($b['tasks'], fn($t) => $t['state'] === 'overdue'));
-                    $out[] = ['key' => "ctask-$cid", 'category' => 'clients', 'icon' => 'fa-rotate', 'tone' => $over ? 'danger' : 'warning',
-                        'title' => $plural($n, 'compliance task', 'compliance tasks') . ($over ? ' overdue' : ' due soon') . " for {$b['name']}",
-                        'detail' => implode(', ', array_map(fn($t) => $t['label'], array_slice($b['tasks'], 0, 4))) . ($n > 4 ? ', …' : '') . '. Mark each done with a note or document.',
-                        'link' => '/clients/' . (int) $cid . '/compliance#compliance-tasks', 'action' => 'Open', 'count' => $n];
-                }
-                foreach (\Align\Compliance\ClientQuestions::waitingAll() as $w) {
-                    $n = (int) $w['n'];
-                    $out[] = ['key' => "canswer-{$w['client_id']}", 'category' => 'clients', 'icon' => 'fa-inbox', 'tone' => 'info',
-                        'title' => $plural($n, 'compliance answer', 'compliance answers') . " from {$w['client_name']}",
-                        'detail' => 'The client answered questions from a guided setup. Accept or decline each before it counts.',
-                        'link' => '/clients/' . (int) $w['client_id'] . '/compliance', 'action' => 'Review', 'count' => $n];
-                }
-            } catch (\Throwable) {
-                // before the 2.40.0 migration has run
-            }
-            try {
-                foreach (\Align\Docs\ClientFields::waitingAll() as $w) { // 2.44.0 answers for documents from the client
-                    $n = (int) $w['n'];
-                    $out[] = ['key' => "cfield-{$w['client_id']}", 'category' => 'clients', 'icon' => 'fa-inbox', 'tone' => 'info',
-                        'title' => $plural($n, 'document answer', 'document answers') . " from {$w['client_name']}",
-                        'detail' => 'The client answered questions for its documents. Accept or decline each before it counts.',
-                        'link' => '/clients/' . (int) $w['client_id'] . '/document-answers#client-answers', 'action' => 'Review', 'count' => $n];
-                }
-            } catch (\Throwable) {
-                // before the 2.44.0 migration has run
-            }
-            foreach ($subs as $s) {
-                $n = (int) $s['n'];
-                $what = $s['kind'] === 'license' ? $plural($n, 'suggested license', 'suggested licenses') : $plural($n, 'suggested budget item', 'suggested budget items');
-                $out[] = ['key' => "sub-{$s['client_id']}-{$s['kind']}", 'category' => 'clients', 'icon' => 'fa-inbox', 'tone' => 'info',
-                    'title' => "$what from {$s['name']}", 'detail' => 'Sent from the client portal. Add it (edited if needed) or decline it with a note.',
-                    'link' => '/clients/' . (int) $s['client_id'] . '/' . ($s['kind'] === 'license' ? 'licenses' : 'budget'), 'action' => 'Review', 'count' => $n];
+        foreach (array_merge(array_values(\Align\Providers\Providers::rmmConfigured()), array_values(\Align\Providers\Providers::backupConfigured())) as $c) {
+            $k = preg_replace('/[^a-z0-9_-]/', '', $c->key());
+            // Clients with no link at all (a client kept unlinked on purpose has a row with no id and isn't counted)
+            $n = (int) DB::value("SELECT COUNT(*) FROM clients c WHERE c.is_archived = 0 AND c.planning_excluded = 0 AND c.is_demo = 0
+                AND NOT EXISTS (SELECT 1 FROM client_links l WHERE l.client_id = c.id AND l.provider = '$k')"
+                // 2.26.0 a client set to not need backups (in any backup product) isn't missing a backup link
+                . ($c instanceof \Align\Integrations\BackupConnector ? " AND NOT EXISTS (SELECT 1 FROM client_links n WHERE n.client_id = c.id AND n.match_method = 'not_needed' AND n.external_id IS NULL)" : ''));
+            if ($n) {
+                $out[] = ['key' => "mapping-$k", 'category' => 'integrations', 'icon' => 'fa-link', 'tone' => 'warning',
+                    'title' => $plural($n, 'client', 'clients') . ' not linked to ' . $c->name(),
+                    'detail' => 'Link each one on Client mapping, or set it to Not linked if it has nothing there.',
+                    'link' => '/mapping?tool=' . rawurlencode($k) . '&show=missing', 'action' => 'Client mapping', 'count' => $n]; // 2.38.0 that tool's tab
             }
         }
-        return self::$items = $out;
-    }
-
-    /** Number of open items, for the menu badge. */
-    public static function count(): int
-    {
+        if (\Align\Backup\Backup::enabled() && ($n = \Align\Backup\Backup::hostedUnmatched())) {
+            $out[] = ['key' => 'hosted', 'category' => 'integrations', 'icon' => 'fa-building', 'tone' => 'info',
+                'title' => $plural($n, 'hosted backup machine', 'hosted backup machines') . ' to match',
+                'detail' => 'Backups on your own backup server that aren\'t assigned to a client yet.',
+                'link' => '/mapping/backups', 'action' => 'Match', 'count' => $n];
+        }
+        // 2.15.0 Tech closet: overdue checkouts and low stock, one line per closet
         try {
-            return count(self::items());
-        } catch (\Throwable $e) {
-            error_log('[msp-align] to do count: ' . $e->getMessage());
-            return 0;
+            foreach (\Align\Closet\Closet::overdueByOwner() as $o) {
+                $n = (int) $o['n'];
+                $out[] = ['key' => 'closet-overdue-' . ($o['owner'] ?? 'msp'), 'category' => 'hardware', 'icon' => 'fa-boxes-stacked', 'tone' => 'warning',
+                    'title' => $plural($n, 'checkout', 'checkouts') . ' overdue' . ($o['owner'] ? '' : ' from your stock'),
+                    'client' => $o['owner'] ? $o['name'] : null, 'client_id' => $o['owner'] ? (int) $o['owner'] : null,
+                    'detail' => 'Tech closet items past their due date. Check them in, or chase them up.',
+                    'link' => $o['owner'] ? '/clients/' . (int) $o['owner'] . '/closet#checked-out' : '/closet', 'action' => 'Tech closet', 'count' => $n];
+            }
+            foreach (\Align\Closet\Closet::lowByOwner() as $o) {
+                $n = (int) $o['n'];
+                $out[] = ['key' => 'closet-low-' . ($o['owner'] ?? 'msp'), 'category' => 'hardware', 'icon' => 'fa-arrow-trend-down', 'tone' => 'info',
+                    'title' => $plural($n, 'closet item', 'closet items') . ' running low' . ($o['owner'] ? '' : ' in your stock'),
+                    'client' => $o['owner'] ? $o['name'] : null, 'client_id' => $o['owner'] ? (int) $o['owner'] : null,
+                    'detail' => 'Fewer on the shelf than the minimum you set.',
+                    'link' => $o['owner'] ? '/clients/' . (int) $o['owner'] . '/closet' : '/closet', 'action' => 'Restock', 'count' => $n];
+            }
+        } catch (\Throwable) {
+            // before the 2.15.0 migration has run
         }
+        // 2.40.0 recurring compliance tasks due within 30 days or overdue, and client answers waiting for review
+        try {
+            $byClient = [];
+            foreach (\Align\Compliance\Tasks::dueAll() as $t) {
+                $byClient[$t['client_id']]['name'] = $t['client_name'];
+                $byClient[$t['client_id']]['tasks'][] = $t;
+            }
+            foreach ($byClient as $cid => $b) {
+                $n = count($b['tasks']);
+                $over = count(array_filter($b['tasks'], fn($t) => $t['state'] === 'overdue'));
+                $out[] = ['key' => "ctask-$cid", 'category' => 'compliance', 'icon' => 'fa-rotate', 'tone' => $over ? 'danger' : 'warning',
+                    'title' => $plural($over ?: $n, 'compliance task', 'compliance tasks') . ($over ? ' overdue' . ($n > $over ? ', ' . ($n - $over) . ' due soon' : '') : ' due soon'), 'client' => $b['name'], 'client_id' => (int) $cid,
+                    'detail' => implode(', ', array_map(fn($t) => $t['label'], array_slice($b['tasks'], 0, 4))) . ($n > 4 ? ', …' : '') . '. Mark each done with a note or document.',
+                    'link' => '/clients/' . (int) $cid . '/compliance#compliance-tasks', 'action' => 'Open', 'count' => $over ?: $n]; // (what makes it this urgent)
+            }
+            foreach (\Align\Compliance\ClientQuestions::waitingAll() as $w) {
+                $n = (int) $w['n'];
+                $out[] = ['key' => "canswer-{$w['client_id']}", 'category' => 'clients', 'icon' => 'fa-inbox', 'tone' => 'info',
+                    'title' => $plural($n, 'compliance answer', 'compliance answers') . ' to review', 'client' => $w['client_name'], 'client_id' => (int) $w['client_id'],
+                    'detail' => 'The client answered questions from a guided setup. Accept or decline each before it counts.',
+                    'link' => '/clients/' . (int) $w['client_id'] . '/compliance', 'action' => 'Review', 'count' => $n];
+            }
+        } catch (\Throwable) {
+            // before the 2.40.0 migration has run
+        }
+        try {
+            foreach (\Align\Docs\ClientFields::waitingAll() as $w) { // 2.44.0 answers for documents from the client
+                $n = (int) $w['n'];
+                $out[] = ['key' => "cfield-{$w['client_id']}", 'category' => 'clients', 'icon' => 'fa-inbox', 'tone' => 'info',
+                    'title' => $plural($n, 'document answer', 'document answers') . ' to review', 'client' => $w['client_name'], 'client_id' => (int) $w['client_id'],
+                    'detail' => 'The client answered questions for its documents. Accept or decline each before it counts.',
+                    'link' => '/clients/' . (int) $w['client_id'] . '/document-answers#client-answers', 'action' => 'Review', 'count' => $n];
+            }
+        } catch (\Throwable) {
+            // before the 2.44.0 migration has run
+        }
+        return $out;
     }
 
     /**

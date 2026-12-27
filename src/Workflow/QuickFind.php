@@ -104,12 +104,16 @@ final class QuickFind
             $c = '/clients/' . (int) $client['id'];
             if ($tech) {
                 $out[] = self::item('Add project', $client['name'], 'fa-plus', "$c/roadmap?add=1", ['words' => 'new roadmap']);
+                $out[] = self::item('Add action item', $client['name'], 'fa-plus', '/todo?add=1&client=' . (int) $client['id'], ['words' => 'new task todo to do']);
                 $out[] = self::item('Add device', $client['name'], 'fa-plus', "$c/devices?add=1", ['words' => 'new asset']);
             }
             $out[] = self::item('Business review pack (QBR)', $client['name'], 'fa-book-open', "$c/report/qbr", ['blank' => true, 'words' => 'report print']);
         }
         if ($tech) {
             $out[] = self::item('Schedule meeting', null, 'fa-handshake', null, ['modal' => '#modal-meeting', 'words' => 'new book review qbr']);
+            if (!$client) {
+                $out[] = self::item('Add action item', null, 'fa-plus', '/todo?add=1', ['words' => 'new task todo to do']);
+            }
             $out[] = self::item('New client', null, 'fa-user-plus', '/clients?add=1', ['words' => 'add']);
         }
         return $out;

@@ -158,7 +158,7 @@ ok(lic(C1, "SPB")["retired_reason"] == "m365", "a suspended subscription is reti
 mset(skus={"tenant": T1, "list": []})
 r = php(f'print_r(Align\\M365\\Tenants::syncClient({C1}));')
 ok("returned no subscriptions" in r.stdout and lic(C1, "EXCHANGESTANDARD")["retired_at"] is None, "an empty answer changes nothing and is reported")
-ok("Microsoft 365 licenses not syncing" in st.get(B + "/").text, "the dashboard lists the failing client")
+ok("Microsoft 365 licenses not syncing" in st.get(B + "/todo?who=all&limit=5000").text, "To do lists the failing client")
 mset(skus={"tenant": T1, "list": [sku(SPB, "SPB", 12, 11), sku(EXO, "EXCHANGESTANDARD", 5, 4)]}, revoke=T1)
 r = php(f'print_r(Align\\M365\\Tenants::syncClient({C1}));')
 ok("hasn't approved the app" in r.stdout, "a removed approval says to connect again: " + r.stdout[-200:])
@@ -238,7 +238,7 @@ ok("already used" in anon.get(link).text, "the link works once")
 ok("waiting to be confirmed" in st.get(B + f"/clients/{C2}/licenses").text, "Licensing says a tenant is waiting")
 t = st.get(B + f"/clients/{C2}/connectors").text
 ok("Contoso Legal" in t and "Yes, connect it" in t and T2 in t and "contoso.example" in t, "staff are asked to confirm, with the tenant's id and domain")
-ok("Confirm a Microsoft 365 tenant" in st.get(B + "/").text, "the dashboard says there's one to confirm")
+ok("Confirm a Microsoft 365 tenant" in st.get(B + "/todo?who=all&limit=5000").text, "To do says there's one to confirm")
 ok(f"/clients/{C2}/connectors" not in viewer.get(B + "/").text, "viewers' dashboard doesn't link to Connectors")
 tech.post(B + f"/clients/{C2}/m365/confirm", data={"_csrf": tok(tech, f"/clients/{C2}/licenses")})
 row = q("select * from client_m365 where client_id=%s", C2)[0]
@@ -284,7 +284,7 @@ r = st.post(B + f"/clients/{C3}/m365/own", data={**fo, "secret": "own-secret", "
 row = q("select * from client_m365 where client_id=%s", C3)[0]
 ok(row["mode"] == "own" and row["status"] == "connected" and lic(C3, "SPB")["seats"] == 4 and row["secret_enc"].startswith("v1:") and "own-secret" not in row["secret_enc"], "connected with its own app; the secret is encrypted")
 ok("own-secret" not in st.get(B + f"/clients/{C3}/connectors").text and "expires" in text(st.get(B + f"/clients/{C3}/connectors").text), "the secret isn't shown back; its expiry is flagged")
-ok("Microsoft 365 app secret expires" in st.get(B + "/").text, "the dashboard flags the expiring secret")
+ok("Microsoft 365 app secret expires" in st.get(B + "/todo?who=all&limit=5000").text, "To do flags the expiring secret")
 
 # ---- certificate rotation: forced, when due, and failing
 old = mock()["keys"][0]["keyId"]
@@ -314,7 +314,7 @@ good = phpo('echo Align\\Settings::get("m365c_app_object_id");')
 setting("m365c_app_object_id", "dddddddd-0000-4000-8000-00000000000d")
 r = st.post(B + "/integrations/microsoft-365/rotate", data={"_csrf": tok(st, "/integrations/microsoft-365")})
 ok("couldn't be replaced" in flash(r.text) and phpo('echo Align\\Settings::get("m365c_rotate_error");') != "", "a failed replacement is reported and kept")
-ok("Microsoft 365 certificate couldn" in st.get(B + "/").text and "Microsoft 365 certificate couldn" not in tech.get(B + "/").text, "admins see it on the dashboard")
+ok("Microsoft 365 certificate couldn" in st.get(B + "/todo?who=all&limit=5000").text and "Microsoft 365 certificate couldn" not in tech.get(B + "/todo?who=all&limit=5000").text, "admins see it on To do, techs don't")
 ok("Synced" in flash(st.post(B + f"/clients/{C1}/m365/sync", data={"_csrf": tok(st, f"/clients/{C1}/licenses")}).text), "...while the current certificate keeps working")
 setting("m365c_app_object_id", good)
 st.post(B + "/integrations/microsoft-365/rotate", data={"_csrf": tok(st, "/integrations/microsoft-365")})

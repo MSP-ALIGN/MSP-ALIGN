@@ -62,6 +62,7 @@ $cid = (int) $client['id'];
         <div class="btn-group">
           <button class="btn btn-default btn-sm dropdown-toggle" data-bs-toggle="dropdown" aria-label="More actions"><i class="fas fa-ellipsis"></i></button>
           <div class="dropdown-menu dropdown-menu-end">
+            <?php if (Auth::can('tech')): // 2.52.0 ?><a class="dropdown-item" href="/todo?who=all&amp;client=<?= $cid ?>"><i class="fas fa-fw fa-list-check me-2"></i>To do for this client</a><?php endif; ?>
             <?php if ($psaClientUrl): ?><a class="dropdown-item" href="<?= e($psaClientUrl) ?>" target="_blank" rel="noopener"><i class="fas fa-fw fa-up-right-from-square me-2"></i>Open in <?= e(psa_name()) ?></a><?php endif; ?>
             <?php if (Auth::can('tech')): ?>
               <?php if ($psaClientUrl): ?><div class="dropdown-divider"></div><?php endif; ?>

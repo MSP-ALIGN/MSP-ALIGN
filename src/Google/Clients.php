@@ -382,7 +382,7 @@ final class Clients
         foreach (DB::all("SELECT g.client_id, g.last_error, c.name AS client_name FROM client_gws g JOIN clients c ON c.id = g.client_id
                 WHERE c.is_archived = 0 AND g.status = 'connected' AND g.last_error IS NOT NULL ORDER BY c.name") as $r) {
             $out[] = ['tone' => 'bad', 'title' => 'Google Workspace licenses not syncing', 'detail' => (string) $r['last_error'],
-                'link' => '/clients/' . (int) $r['client_id'] . '/connectors', 'client' => $r['client_name']];
+                'link' => '/clients/' . (int) $r['client_id'] . '/connectors', 'client' => $r['client_name'], 'client_id' => (int) $r['client_id'], 'key' => 'gws-' . (int) $r['client_id']];
         }
         return $out;
     }

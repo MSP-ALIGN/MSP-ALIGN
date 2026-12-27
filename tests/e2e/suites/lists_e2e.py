@@ -113,12 +113,13 @@ cm = side(admin.get(B + "/clients/1").text)
 ok([x for x in re.findall(r'<li class="nav-header">([^<]+)</li>', cm)] == ["THEIR IT", "THE PLAN", "MEETINGS &amp; REPORTS", "SETUP"] and 'href="/clients/1/reports"' in cm, "client menu grouped, with Reports and (2.16.0) Setup")
 
 # ---- To do
-t = H.unescape(admin.get(B + "/todo").text)
+t = H.unescape(admin.get(B + "/todo?who=all&limit=5000").text)
 n_un = int(php('echo Align\\Lifecycle\\Lifecycle::unassignedCount();').stdout.strip() or 0)
 n_lic = q("select count(*) n from licenses l join clients c on c.id=l.client_id where l.retired_at is null and l.unit_price is null and c.planning_excluded=0 and c.is_archived=0")[0]["n"]
 ok(not errs(t) and (n_un == 0 or f"{n_un} device" in t) and (n_lic == 0 or f"{n_lic} license" in t), f"To do lists hardware ({n_un}) and licenses ({n_lic}) to fix")
 badge = re.search(r'href="/todo"[^>]*>.*?<span class="[^"]*badge[^"]*">(\d+)</span>', side(admin.get(B + "/").text), re.S)
-ok(badge and int(badge.group(1)) == t.count('data-todo="'), "menu badge = the number of To do items")
+mine = admin.get(B + "/todo?who=mine&limit=5000").text; admin.get(B + "/todo?who=all")
+ok((int(badge.group(1)) if badge else 0) == mine.count('data-todo="'), "menu badge = the number of your own To do items (2.52.0)")
 ok("devices need a type" not in H.unescape(admin.get(B + "/todo?show=licensing").text) or n_un == 0, "To do tabs filter by kind")
 
 # ---- all-clients devices: views, search on the server, paging, CSV

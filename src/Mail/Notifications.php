@@ -25,6 +25,7 @@ final class Notifications
         'backup_failed' => ['Backup job failed', 'Backups & sync', 'staff', 'immediate', 'When a sync finds a backup job that failed on its last run (once per failure).', ['admin', 'tech'], true, true],
         'backup_digest' => ['Daily backup summary', 'Backups & sync', 'staff', 'daily', 'Failed jobs, overdue machines and Microsoft 365 items, and servers with no backup. Skipped when everything is healthy.', ['admin'], true, true],
         'sync_failed' => ['Sync problems', 'Backups & sync', 'staff', 'immediate', 'When the hourly sync fails or partly fails, and again when it recovers.', ['admin'], false, true],
+        'work_today' => ['Your work today', 'Planning', 'staff', 'weekdays', 'Your own work from To do: anything urgent, overdue or due today, and what you were newly given. Skipped when there\'s nothing. Off until you turn it on (2.52.0).', [], false, true],
         'renewals' => ['Renewals', 'Planning', 'staff', 'weekly', 'Contract end dates, renegotiation deadlines and license renewals in the next 60 days.', ['admin', 'tech'], true, true],
         'meetings_due' => ['Meetings due', 'Planning', 'staff', 'weekly', 'Clients due for a review meeting with nothing scheduled, plus the week\'s meetings.', ['admin', 'tech'], true, true],
         'lifecycle' => ['Warranty & end of life', 'Planning', 'staff', 'monthly', 'Devices whose warranty ends or that reach end of life in the next 90 days.', ['admin', 'tech'], true, true],
@@ -42,7 +43,7 @@ final class Notifications
         'client_meeting_reminder' => ['Meeting reminders to attendees', 'Client emails', 'client', 'before', 'A reminder email to external attendees before the meeting (Outlook invitations already remind people, so this is off by default).', [], false, false],
     ];
 
-    public const TIMING = ['immediate' => 'As it happens', 'daily' => 'Daily', 'weekly' => 'Weekly', 'monthly' => 'Monthly (1st)', 'before' => 'Before each meeting', 'overdue' => 'When overdue'];
+    public const TIMING = ['immediate' => 'As it happens', 'daily' => 'Daily', 'weekdays' => 'Weekday mornings', 'weekly' => 'Weekly', 'monthly' => 'Monthly (1st)', 'before' => 'Before each meeting', 'overdue' => 'When overdue'];
 
     /** Keys of the staff notifications (the ones people can opt in or out of). */
     public static function staffKeys(): array
@@ -78,10 +79,13 @@ final class Notifications
     /** The admin-set extra addresses for $key (validated). */
     public static function extra(string $key): array
     {
+        if ($key === 'work_today') {
+            return []; // 2.52.0 one person's own list: there's no version for a shared inbox
+        }
         return Mailer::recipients(preg_split('/[\s,;]+/', (string) Settings::get("notif_{$key}_extra", '')) ?: []);
     }
 
-    /** A user's own choice for each staff notification: true/false, or the role default. Non-admins never get 'security'. */
+    /** A user's own choice for each staff notification: true/false, or the role default. Non-admins never get 'security', nor viewers 'work_today'. */
     public static function prefsFor(array $user): array
     {
         $rows = [];
@@ -90,8 +94,8 @@ final class Notifications
         }
         $out = [];
         foreach (self::staffKeys() as $k) {
-            if ($k === 'security' && $user['role'] !== 'admin') {
-                continue;
+            if (($k === 'security' && $user['role'] !== 'admin') || ($k === 'work_today' && !in_array($user['role'], ['admin', 'tech'], true))) {
+                continue; // (2.52.0: viewers have no work of their own)
             }
             $out[$k] = ['on' => $rows[$k] ?? in_array($user['role'], self::roles($k), true), 'explicit' => isset($rows[$k])];
         }

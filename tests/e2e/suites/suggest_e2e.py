@@ -61,7 +61,7 @@ t = H.unescape(staff.get(B + "/clients/1/licenses").text)
 ok("Suggested by the client" in t and "SG QuickBooks <b>Online</b>" in t and "Front office billing" in t and 'id="modal-suggestion-' in t and not errs(t), "staff license page lists it with a filled-in Add form")
 m = re.search(r'id="modal-suggestion-%d".*?</form>' % s1[0]["id"], staff.get(B + "/clients/1/licenses").text, re.S).group(0)
 ok('name="submission_id" value="%d"' % s1[0]["id"] in m and 'value="Intuit"' in m and 'value="90' in m and "Suggested by Pat Portal" in m, "Add form filled in from the suggestion")
-t = staff.get(B + "/").text; ok("suggested license to review" in t and "suggested budget item to review" in t, "dashboard: waiting suggestions")
+t = staff.get(B + "/todo?who=all&limit=5000").text; ok("suggested license to review" in t and "suggested budget item to review" in t, "To do: waiting suggestions")
 # someone else's client can't take it
 r = staff.post(B + "/clients/2/licenses", data={"_csrf": csrf(staff, "/clients/2/licenses"), "name": "SG Wrong client", "submission_id": str(s1[0]["id"]), "back": "/clients/2/licenses"})
 ok("already reviewed" in flash(r.text) and not q("select id from licenses where name='SG Wrong client'"), "a suggestion can only be added to its own client")
@@ -124,10 +124,10 @@ for i in range(20):
     pu.post(B + "/portal/suggest/license", data={"_csrf": csrf(pu, "/portal/licensing"), "name": f"SG Burst {i}"})
 ok(q("select count(*) n from portal_submissions where portal_user_id = (select id from portal_users where email='pat@suggest.example') and created_at > now() - interval 1 hour")[0]["n"] == 20, "at most 20 suggestions an hour per user")
 
-t = staff.get(B + "/").text; ok("suggested budget item to review" not in t, "dashboard item gone once reviewed")
+t = staff.get(B + "/todo?who=all&limit=5000").text; ok("suggested budget item to review" not in t, "gone from To do once reviewed")
 q("update clients set planning_excluded=1 where id=2"); other.post(B + "/portal/suggest/license", data={"_csrf": csrf(other, "/portal/licensing"), "name": "SG Outside planning"})
-t = staff.get(B + "/").text; q("update clients set planning_excluded=0 where id=2")
-ok("suggested license to review" in t and "Northfield" in t, "clients outside planning still show on the dashboard")
+t = staff.get(B + "/todo?who=all&limit=5000").text; q("update clients set planning_excluded=0 where id=2")
+ok("suggested license to review" in t and "Northfield" in t, "clients outside planning still show on To do")
 t = staff.get(B + "/audit").text; ok("portal.submission" in t and "portal.submission_accepted" in t and "portal.submission_declined" in t and not errs(t), "suggestions, additions and declines are in the audit log")
 
 # ---- the rest of the portal in the new layout

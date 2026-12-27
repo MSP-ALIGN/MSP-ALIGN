@@ -262,6 +262,7 @@ final class Demo
         \Align\Vendors\Vendors::relinkManual($cid); // 2.9.0: the budget's internet, phones and domains link to their vendors
         self::roadmap($cid, $i, $userId, $p[0]);
         self::meetings($cid, $i, $cadence, $userId, $p[0], self::email($p[0], $domain));
+        self::actionItems($cid, $i, $userId);
         self::compliance($cid, $framework, $i, $userId);
         self::alignment($cid, $i, $userId);
         self::history($cid, $i, $deviceIds, $userId, $slug);
@@ -507,6 +508,22 @@ final class Demo
             DB::insert('meetings', ['uid' => bin2hex(random_bytes(16)), 'client_id' => $cid, 'title' => $title, 'type' => $t, 'status' => $status,
                 'starts_at' => $start, 'ends_at' => date('Y-m-d H:i:s', strtotime($start) + $mins * 60), 'location' => $t === 'internal' ? null : 'Client office',
                 'attendees' => $t === 'internal' ? null : $attendees, 'agenda' => $agenda, 'notes' => $notes, 'owner_id' => $userId, 'created_by' => $userId]);
+        }
+    }
+
+    /** 2.52.0 One or two action items for client $cid: one late, one coming up, one finished, some with no owner. */
+    private static function actionItems(int $cid, int $i, ?int $userId): void
+    {
+        $rows = [
+            [['Send the workstation replacement quote', '-2 days', true, null, 'Agreed at the last review. Ten desktops, two laptops.'], ['Confirm who approves purchases', null, false, null, null]],
+            [['Call about the phone contract', '+3 days', false, null, 'They want to know what leaving early costs.']],
+            [['Book the firewall change after hours', '+6 days', true, null, null], ['Share the training results with the owner', '-9 days', true, '-7 days', null]],
+            [['Collect the old laptops', '+12 days', false, null, null]],
+        ][$i];
+        foreach ($rows as [$title, $due, $mine, $done, $notes]) {
+            $owner = $mine ? $userId : null;
+            DB::insert('action_items', ['client_id' => $cid, 'title' => $title, 'notes' => $notes, 'owner_id' => $owner, 'owner_at' => $owner ? date('Y-m-d H:i:s') : null, 'owner_by' => $owner,
+                'due_date' => $due ? self::d($due) : null, 'done_at' => $done ? self::d($done) . ' 15:00:00' : null, 'done_by' => $done ? $userId : null, 'created_by' => $userId]);
         }
     }
 

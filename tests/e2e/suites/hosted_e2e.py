@@ -31,7 +31,7 @@ ok("PC-0040" in st.get(B+"/mapping/backups?show=sorted").text and "INT-VM-001" i
 side=st.get(B+"/").text
 mp=st.get(B+"/mapping").text; td=H.unescape(st.get(B+"/todo").text)
 ok('href="/mapping/backups"' in mp and re.search(r'Hosted backups <span class="badge text-bg-warning">622</span>',mp) and "622 hosted backup machines to match" in td,"Integrations tabs: Hosted backups with the unmatched count; To do lists them")
-ok("622 machines on your backup server not matched to a client" in H.unescape(side),"dashboard Needs attention flags unmatched hosted machines")
+ok(td.count('data-todo="hosted"')==1 and "machines on your backup server not matched" not in td,"and once: Needs attention's own line for them is the same item (2.52.0)")
 # client page claim card: law firm (client 3) gets HPLG suggested first
 ok("claim them on" in st.get(B+"/clients/3/backups").text,"the client Backups page points to Connectors for unmatched machines (2.16.0)")
 law0=st.get(B+"/clients/3/connectors").text

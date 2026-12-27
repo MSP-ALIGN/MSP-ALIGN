@@ -91,7 +91,8 @@ final class Contracts
      * clients in planning, from $from (default: 30 days ago, so recently missed dates still show) to $days ahead.
      * Two queries whatever the number of clients (licenses, then budget lines). $from must be a Y-m-d date.
      * 2.9.0 each date also has 'vendor' (who it's with, or null) and 'vendor_key' (Vendors::key of it, '' for none).
-     * @return array<int, array{date:string,kind:string,label:string,name:string,client_id:int,client_name:string,link:string,annual:float,urgency:string,vendor:?string,vendor_key:string}>
+     * 2.52.0 'id' names the license or budget line it's from (lic12, line7).
+     * @return array<int, array{id:string,date:string,kind:string,label:string,name:string,client_id:int,client_name:string,link:string,annual:float,urgency:string,vendor:?string,vendor_key:string}>
      */
     public static function upcoming(?int $clientId = null, int $days = 365, ?string $from = null): array
     {
@@ -104,6 +105,7 @@ final class Contracts
                 // 2.9.0 who it's with: the linked client vendor's name, else the vendor name typed or synced
                 $vendor = trim((string) (($r['vendor_link'] ?? null) ?: ($r['vendor'] ?? ''))) ?: null;
                 $out[] = [
+                    'id' => (str_ends_with($link, '/licenses') ? 'lic' : 'line') . (int) $r['id'], // 2.52.0 which row it's from: names repeat
                     'vendor' => $vendor, 'vendor_key' => $vendor === null ? '' : \Align\Vendors\Vendors::key($vendor),
                     'date' => $date, 'kind' => $kind,
                     'label' => ['renegotiate' => 'Renegotiate by', 'contract_end' => 'Contract ends', 'expires' => 'License expires / renews'][$kind],

@@ -21,7 +21,7 @@ $client = $client ?? null;
 $clientNav = $clientNav ?? '';
 $v = e(APP_VERSION);
 
-$todoCount = $ready ? \Align\Workflow\Todo::count() : 0;
+$todoCount = $ready && Auth::can('tech') ? \Align\Workflow\WorkList::badge($u) : 0; // 2.52.0 this person's own work
 // Global menu (1.42), grouped by the vCIO workflow: know the clients -> plan -> meet and report -> stay compliant;
 // setup tools live under Administration (2.35.0: the user menu) as pages with tabs (Integrations, People).
 $isAdmin = $ready && Auth::can('admin');
@@ -83,7 +83,7 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
         <?php endif; ?>
       </ul>
       <?php // 2.51.0 Find anything (Ctrl K): a click opens it; without it (or from the keyboard) this is still the search form ?>
-      <a class="nav-link d-md-none px-2 ms-auto align-self-center" href="/search" aria-label="Search" title="Search" data-quick-open><i class="fas fa-search"></i></a>
+      <a class="nav-link d-flex align-items-center d-md-none px-2 ms-auto" href="/search" aria-label="Search" title="Search" data-quick-open><i class="fas fa-search"></i></a>
       <form class="d-none d-md-flex ms-2 app-search" action="/search" method="get" role="search">
         <div class="input-group input-group-sm navbar-search-wide">
           <span class="input-group-text"><i class="fas fa-search"></i></span>
@@ -97,6 +97,7 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
             <a class="nav-link" data-bs-toggle="dropdown" href="#" title="Create" aria-label="Create"><i class="fas fa-plus"></i></a>
             <div class="dropdown-menu dropdown-menu-end">
               <a href="#" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modal-meeting"><i class="fas fa-fw fa-handshake me-2"></i>Schedule meeting</a>
+              <a href="/todo?add=1<?= $client ? '&amp;client=' . (int) $client['id'] : '' ?>" class="dropdown-item"><i class="fas fa-fw fa-square-check me-2"></i>Add action item</a>
               <a href="/clients?add=1" class="dropdown-item"><i class="fas fa-fw fa-user-plus me-2"></i>New client</a>
               <?php if ($client): ?><a href="/clients/<?= (int) $client['id'] ?>/devices?add=1" class="dropdown-item"><i class="fas fa-fw fa-desktop me-2"></i>Add device to <?= e($client['name']) ?></a><?php endif; ?>
             </div>

@@ -109,7 +109,7 @@ ok("shown only once" in r.text and 'id="onb-link"' not in st.get(B+"/clients/1/o
 st.post(B+"/clients/1/onboarding/revoke",data={"_csrf":csrf(st,"/clients/1/onboarding")}); ok(requests.get(new).status_code==404,"turn off link")
 ok(requests.get(B+"/portal/welcome/short").status_code==404 and requests.get(B+"/portal/welcome/"+"A"*43).status_code==404,"unknown links refused")
 q("update client_onboardings set token_hash=%s, token_expires_at=date_add(now(), interval 5 day), sent_at=date_sub(now(), interval 8 day), completed_at=NULL where client_id=1","0"*64)
-t=st.get(B+"/").text; ok("Onboarding" in t and ("steps done" in t or "not opened" in t),"dashboard flags a stalled onboarding")
+t=st.get(B+"/todo?who=all&limit=5000").text; ok("Onboarding" in t and ("steps done" in t or "not opened" in t),"To do flags a stalled onboarding")
 # portal requests
 sec="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"; _used={}
 def totp(secret):

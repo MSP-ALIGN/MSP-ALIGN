@@ -1241,3 +1241,11 @@ kbd { background: var(--bs-secondary-bg); color: var(--bs-secondary-color); bord
 /* Quarters already over, folded away on the roadmaps */
 .rm-earlier > summary { cursor: pointer; font-weight: 600; padding: .35rem 0; }
 .rm-earlier[open] > summary { margin-bottom: .5rem; }
+
+/* 2.52.0 The work list: text takes the room, then the owner and the buttons; on a phone they go on a line below */
+.todo-main { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.todo-head { font-size: .8rem; font-weight: 650; margin: 0; color: var(--bs-secondary-color); }
+.todo-owner .form-select { width: 10.5rem; }
+.todo-notes { max-width: 60rem; }
+.todo-snooze { min-width: 15rem; }
+@media (max-width: 575.98px) { .todo-owner { flex: 1 1 7rem; min-width: 0; } .todo-owner .form-select { width: 100%; } }

@@ -64,10 +64,10 @@ foreach (N::CATALOG as $ck => [$cl, , $caud]) {
               <div class="form-check form-check-inline me-2"><input type="checkbox" class="form-check-input" id="r-<?= $key . $r ?>" name="roles[<?= $key ?>][]" value="<?= $r ?>" <?= in_array($r, N::roles($key), true) ? 'checked' : '' ?>><label class="form-check-label fw-normal" for="r-<?= $key . $r ?>"><?= $rl ?></label></div>
             <?php endforeach; elseif ($key === 'security'): ?>Admins<?php else: ?><span class="text-muted">The client</span><?php endif; ?>
           </td>
-          <td class="text-center align-middle"><?php if ($aud === 'staff' && $key !== 'security'): ?><div class="form-check "><input type="checkbox" class="form-check-input" id="v-<?= $key ?>" name="vcio[<?= $key ?>]" value="1" <?= N::toVcio($key) ? 'checked' : '' ?>><label class="form-check-label" for="v-<?= $key ?>"><span class="visually-hidden">vCIO</span></label></div><?php endif; ?></td>
-          <td class="align-middle"><?php if ($aud === 'staff'): ?><input name="extra[<?= $key ?>]" class="form-control form-control-sm" value="<?= e(\Align\Settings::get("notif_{$key}_extra", '')) ?>" placeholder="alerts@…, tickets@…"><?php endif; ?></td>
-          <td class="align-middle text-nowrap"><?php if (in_array($timing, ['daily', 'weekly', 'monthly'], true)): ?>
-            <a class="btn btn-xs btn-default" href="/settings/notifications/preview/<?= $key ?>" target="_blank" title="Preview for all clients">Preview</a>
+          <td class="text-center align-middle"><?php if ($aud === 'staff' && !in_array($key, ['security', 'work_today'], true)): ?><div class="form-check "><input type="checkbox" class="form-check-input" id="v-<?= $key ?>" name="vcio[<?= $key ?>]" value="1" <?= N::toVcio($key) ? 'checked' : '' ?>><label class="form-check-label" for="v-<?= $key ?>"><span class="visually-hidden">vCIO</span></label></div><?php endif; ?></td>
+          <td class="align-middle"><?php if ($aud === 'staff' && $key !== 'work_today'): ?><input name="extra[<?= $key ?>]" class="form-control form-control-sm" value="<?= e(\Align\Settings::get("notif_{$key}_extra", '')) ?>" placeholder="alerts@…, tickets@…"><?php endif; ?></td>
+          <td class="align-middle text-nowrap"><?php if (in_array($timing, ['daily', 'weekdays', 'weekly', 'monthly'], true)): ?>
+            <a class="btn btn-xs btn-default" href="/settings/notifications/preview/<?= $key ?>" target="_blank" title="<?= $key === 'work_today' ? 'Preview yours' : 'Preview for all clients' ?>">Preview</a>
             <button class="btn btn-xs btn-default" formaction="/settings/notifications/digest/<?= $key ?>" <?= $ready ? '' : 'disabled' ?> title="Send it now to everyone who gets it" data-confirm="<?= e('Send ' . $label . ' now? It goes to everyone who gets it, as if it were its usual time.') ?>" data-confirm-danger="0" data-confirm-ok="Send now">Send now</button>
           <?php endif; ?></td>
         </tr>

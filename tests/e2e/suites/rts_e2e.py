@@ -66,7 +66,7 @@ ok("overdue" in text(todo.split(f'data-todo="project-{ids["RTS overdue"]}"')[1][
 ok('data-todo-head="projects"' in todo and "Ready to start: all" in todo and 'id="modal-start-all"' in todo, "with two or more, Ready to start: all opens one window for them")
 ok(f'data-lazy-modal="/projects/{ids["RTS now"]}/start' in todo and f'action="/projects/{ids["RTS now"]}/snooze"' in todo, "each has Ready to start and Not yet")
 pt = st.get(B + "/todo?show=projects").text
-ok('href="/todo?show=projects"' in todo and f'data-todo="project-{ids["RTS now"]}"' in pt and 'data-todo="unpriced"' not in pt, "a Projects tab shows just the projects")
+ok(re.search(r'href="/todo\?[^"]*show=projects[&"]', todo) and f'data-todo="project-{ids["RTS now"]}"' in pt and 'data-todo="unpriced"' not in pt, "a Projects tab shows just the projects")
 
 # ---- the confirm window
 f = st.get(B + f"/projects/{ids['RTS now']}/start?back=/todo")

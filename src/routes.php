@@ -195,6 +195,16 @@ $r->get('/devices/unassigned', [DeviceController::class, 'unassigned']);
 $r->get('/devices', [DeviceController::class, 'index']);
 $r->get('/devices/export', [DeviceController::class, 'export']);
 $r->get('/todo', [\Align\Controllers\TodoController::class, 'index']);
+// 2.52.0 the work list: owners, snoozes and action items
+$r->post('/todo/assign', [\Align\Controllers\WorkController::class, 'assign']);
+$r->post('/todo/snooze', [\Align\Controllers\WorkController::class, 'snooze']);
+$r->post('/todo/wake', [\Align\Controllers\WorkController::class, 'wake']);
+$r->post('/todo/items', [\Align\Controllers\WorkController::class, 'create']);
+$r->get('/todo/items/{id}/form', [\Align\Controllers\WorkController::class, 'form']);
+$r->post('/todo/items/{id}', [\Align\Controllers\WorkController::class, 'update']);
+$r->post('/todo/items/{id}/done', [\Align\Controllers\WorkController::class, 'done']);
+$r->post('/todo/items/{id}/reopen', [\Align\Controllers\WorkController::class, 'reopen']);
+$r->post('/todo/items/{id}/delete', [\Align\Controllers\WorkController::class, 'delete']);
 $r->get('/search', [\Align\Controllers\TodoController::class, 'search']);
 $r->get('/search/quick', [\Align\Controllers\TodoController::class, 'quick']); // 2.51.0 Find anything (Ctrl K), JSON
 $r->get('/libraries', [\Align\Controllers\LibraryController::class, 'index']); // 2.16.0

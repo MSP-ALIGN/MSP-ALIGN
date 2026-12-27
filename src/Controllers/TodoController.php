@@ -6,8 +6,9 @@ namespace Align\Controllers;
 use Align\Auth;
 use Align\DB;
 use Align\View;
+use Align\Workflow\ActionItems;
 use Align\Workflow\QuickFind;
-use Align\Workflow\Todo;
+use Align\Workflow\WorkList;
 
 /**
  * 1.42: the To do list, the top-bar search and a client's Reports page.
@@ -18,23 +19,80 @@ use Align\Workflow\Todo;
  */
 final class TodoController
 {
-    /** The To do list (tech), optionally one category (?show=, a known key). */
+    /**
+     * To do (2.52.0: the one work list). ?who= everyone's, mine or unassigned (remembered per person), ?show= one kind,
+     * ?client= one client, ?state= snoozed or done instead of what's waiting; ?open= an action item's window. Unknown
+     * values are ignored. Techs and admins.
+     */
     public static function index(): void
     {
-        Auth::requireRole('tech'); // everything on it is work for techs and admins
-        $items = Todo::items();
-        $show = isset(Todo::CATEGORIES[query('show')]) ? query('show') : '';
-        $by = [];
-        foreach ($items as $i) {
-            $by[$i['category']] = ($by[$i['category']] ?? 0) + 1;
+        $u = Auth::requireRole('tech'); // everything on it is work for techs and admins
+        $uid = (int) $u['id'];
+        $who = isset(WorkList::VIEWS[query('who')]) ? query('who') : null;
+        if ($who !== null && $who !== WorkList::savedView($u)) {
+            DB::run('UPDATE users SET work_view = ? WHERE id = ?', [$who, $uid]); // their own preference, so not audited
         }
+        $who ??= WorkList::savedView($u);
+        $state = in_array(query('state'), ['snoozed', 'done'], true) ? query('state') : '';
+        $client = ctype_digit(query('client')) ? (int) query('client') : 0;
+        $all = WorkList::forUser($u);
+        $waiting = array_values(array_filter($all, fn($i) => !$i['hidden']));
+        $snoozed = array_values(array_filter($all, fn($i) => $i['hidden']));
+        WorkList::remember($u, count(WorkList::view($waiting, 'mine', $uid)));
+        $list = $state === 'snoozed' ? $snoozed : $waiting;
+        // Every client with something on the list, for the filter (and the one chosen, when its last item is done)
+        $clients = [];
+        foreach ($all as $i) {
+            if ($i['client_id'] !== null && $i['client'] !== null) {
+                $clients[$i['client_id']] = (string) $i['client'];
+            }
+        }
+        if ($client && !isset($clients[$client])) {
+            $clients[$client] = (string) DB::value('SELECT name FROM clients WHERE id = ?', [$client]);
+        }
+        asort($clients, SORT_NATURAL | SORT_FLAG_CASE);
+        if ($client) {
+            $list = array_values(array_filter($list, fn($i) => $i['client_id'] === $client));
+        }
+        $views = array_map(fn($v) => count(WorkList::view($list, $v, $uid)), array_combine(array_keys(WorkList::VIEWS), array_keys(WorkList::VIEWS)));
+        $list = WorkList::view($list, $who, $uid);
+        $by = array_count_values(array_column($list, 'category'));
+        $show = isset(WorkList::CATEGORIES[query('show')]) || query('show') === 'urgent' ? query('show') : '';
+        $urgent = count(array_filter($list, fn($i) => $i['group'] === 'urgent'));
+        $total = count($list);
+        if ($show !== '') {
+            $list = array_values(array_filter($list, fn($i) => $show === 'urgent' ? $i['group'] === 'urgent' : $i['category'] === $show));
+        }
+        $done = [];
+        if ($state === 'done') {
+            $done = array_values(array_filter(ActionItems::done(), fn($r) => (!$client || (int) $r['client_id'] === $client)
+                && ($who === 'all' || ($who === 'mine' ? (int) $r['owner_id'] === $uid || (int) $r['done_by'] === $uid : $r['owner_id'] === null))));
+        }
+        $limit = \Align\Paging::limit();
         View::render('todo/index', [
             'title' => 'To do',
             'nav' => 'todo',
-            'items' => $show ? array_values(array_filter($items, fn($i) => $i['category'] === $show)) : $items,
-            'all' => count($items),
+            'items' => array_slice($list, 0, $limit),
+            'found' => count($list),
+            'projects' => array_values(array_filter($list, fn($i) => !empty($i['project']))),
+            'total' => $total,
+            'urgent' => $urgent,
             'by' => $by,
+            'views' => $views,
+            'who' => $who,
             'show' => $show,
+            'state' => $state,
+            'snoozedCount' => count(WorkList::view(array_filter($snoozed, fn($i) => !$client || $i['client_id'] === $client), $who, $uid)), // as its list will be
+            'done' => array_slice($done, 0, $limit),
+            'doneFound' => count($done),
+            'clientId' => $client,
+            'clients' => $clients,
+            'staff' => WorkList::staff(),
+            'admins' => WorkList::staff('admin'),
+            'me' => $uid,
+            'formClients' => WorkController::clients(),
+            'openItem' => ctype_digit(query('open')) ? ActionItems::get((int) query('open')) : null,
+            'moreUrl' => \Align\Paging::moreUrl($limit),
         ]);
     }
 

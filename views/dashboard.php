@@ -4,7 +4,7 @@ use Align\Service\Sla;
 
 /**
  * Home dashboard. Cards come from Dashboard::CARDS; each user orders and hides them (Customize).
- * @var array $layout, $show, $attention, $kpis, and the data for each card
+ * @var array $layout, $show, $attention (viewers), ?array $work (techs and admins, 2.52.0), $kpis, and the data for each card
  */
 $user = \Align\Auth::user();
 $hour = (int) date('G');
@@ -20,7 +20,33 @@ $cardHead = function (string $key, string $tools = '') {
 // ---- One renderer per card -------------------------------------------------------------
 $cards = [];
 
-$cards['attention'] = function () use ($attention, $cardHead) {
+$cards['attention'] = function () use ($attention, $work, $cardHead) {
+    if ($work !== null) { // 2.52.0 techs and admins: the most pressing of the work list; the rest is on To do
+        $all = '/todo?who=' . $work['view'];
+        ob_start(); ?>
+    <div class="card card-dark dash-attention" id="dash-work">
+      <?= $cardHead('attention', ($work['urgent'] ? '<span class="badge text-bg-danger ms-1">' . num($work['urgent']) . ' urgent</span>' : '')
+          . '<span class="badge text-bg-light ms-1">' . e(\Align\Workflow\WorkList::VIEWS[$work['view']]) . '</span>') ?>
+      <?php if (!$work['items']): ?>
+        <div class="card-body py-3"><span class="text-success"><i class="fas fa-circle-check me-1"></i><?= $work['view'] === 'mine' ? 'Nothing of yours is waiting.' : ($work['view'] === 'none' ? 'Everything has someone.' : 'Nothing needs attention right now.') ?></span>
+          <?php if ($work['all']): ?> <a href="/todo?who=all">See everyone's (<?= num($work['all']) ?>)</a><?php endif; ?></div>
+      <?php else: ?>
+        <ul class="list-group list-group-flush dash-att-list">
+          <?php foreach ($work['items'] as $i): ?>
+            <li class="list-group-item att-<?= e($i['tone']) ?>" data-work="<?= e($i['key']) ?>">
+              <a href="<?= e($i['link']) ?>" class="d-flex align-items-start text-reset">
+                <span class="att-icon"><i class="fas <?= e($i['icon']) ?>"></i></span>
+                <span class="flex-fill min-w-0"><span class="d-block fw-bold att-title"><?= e($i['title']) ?></span><span class="d-block small text-muted"><?= e($i['detail']) ?></span></span>
+                <?php if ($i['client'] || $i['owner']): ?><span class="att-client small text-muted text-end ms-2"><?= e((string) $i['client']) ?><?php if ($i['owner']): ?><span class="d-block fw-normal"><?= e($i['owner']) ?></span><?php endif; ?></span><?php endif; ?>
+              </a>
+            </li>
+          <?php endforeach; ?>
+        </ul>
+        <div class="card-footer py-1 text-center"><a class="btn btn-link btn-sm" href="<?= e($all) ?>"><?= $work['total'] > count($work['items']) ? 'See all ' . num($work['total']) . ' on To do' : 'Open To do' ?></a></div>
+      <?php endif; ?>
+    </div>
+    <?php return ob_get_clean();
+    }
     $n = count($attention);
     $bad = count(array_filter($attention, fn($i) => $i['tone'] === 'bad'));
     $warn = count(array_filter($attention, fn($i) => $i['tone'] === 'warn'));

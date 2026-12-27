@@ -421,7 +421,17 @@ document.addEventListener('DOMContentLoaded', () => {
   // {from} to {to}?" it asks first, and puts the old choice back on Cancel.
   document.querySelectorAll('select[data-autosubmit]').forEach((sel) => {
     let was = sel.value, asking = false;
+    // 2.52.0 data-submit-when-left: arrow keys on a closed list fire a change each, so a choice made with the keyboard is
+    // sent when Enter is pressed or the list is left, not at the first name on the way
+    let keys = false, chosen = false;
+    if (sel.hasAttribute('data-submit-when-left')) {
+      const send = () => { if (chosen && sel.value !== was) { chosen = false; sel.form.submit(); } };
+      sel.addEventListener('pointerdown', () => { keys = false; });
+      sel.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { if (chosen) { ev.preventDefault(); send(); } } else if (ev.key !== 'Tab') keys = true; });
+      sel.addEventListener('blur', send);
+    }
     sel.addEventListener('change', () => {
+      if (keys) { chosen = true; return; }
       if (!sel.dataset.confirmChange) { sel.form.submit(); return; }
       if (asking) return; // arrow keys fire a change each: the dialog already shows the first
       asking = true;
@@ -546,6 +556,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const opener = document.querySelector('[data-autoopen="add"]');
     if (opener) bsModal(opener.dataset.bsTarget).show();
   }
+  // 2.52.0 A window the page was opened for (a link to one action item)
+  document.querySelectorAll('.modal[data-open-now]').forEach((m) => bsModal(m).show());
 
   // Calendar (FullCalendar, loaded only on /calendar)
   const calEl = document.getElementById('calendar');

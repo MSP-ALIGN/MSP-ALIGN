@@ -27,6 +27,7 @@ $tech = Auth::can('tech');
       <div class="dropdown-divider"></div>
     <?php endif; ?>
     <?php if ($tech): ?><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#modal-meeting"><i class="fas fa-fw fa-handshake me-2"></i>Schedule meeting</a><?php endif; ?>
+    <?php if ($tech): // 2.52.0 ?><a class="dropdown-item" href="/todo?who=all&amp;client=<?= $cid ?>"><i class="fas fa-fw fa-list-check me-2"></i>To do for this client</a><?php endif; ?>
     <a class="dropdown-item" href="/clients/<?= $cid ?>/report/qbr" target="_blank"><i class="fas fa-fw fa-book-open me-2"></i>Business review pack (QBR)</a>
     <a class="dropdown-item" href="/clients/<?= $cid ?>/reports"><i class="fas fa-fw fa-print me-2"></i>All reports…</a>
     <?php if ($psaUrl): ?><a class="dropdown-item" href="<?= e($psaUrl) ?>" target="_blank" rel="noopener"><i class="fas fa-fw fa-up-right-from-square me-2"></i>Open in <?= e(psa_name()) ?></a><?php endif; ?>
