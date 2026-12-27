@@ -97,20 +97,21 @@ final class WorkController
     /** Marks an action item done. */
     public static function done(int $id): void
     {
-        self::finish($id, true);
+        $u = Auth::requireRole('tech');
+        self::finish($id, true, (int) $u['id']);
     }
 
     /** Opens a finished one again. */
     public static function reopen(int $id): void
     {
-        self::finish($id, false);
+        $u = Auth::requireRole('tech');
+        self::finish($id, false, (int) $u['id']);
     }
 
-    /** done() and reopen(). */
-    private static function finish(int $id, bool $done): void
+    /** done() and reopen(), which have checked the role. */
+    private static function finish(int $id, bool $done, int $userId): void
     {
-        $u = Auth::requireRole('tech');
-        $ok = ActionItems::finish($id, $done, (int) $u['id']);
+        $ok = ActionItems::finish($id, $done, $userId);
         flash($ok ? 'success' : 'error', $ok ? ($done ? 'Done. It\'s under Done if you need it back.' : 'It\'s back on the list.') : 'That action item was deleted.');
         redirect(self::back());
     }
