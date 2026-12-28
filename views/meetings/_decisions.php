@@ -9,7 +9,7 @@ use Align\Roadmap\Roadmap;
 $to = '/meetings/' . (int) $m['id'] . '/decide';
 $quarters = array_filter(Plan::quarters(), fn($q) => !$q['past']);
 /** What a project costs, for people. */
-$cost = fn(array $p): string => implode(' + ', array_filter([$p['cost'] ? money($p['cost']) : '', $p['recurring_monthly'] ? money($p['recurring_monthly']) . ' a month' : '']));
+$cost = fn(array $p): string => implode(' + ', array_filter([(float) $p['cost'] ? money($p['cost']) : '', (float) $p['recurring_monthly'] ? money($p['recurring_monthly']) . ' a month' : '']));
 $label = fn(?string $q): string => $q ? (Plan::quarterFor($q)['label'] ?? quarter_label($q)) : '';
 /** Undo for one project; returns escaped HTML. */
 $undo = fn(array $p): string => $canEdit ? '<form method="post" action="' . $to . '" class="ms-auto">' . csrf_field() . '<input type="hidden" name="stage" value="' . e($stage) . '"><input type="hidden" name="item" value="' . (int) $p['id'] . '"><button class="btn btn-xs btn-default" name="decision" value="undo" aria-label="' . e('Undo: ' . $p['title']) . '">Undo</button></form>' : '';

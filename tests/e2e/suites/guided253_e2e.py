@@ -57,7 +57,7 @@ ok("data-suggest" not in page(TECH, internal, "?stage=prepare&suggest=1") and "d
 q("update meetings set invites_sent_at=now() where id=%s", soon); r = post(TECH, f"/meetings/{soon}", action="agenda", stage="prepare", agenda=a); ok("already sent has the old one" in flash(r.text), "with the invitation out, it says the attendees have the old one"); q("update meetings set invites_sent_at=null where id=%s", soon)
 
 # ---- decisions
-t = page(TECH, live); ok(all(f'data-waiting="{i}"' in t for i in (A_, B_, C_, D_)) and f'data-waiting="{OTHER}"' not in t, "Run lists this client's projects waiting for a decision")
+t = page(TECH, live); q("update roadmap_items set recurring_monthly=0 where id=%s", A_); ok("$0 a month" not in page(TECH, live), "a monthly cost of 0 isn't shown"); ok(all(f'data-waiting="{i}"' in t for i in (A_, B_, C_, D_)) and f'data-waiting="{OTHER}"' not in t, "Run lists this client's projects waiting for a decision")
 QS = json.loads(php("echo json_encode(array_values(array_column(array_filter(Align\\Roadmap\\Plan::quarters(), fn($q) => !$q['past']), 'start')));").stdout)
 r = post(TECH, f"/meetings/{live}/decide", stage="run", item=A_, decision="approve", quarter=QS[1]); p = P(A_)
 ok(p["status"] == "approved" and str(p["target_quarter"]) == QS[1] and MD(A_)["decision"] == "approved" and p["decided_by_name"].endswith("(decided in meeting)") and p["decided_by_portal_user_id"] is None and p["status_seen"] == "approved", "approve, for a quarter, as decided in the meeting")
