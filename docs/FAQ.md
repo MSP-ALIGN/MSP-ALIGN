@@ -26,7 +26,8 @@ through API keys limited to them.
 
 **Which PSA, RMM and backup tools are supported?**
 ITFlow or HaloPSA (beta, since 2.12.0; read-only) as the PSA, NinjaOne, Tactical RMM (beta, since 2.11.0) or Datto RMM (beta, since 2.13.0) as the RMM, several at once if you like, and Veeam Service
-Provider Console for backups, plus Dell and Lenovo warranty lookups and email through Microsoft 365, Google Workspace or SMTP.
+Provider Console for backups. Also Huntress, DNSFilter and KnowBe4 (beta) for security and training, Microsoft 365 and Google
+Workspace for licenses and security checks, Dell and Lenovo warranty lookups, and email through Microsoft 365, Google Workspace or SMTP.
 
 **Do I need a PSA?**
 No. Without one, clients come from your RMM's organizations, a CSV import or are added by hand, and screens that need a
@@ -40,7 +41,7 @@ confirm it works. See
 [Discussions](https://github.com/MSP-ALIGN/MSP-ALIGN/discussions).
 
 **Does it change anything in my PSA or RMM?**
-It only reads from HaloPSA, NinjaOne, Tactical RMM, Datto RMM, KnowBe4 and Veeam. With ITFlow it writes back the things you change in MSP Align on purpose:
+It only reads from HaloPSA, NinjaOne, Tactical RMM, Datto RMM, Veeam, Huntress, DNSFilter and KnowBe4. With ITFlow it writes back the things you change in MSP Align on purpose:
 device lifecycle details and warranty dates, contacts (including archiving), and tickets for client requests.
 
 **Is there an API?**

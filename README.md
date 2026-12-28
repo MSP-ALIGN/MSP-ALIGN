@@ -336,7 +336,7 @@ Integrations, Libraries, Staff & portal users, Settings and the Audit log are un
 7. Press **Test connection** on each integration (**Send test** for email), then **Integrations → Sync history → Run sync now**.
 8. **Client mapping:** clients with matching names link automatically (NinjaOne organizations and Veeam companies); link the rest by hand.
 9. **Settings → Updates & backups → Download backup**, and keep the file somewhere safe (file server, documentation system). Do this regularly; Align reminds you by email.
-10. Optional: **client portal.** Make sure `base_url` in `/etc/msp-align/config.php` is the address clients will use (the installer sets it); invite links are built from it. Then open a client → **Client portal** → **Invite user**.
+10. Optional: **client portal.** Make sure `base_url` in `/etc/msp-align/config.php` is the address clients will use (the installer sets it); invite links are built from it. Then open a client → **Setup → Client portal** → **Invite user**.
 
 ## Updating
 

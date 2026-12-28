@@ -5,8 +5,8 @@ can try all of this before connecting anything). The [home page](https://mspalig
 
 ## Dashboard
 
-What needs attention across every client: failed backups, missed service levels, hardware past end of life, renewals
-and decisions waiting on a client. Each line goes straight to the fix.
+The most pressing things across every client, then backups, lifecycle, meetings and money at a glance, each client's
+health, and the three-year plan. Each line goes straight to the fix.
 
 ![The dashboard](screenshots/dashboard.png)
 
@@ -14,9 +14,23 @@ Each person picks **light, dark or match my computer** under Account.
 
 ![The dashboard in dark mode](screenshots/dashboard-dark.png)
 
+## The work list
+
+**To do** holds everything waiting on your team: what Align finds, and the action items you add. Each has an owner (the
+client's vCIO until you give it to someone) and can be snoozed.
+
+![The To do list](screenshots/todo.png)
+
+## Find anything
+
+**Ctrl K** (⌘ K on a Mac) finds any client, device, contact, license, page or setting, and starts things such as a new project.
+
+![Find anything, with a client and its devices found](screenshots/find.png)
+
 ## A client
 
-The client overview: the planning checklist, lifecycle numbers, the three-year plan, meetings and backups.
+The client overview: the planning checklist, lifecycle numbers, the three-year plan, health, meetings and backups. The menu
+groups the client's pages into six areas.
 
 ![A client's overview](screenshots/client-overview.png)
 
@@ -78,6 +92,15 @@ Every computer, server and network device with its age, end of life and status, 
 
 ![One device](screenshots/device.png)
 
+Across every client, sort by any column, save your own views, and open a row beside the list to change its replacement
+quarter or type without losing your place.
+
+![A device open in the side panel, beside the list](screenshots/side-panel.png)
+
+On a phone, each row is a card.
+
+![Devices on a phone](screenshots/phone-devices.png)
+
 ### Licensing
 
 Licenses from your PSA with prices, billing cycles and renewal dates kept in MSP Align.
@@ -96,6 +119,13 @@ Business reviews and internal prep meetings on a cadence per client, with calend
 
 ![A client's meetings](screenshots/meetings.png)
 
+Each meeting has three stages: **Prepare**, **Run** and **Wrap up**. While it runs, the agenda and notes sit beside the
+projects waiting for a decision and the action items.
+
+![A business review being run](screenshots/meeting.png)
+
+![The same meeting on a phone](screenshots/phone-meeting.png)
+
 ## Reports
 
 Printable, client-ready reports (Print → Save as PDF): the business review pack, service levels, assets and lifecycle,
@@ -103,11 +133,9 @@ backup and recovery, the roadmap, the budget and policies, plus CSV exports.
 
 ![A printed three-year roadmap](screenshots/report-roadmap.png)
 
-## To do and integrations
+## Integrations
 
-**To do** lists the setup and upkeep waiting on your team; **Integrations** shows each connected tool and its status.
-
-![The To do list](screenshots/todo.png)
+Each tool Align can connect to, and its status once connected.
 
 ![Integrations](screenshots/integrations.png)
 
