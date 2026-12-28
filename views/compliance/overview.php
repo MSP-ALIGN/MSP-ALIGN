@@ -66,7 +66,7 @@ $unassigned = array_filter($clients, fn($c) => empty($assigned[$c['id']]));
     </table>
   </div>
   <?php if ($unassigned): ?>
-    <div class="card-footer small text-muted"><?= count($unassigned) ?> client(s) have no framework:
+    <div class="card-footer small text-muted"><?= count($unassigned) ?> <?= count($unassigned) === 1 ? 'client has' : 'clients have' ?> no framework:
       <?= implode(', ', array_map(fn($c) => '<a href="/clients/' . (int) $c['id'] . '/compliance">' . e($c['name']) . '</a>', array_slice(array_values($unassigned), 0, 25))) ?><?= count($unassigned) > 25 ? '…' : '' ?>
     </div>
   <?php endif; ?>

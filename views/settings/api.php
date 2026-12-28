@@ -7,8 +7,7 @@ use Align\Api\Keys;
  * Security: a new key's token is shown here once (the controller drops it from the session); afterwards only its
  * prefix. Request log fields (path, IP, request id) come from API callers and are escaped.
  */
-$tab = 'api';
-require __DIR__ . '/_tabs.php';
+echo \Align\View::fetch('settings/_tabs', ['tab' => 'api']); // on its own: its variables aren't this page's
 $stateBadge = ['active' => ['Active', 'success'], 'expiring' => ['Expires soon', 'warning'], 'expired' => ['Expired', 'secondary'], 'revoked' => ['Revoked', 'secondary'], 'owner_inactive' => ['Stopped: creator disabled', 'danger']];
 $scopeSummary = function (array $k): string {
     $s = $k['scope_list'];
@@ -40,7 +39,7 @@ $scopeSummary = function (array $k): string {
 <div class="row">
   <div class="col-xl-8">
     <div class="card card-dark">
-      <div class="card-header py-2 d-flex align-items-center"><h3 class="card-title mt-1 me-auto"><i class="fas fa-fw fa-code me-2"></i>REST API</h3>
+      <div id="rest-api" class="card-header py-2 d-flex align-items-center"><h3 class="card-title mt-1 me-auto"><i class="fas fa-fw fa-code me-2"></i>REST API</h3>
         <form method="post" action="/settings/api/toggle" class="d-inline"><?= csrf_field() ?><input type="hidden" name="enabled" value="<?= $enabled ? '0' : '1' ?>">
           <button class="btn btn-sm <?= $enabled ? 'btn-default' : 'btn-success' ?>"<?= $enabled ? ' data-confirm="' . e('Turn off the API? ' . (count($keys) ? 'All ' . count($keys) . ' key' . (count($keys) === 1 ? '' : 's') . ' stop working until you turn it back on: anything using them (n8n, scripts, agents) will fail.' : 'Nothing can use it until you turn it back on.')) . '" data-confirm-ok="Turn off"' : '' ?>><i class="fas fa-power-off me-1"></i><?= $enabled ? 'Turn off' : 'Turn on' ?></button></form></div>
       <div class="card-body">
@@ -69,7 +68,7 @@ $scopeSummary = function (array $k): string {
   </div>
 </div>
 
-<div class="card card-dark">
+<div id="api-keys" class="card card-dark">
   <div class="card-header py-2 d-flex align-items-center"><h3 class="card-title mt-1 me-auto"><i class="fas fa-fw fa-key me-2"></i>API keys (<?= count($keys) ?>)</h3>
     <button class="btn btn-sm btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#api-create" aria-expanded="<?= query('new') === '1' ? 'true' : 'false' ?>"><i class="fas fa-plus me-1"></i>New API key</button></div>
   <div class="collapse<?= query('new') === '1' || (!$keys && $enabled) ? ' show' : '' ?>" id="api-create">

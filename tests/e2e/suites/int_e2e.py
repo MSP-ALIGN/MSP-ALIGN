@@ -66,7 +66,7 @@ r=st.post(B+"/settings",data=F)
 ok(q("select value from settings where name='lifespan_desktop'")[0]["value"]=="6" and q("select value from settings where name='warranty_recheck_days'")[0]["value"]=="45" and q("select value from settings where name='company_name'")[0]["value"]=="Example MSP Group" and r.url.endswith("/settings/planning"),"planning save, back on planning tab")
 F["lifespan_desktop"]=lif; st.post(B+"/settings",data=F)
 for p in ["/settings/os","/settings/branding","/settings/system","/settings/notifications","/settings/notifications/log"]:
-    t=st.get(B+p).text; ok('class="nav-tabs' in t.replace('nav nav-tabs','class="nav-tabs') and not errs(t),p+" has settings tabs")
+    t=st.get(B+p).text; ok('class="settings-nav"' in t and not errs(t),p+" has the Settings list")
 
 # ---- notifications page saves schedule + meeting options
 F=f2(st,"/settings/notifications"); F["notif_digest_hour"]="6"; F["mail_meeting_mode"]="ics"

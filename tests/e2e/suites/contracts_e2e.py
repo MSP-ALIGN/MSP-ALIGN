@@ -39,7 +39,7 @@ viewer = login("viewer@example.com", "ViewerPassword123!")
 t = a.get(B + "/").text
 ok("ONBOARDING" in t and 'href="/contracts"' in t and 'href="/onboarding"' in t, "the menu has an Onboarding section with Contracts and New clients")
 t = a.get(B + "/settings").text
-ok('href="/settings/onboarding"' not in t.split('settings-tabs')[1].split('</ul>')[0], "the welcome email moved out of the Settings tabs")
+ok('href="/settings/onboarding"' not in t.split('id="settings-pages"')[1].split('</nav>')[0], "the welcome email moved out of the Settings tabs")
 t = a.get(B + "/settings/onboarding").text
 ok(not errs(t) and "Welcome email &amp; guide" in t and 'href="/onboarding"' in t and "nav-tabs group-tabs" in t, "Welcome email & guide is a tab under New clients")
 ok("ONBOARDING" not in viewer.get(B + "/").text and viewer.get(B + "/contracts").status_code == 403, "viewers don't see contracts")

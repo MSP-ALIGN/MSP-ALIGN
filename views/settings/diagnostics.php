@@ -6,8 +6,7 @@
  */
 use Align\System\Diagnostics;
 
-$tab = 'diagnostics';
-require __DIR__ . '/_tabs.php';
+echo \Align\View::fetch('settings/_tabs', ['tab' => 'diagnostics']); // on its own: its variables aren't this page's
 // How each status looks: icon, color and words for the summary tiles
 $look = [
     'ok' => ['fa-circle-check', 'success', 'Healthy'],

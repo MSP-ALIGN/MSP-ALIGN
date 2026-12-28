@@ -620,6 +620,7 @@ final class EmailController
             'meetings_due' => Notify::meetingsDigest(null),
             'lifecycle' => Notify::lifecycleDigest(null),
             'weekly_digest' => Notify::weeklyDigest(null),
+            'work_today' => Notify::workDigest(Auth::user()), // 2.52.0 (their own)
             default => false,
         };
         if ($mail === false) {
@@ -636,7 +637,7 @@ final class EmailController
     public static function sendDigest(string $key): void
     {
         Auth::requireRole('admin');
-        if (!in_array($key, ['backup_digest', 'renewals', 'meetings_due', 'lifecycle', 'weekly_digest'], true)) {
+        if (!in_array($key, ['backup_digest', 'renewals', 'meetings_due', 'lifecycle', 'weekly_digest', 'work_today'], true)) {
             http_response_code(404);
             exit;
         }

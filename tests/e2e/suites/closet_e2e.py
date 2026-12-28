@@ -89,7 +89,7 @@ r = st.post(B + f"/closet/items/{HS}/checkout", data={"_csrf": csrf(st, f"/close
 co = q("select * from closet_checkouts where item_id=%s and in_at is null", HS)
 ok("Checked out" in flash(r.text) and qty("USB headset") == 1 and co and co[0]["person"] == CT1["name"] and co[0]["quantity"] == 3, "checked out 3 to a contact: 1 left on the shelf")
 t = text(tech.get(B + "/todo").text)
-ok("overdue at Cedar Ridge" in t and "running low at Cedar Ridge" in t, "the overdue checkout and the low stock are on the To do list")
+ok(re.search(r"overdue\s*·\s*Cedar Ridge", t) and re.search(r"running low\s*·\s*Cedar Ridge", t), "the overdue checkout and the low stock are on the To do list")
 r = st.post(B + f"/closet/items/{HS}", data={"_csrf": csrf(st, f"/closet/items/{HS}"), "action": "retire"})
 ok("still checked out" in flash(r.text) and q("select retired_at from closet_items where id=%s", HS)[0]["retired_at"] is None, "an item with some out can't be retired")
 st.post(B + f"/closet/checkouts/{co[0]['id']}/checkin", data={"_csrf": csrf(st, f"/closet/items/{HS}"), "outcome": "used", "back": f"/closet/items/{HS}"})

@@ -78,6 +78,18 @@ final class Plan
         return self::$cache = $out;
     }
 
+    /**
+     * 2.51.0 The quarters as the roadmap pages show them: those already over apart (they're folded away), then the rest
+     * in rows of four from the current one, so what's next comes first even late in the year.
+     * @param array $quarters quarters() or the plan's, in order
+     * @return array{past:list<array>,rows:list<list<array>>}
+     */
+    public static function rows(array $quarters): array
+    {
+        $past = array_values(array_filter($quarters, fn($q) => $q['past']));
+        return ['past' => $past, 'rows' => array_chunk(array_values(array_filter($quarters, fn($q) => !$q['past'])), 4)];
+    }
+
     /** Index of the quarter containing today (0 when the plan starts next year, Settings plan_start = next). */
     public static function currentIndex(): int
     {

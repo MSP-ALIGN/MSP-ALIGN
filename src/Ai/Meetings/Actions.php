@@ -20,7 +20,7 @@ use Align\Roadmap\Roadmap;
  * 2.31.0 Nothing from the notes is written where the client portal shows it (a project's description): quotes and
  * comments stay on the review page, in the audit log and in the staff-only decision comment.
  *
- * Row: id (n<i> new item, d<item id> decision, f follow-up), kind (new_item, decision, follow_up), what, value,
+ * Row: id (n<i> new item, d<item id> decision, a<i> action item (2.53.0), f follow-up), kind (new_item, decision, action_item, follow_up), what, value,
  * quote, checked, flag, locked (why it can't be applied, or null), and what applying needs (item, set, decision).
  * Rows are worked out again from the stored result and the roadmap as it is now when they're applied.
  *
@@ -65,11 +65,13 @@ Answer with one JSON object only, no other text:
 {
   "new_items": [{"title": string, "category": one of the categories, "target_quarter": "YYYY-MM-DD" (a quarter start from the list)|null, "cost": number|null, "recurring_monthly": number|null, "priority": "critical|high|medium|low", "description": string|null, "quote": "the exact words from the notes"}],
   "decisions": [{"item": the id of an open item from the list, "decision": "approved|declined|deferred", "comment": string|null, "quote": "the exact words from the notes"}],
+  "action_items": [{"title": string, "due": "YYYY-MM-DD"|null, "quote": "the exact words from the notes"}],
   "follow_up": {"date": "YYYY-MM-DD", "title": string, "quote": "the exact words from the notes"}|null
 }
 
 - new_items: projects or purchases the notes say should be planned or proposed, that aren't already in the open items list. cost: one-time cost; recurring_monthly: monthly cost.
 - decisions: only for items in the open items list marked (Proposed), by their id, when the notes say the client approved, declined or deferred (postponed) it.
+- action_items: small tasks the notes say the provider's own staff will do (send a quote, look something up, call someone), that aren't projects, decisions or the follow-up meeting. Start the title with a verb. due: only when the notes give a day.
 - follow_up: a follow-up meeting the notes agree on, with its date.
 - quote: copy the words from the notes (up to 200 characters) so a person can check it.
 TXT;
@@ -107,8 +109,8 @@ TXT;
         }
         // decisions only for the items still waiting for the client (the others are listed so AI doesn't suggest them again)
         $result = self::clean($json, array_map(fn($i) => (int) $i['id'], array_filter($open, fn($i) => $i['status'] === 'proposed')), array_column($quarters, 'start'));
-        if (!$result['new_items'] && !$result['decisions'] && !$result['follow_up']) {
-            throw new \InvalidArgumentException('AI found no new projects, decisions or follow-up meeting in these notes.');
+        if (!$result['new_items'] && !$result['decisions'] && !$result['action_items'] && !$result['follow_up']) {
+            throw new \InvalidArgumentException('AI found no new projects, decisions, action items or follow-up meeting in these notes.');
         }
         $u = Auth::user();
         return DB::insert('ai_meeting_actions', ['meeting_id' => (int) $m['id'], 'client_id' => (int) $client['id'], 'result' => json_encode($result, JSON_UNESCAPED_UNICODE),
@@ -132,11 +134,11 @@ TXT;
      * Only the expected fields, each checked (see the class comment). $openIds: the ids sent as open items;
      * $quarters: the quarter start dates sent. A decision for any other id, or with an unknown decision, is dropped;
      * an unknown category, priority or quarter falls back to the form's default (project, medium, none).
-     * @return array{new_items: list<array>, decisions: list<array>, follow_up: ?array}
+     * @return array{new_items: list<array>, decisions: list<array>, action_items: list<array>, follow_up: ?array}
      */
     public static function clean(array $j, array $openIds, array $quarters): array
     {
-        $out = ['new_items' => [], 'decisions' => [], 'follow_up' => null];
+        $out = ['new_items' => [], 'decisions' => [], 'action_items' => [], 'follow_up' => null];
         $num = function (mixed $v, float $max): ?float {
             if (is_string($v) && is_numeric(trim($v))) {
                 $v = (float) trim($v);
@@ -174,6 +176,16 @@ TXT;
             $seen[$item] = true;
             $out['decisions'][] = ['item' => $item, 'decision' => $decision, 'comment' => Extract::str($d['comment'] ?? null, 500), 'quote' => Extract::str($d['quote'] ?? null, 200)];
         }
+        $said = [];
+        foreach (array_slice(is_array($j['action_items'] ?? null) ? array_values($j['action_items']) : [], 0, self::MAX_ITEMS) as $t) { // 2.53.0
+            $title = is_array($t) ? Extract::str($t['title'] ?? null, 255) : null;
+            if ($title === null || isset($said[mb_strtolower($title)])) {
+                continue;
+            }
+            $said[mb_strtolower($title)] = true;
+            $due = Extract::date($t['due'] ?? null);
+            $out['action_items'][] = ['title' => $title, 'due' => $due !== null && $due >= date('Y-m-d', strtotime('-1 year')) && $due <= date('Y-m-d', strtotime('+2 years')) ? $due : null, 'quote' => Extract::str($t['quote'] ?? null, 200)];
+        }
         $f = $j['follow_up'] ?? null;
         $date = is_array($f) ? Extract::date($f['date'] ?? null) : null;
         if ($date !== null && $date >= date('Y-m-d') && $date <= date('Y-m-d', strtotime('+2 years'))) {
@@ -190,7 +202,7 @@ TXT;
             return null;
         }
         $res = json_decode((string) $r['result'], true);
-        $r['result'] = (is_array($res) ? $res : []) + ['new_items' => [], 'decisions' => [], 'follow_up' => null];
+        $r['result'] = (is_array($res) ? $res : []) + ['new_items' => [], 'decisions' => [], 'action_items' => [], 'follow_up' => null];
         return $r;
     }
 
@@ -250,6 +262,15 @@ TXT;
             $rows[] = ['id' => "d$id", 'kind' => 'decision', 'what' => $it['title'] ?? ('Project #' . $id), 'current' => $it ? (Roadmap::STATUSES[$it['status']][0] ?? $it['status']) : null,
                 'value' => $dec[0] . ($d['comment'] ? ': ' . $d['comment'] : ''), 'quote' => $d['quote'], 'checked' => $locked === null, 'flag' => null, 'locked' => $locked,
                 'item' => $id, 'decision' => $d['decision'], 'comment' => $d['comment']];
+        }
+        $have = array_flip(array_map(fn($r) => mb_strtolower($r['title']), DB::all('SELECT title FROM action_items WHERE client_id = ? AND done_at IS NULL', [$cid])));
+        foreach ($res['action_items'] as $i => $t) { // 2.53.0
+            if (!is_array($t) || !is_string($t['title'] ?? null)) {
+                continue;
+            }
+            $dup = isset($have[mb_strtolower($t['title'])]);
+            $rows[] = ['id' => "a$i", 'kind' => 'action_item', 'what' => $t['title'], 'value' => $t['due'] ? 'Due ' . \Align\Fmt::date($t['due']) : 'No due date', 'quote' => $t['quote'] ?? null,
+                'checked' => !$dup, 'flag' => $dup ? 'Already on To do for this client' : null, 'locked' => null, 'set' => $t];
         }
         $f = $res['follow_up'];
         if (is_array($f) && is_string($f['date'] ?? null)) {

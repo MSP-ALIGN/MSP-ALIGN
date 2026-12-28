@@ -15,9 +15,9 @@ $isDate = $base && !$base['meeting_id']; // compared with a date rather than a r
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h1 class="h4 mb-0 me-auto"><i class="fas fa-clock-rotate-left text-secondary me-2"></i>Since last QBR</h1>
   <?php // The picker: completed reviews ("from dates" when no figures were saved) or A date…; app.js shows the date box and submits on change ?>
-  <form method="get" action="/clients/<?= $cid ?>/changes" class="d-flex flex-wrap align-items-center gap-2" id="ch-pick">
+  <form method="get" action="/clients/<?= $cid ?>/changes" class="d-flex flex-wrap align-items-center gap-2 mw-100" id="ch-pick">
     <label class="small text-muted" for="ch-since">Compare with</label>
-    <select class="form-select form-select-sm w-auto" name="since" id="ch-since" data-ch-since>
+    <select class="form-select form-select-sm w-auto mw-100" name="since" id="ch-since" data-ch-since>
       <?php foreach ($baselines as $bl): ?>
         <option value="<?= e($bl['key']) ?>"<?= $base && $base['key'] === $bl['key'] ? ' selected' : '' ?>><?= e($bl['label']) ?><?= $bl['exact'] ? '' : ' (from dates)' ?></option>
       <?php endforeach; ?>

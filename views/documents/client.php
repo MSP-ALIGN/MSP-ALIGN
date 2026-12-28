@@ -4,6 +4,7 @@ use Align\Auth;
 require __DIR__ . '/../partials/client_header.php';
 $canFacts = Auth::can('tech');
 ?>
+<h1 class="h4 mb-3"><i class="fas fa-fw fa-file-lines text-secondary me-1"></i>Documents</h1><?php // 2.51.0 the page's title first; the list below keeps its count ?>
 <?php if ($overview): /* 2.41.0 Documents overview: every document the client's frameworks require, and what to do next */
   $todo = \Align\Docs\Overview::todo($overview); ?>
 <div class="card card-dark" id="doc-overview">
@@ -47,7 +48,7 @@ $canFacts = Auth::can('tech');
 <?php endif; ?>
 <div class="card card-dark">
   <div class="card-header py-2">
-    <h1 class="card-title mt-2"><i class="fas fa-fw fa-file-lines me-2"></i>Documents <span class="badge text-bg-light ms-1"><?= count($docs) ?></span></h1>
+    <h2 class="card-title mt-2 h3"><i class="fas fa-fw fa-file-lines me-2"></i>All documents <span class="badge text-bg-light ms-1"><?= count($docs) ?></span></h2>
     <div class="card-tools d-flex">
       <input type="search" class="form-control form-control-sm me-2 filter-input" data-filter-table="doc-table" placeholder="Filter…">
       <a class="btn btn-sm btn-default me-2" href="?status=<?= $status === 'all' ? '' : 'all' ?>"><?= $status === 'all' ? 'Hide archived' : 'Show archived' ?></a>

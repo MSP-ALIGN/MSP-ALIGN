@@ -345,7 +345,7 @@ final class ClientController
         // 2.2.1: the entry names the clients (it listed only their ids, which mean nothing once a client is deleted)
         $names = array_column(DB::all("SELECT name FROM clients WHERE id IN ($in) ORDER BY name", $ids), 'name');
         Audit::log('client.bulk_' . $action, "$n client(s): " . mb_strimwidth(implode(', ', $names), 0, 1000, '…'));
-        flash('success', $action === 'exclude' ? "Removed $n client(s) from planning." : "Restored $n client(s) to planning.");
+        flash('success', $action === 'exclude' ? "Removed $n client" . ($n === 1 ? '' : 's') . ' from planning.' : "Restored $n client" . ($n === 1 ? '' : 's') . ' to planning.');
         redirect('/clients' . ($action === 'restore' ? '?view=removed' : ''));
     }
 
@@ -458,8 +458,9 @@ final class ClientController
     /** A client's Devices & assets list (search, view, Type and the Filters panel; 100 rows at a time). Any staff role; the view is audited. */
     public static function devices(int $id): void
     {
-        Auth::require();
+        $u = Auth::require();
         $client = self::load($id);
+        $views = \Align\Lists\Views::page((int) $u['id'], 'client-devices', "/clients/$id/devices"); // 2.54.0 (a default view redirects)
         Audit::access('devices', "#$id {$client['name']}");
         $all = (new Lifecycle())->devices($id);
         $filter = query('filter') === 'itflow' ? 'psa' : query('filter'); // itflow: links saved before 1.28
@@ -472,12 +473,18 @@ final class ClientController
         // $base (view, Type, search) is what the panel counts from; $rows adds the panel's filters for the list
         $base = \Align\Paging::search(self::filter($all, $filter, $class), $q, self::DEVICE_SEARCH);
         $rows = \Align\Lifecycle\DeviceFilters::apply($base, $f, $backupMap);
+        $sort = \Align\Lists\Sort::from(\Align\Lists\Sort::DEVICES); // 2.54.0
+        if ($sort !== '') {
+            $rows = \Align\Lists\Sort::devices($rows, $sort, $backupMap);
+        }
         $limit = \Align\Paging::limit();
         View::render('clients/devices', [
             'title' => $client['name'] . ' · Devices',
             'nav' => 'clients',
             'client' => $client,
             'clientNav' => 'devices',
+            'sort' => $sort,
+            'views' => $views,
             'devices' => array_slice($rows, 0, $limit),
             'matched' => count($rows),
             'limit' => $limit,
@@ -504,6 +511,9 @@ final class ClientController
         $filter = query('filter') === 'itflow' ? 'psa' : query('filter');
         $devices = \Align\Paging::search(self::filter(\Align\Lifecycle\DeviceFilters::apply($devices, \Align\Lifecycle\DeviceFilters::tidy(\Align\Lifecycle\DeviceFilters::fromQuery(), $devices), \Align\Backup\Backup::deviceMap(null, $id)),
             $filter, query('class')), \Align\Paging::q(), self::DEVICE_SEARCH);
+        if (($sort = \Align\Lists\Sort::from(\Align\Lists\Sort::DEVICES)) !== '') { // 2.54.0 in the list's order
+            $devices = \Align\Lists\Sort::devices($devices, $sort, ltrim($sort, '-') === 'backup' ? \Align\Backup\Backup::deviceMap(null, $id) : []);
+        }
         Audit::log('client.export', $client['name'] . ' (' . count($devices) . ' devices)');
         self::csv($devices, preg_replace('/[^A-Za-z0-9]+/', '-', $client['name']) . '-lifecycle-' . date('Y-m-d') . '.csv');
     }

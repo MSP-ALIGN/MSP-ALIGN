@@ -1,7 +1,7 @@
 <?php
 /**
- * 2.31.0 Review the actions AI found in a meeting's notes: new roadmap items, decisions on the client's open items
- * and a follow-up meeting, each with the words from the notes and a tick box. Apply changes only what is ticked.
+ * 2.31.0 Review the actions AI found in a meeting's notes: new roadmap items, decisions on the client's open items,
+ * action items (2.53.0) and a follow-up meeting, each with the words from the notes and a tick box. Apply changes only what is ticked.
  * @var array $client, $m (the meeting), $a (Actions::load), $rows (Actions::rows; empty once applied or discarded)
  * Security: everything from AI or the notes (titles, values, comments, quotes) is escaped; locked rows' boxes are
  * disabled (ApplyActions works the rows out again and skips locked ones anyway).
@@ -11,6 +11,7 @@ $mid = (int) $m['id'];
 $groups = [
     'New roadmap items' => array_values(array_filter($rows, fn($x) => $x['kind'] === 'new_item')),
     'Decisions' => array_values(array_filter($rows, fn($x) => $x['kind'] === 'decision')),
+    'Action items' => array_values(array_filter($rows, fn($x) => $x['kind'] === 'action_item')), // 2.53.0
     'Follow-up meeting' => array_values(array_filter($rows, fn($x) => $x['kind'] === 'follow_up')),
 ];
 ?>
@@ -51,6 +52,7 @@ $groups = [
           </tbody>
         </table>
       </div>
+      <?php if ($title === 'Action items'): ?><div class="card-footer small text-muted py-2">They go on To do with no owner, so they're the client's vCIO's until you give them to someone. Clients never see them.</div><?php endif; ?>
       <?php if ($title === 'Follow-up meeting'): ?><div class="card-footer small text-muted py-2">It's scheduled at the same time of day and length as this meeting. <?= e(\Align\Ai\Meetings\ApplyActions::NOTHING_SENT) ?></div><?php endif; ?>
     </div>
   <?php endforeach; ?>

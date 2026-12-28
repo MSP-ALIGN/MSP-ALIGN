@@ -4,19 +4,21 @@
  * @var string $base (list path); string $filter; string $class; string $q; bool $bkOn; ?string $export (CSV link); ?array $counts (by view key)
  * @var array $keep query parameters every link keeps (the client picked on the all-clients list); string[] $extraMenus HTML before Type
  * @var array $dfilters active Filters panel values (DeviceFilters::fromQuery); array $dopts its choices (DeviceFilters::options)
+ * @var ?string $sort (?sort=), ?array $saved (My views, Lists\Views::page; $views is the tabs), ?bool $showClient (2.54.0)
  * $filter, $class, $q and $dfilters come from the query string: they only go into escaped, URL-encoded links, form
  * values and comparisons. 2.2.2: the Filters button opens a panel (a GET form, no script); active filters show as
  * chips that each remove one.
  */
 use Align\Lifecycle\DeviceFilters;
 use Align\Lifecycle\Lifecycle;
+use Align\Lists\Sort;
 
 $views = ['' => 'All', 'attention' => 'Needs attention', 'replace' => 'Replace / plan', 'os' => 'OS support', 'warranty' => 'Warranty', 'stale' => 'Stale', 'unassigned' => 'Unassigned'];
 $more = ['virtual' => 'Virtual', ...(psa_on() ? ['psa' => 'From ' . psa_name()] : []), 'manual' => 'Added by hand', 'noplan' => 'No in-service date',
     // 2.48.0 RMM devices whose PSA asset was retired (ClientController::psaRetired)
     ...(psa_on() ? ['psaretired' => 'Retired in ' . psa_name() . ', still in ' . \Align\Providers\Providers::rmmNames()] : [])];
 $counts = $counts ?? [];
-$keep = $keep ?? [];
+$keep = ($keep ?? []) + ['sort' => $sort ?? '', 'view' => $saved['keep'] ?? '']; // 2.54.0
 $df = $dfilters ?? [];
 $dopts = $dopts ?? [];
 // Every link here (tabs, Type, More, chips) keeps the client, view, Type, search and Filters panel values; $over
@@ -37,7 +39,7 @@ $menu = function (string $label, array $items, string $param, string $current, s
 };
 $optCols = ['type' => 'Type', ...($bkOn ? ['backup' => 'Backup'] : []), 'serial' => 'Serial', 'warranty' => 'Warranty', 'cost' => 'Est. cost'];
 $colsMenu = '<div class="btn-group"><button class="btn btn-sm btn-default dropdown-toggle" data-bs-toggle="dropdown"><i class="fas fa-table-columns me-1"></i>Columns</button>'
-    . '<div class="dropdown-menu dropdown-menu-end px-3 py-2" data-columns="device-table"><div class="small text-muted mb-1">Also show</div>';
+    . '<div class="dropdown-menu dropdown-menu-end px-3 py-2" data-columns="device-table"' . (isset($saved['current']['cols']) ? ' data-cols="' . e($saved['current']['cols']) . '" data-view-id="' . (int) $saved['current']['id'] . '"' : '') . '><div class="small text-muted mb-1">Also show</div>';
 foreach ($optCols as $k => $l) {
     $colsMenu .= '<div class="form-check "><input type="checkbox" class="form-check-input" id="col-' . $k . '" data-col="' . $k . '"><label class="form-check-label fw-normal" for="col-' . $k . '">' . e($l) . '</label></div>';
 }
@@ -46,6 +48,8 @@ $colsMenu .= '</div></div>';
 $filtersBtn = $dopts || $df ? '<button type="button" class="btn btn-sm ' . ($df ? 'btn-secondary' : 'btn-default') . '" data-bs-toggle="collapse" data-bs-target="#device-filters" aria-expanded="false" aria-controls="device-filters">'
     . '<i class="fas fa-filter me-1"></i>Filters' . ($df ? ' <span class="badge text-bg-light ms-1">' . count($df) . '</span>' : '') . '</button>' : '';
 $menus = [
+    ...(isset($saved) ? [\Align\View::fetch('lists/_menu', ['views' => $saved])] : []), // 2.54.0
+    ...(isset($sort) ? [\Align\Lists\Sort::menu(array_diff_key(Sort::DEVICES, ($showClient ?? false) ? [] : ['client' => 1], $bkOn ? [] : ['backup' => 1]), $sort)] : []),
     ...($extraMenus ?? []),
     ...($filtersBtn !== '' ? [$filtersBtn] : []),
     $menu('Type', Lifecycle::CLASSES, 'class', $class, 'All types'),

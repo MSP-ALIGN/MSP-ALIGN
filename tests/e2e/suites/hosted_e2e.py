@@ -31,7 +31,7 @@ ok("PC-0040" in st.get(B+"/mapping/backups?show=sorted").text and "INT-VM-001" i
 side=st.get(B+"/").text
 mp=st.get(B+"/mapping").text; td=H.unescape(st.get(B+"/todo").text)
 ok('href="/mapping/backups"' in mp and re.search(r'Hosted backups <span class="badge text-bg-warning">622</span>',mp) and "622 hosted backup machines to match" in td,"Integrations tabs: Hosted backups with the unmatched count; To do lists them")
-ok("622 machines on your backup server not matched to a client" in H.unescape(side),"dashboard Needs attention flags unmatched hosted machines")
+ok(td.count('data-todo="hosted"')==1 and "machines on your backup server not matched" not in td,"and once: Needs attention's own line for them is the same item (2.52.0)")
 # client page claim card: law firm (client 3) gets HPLG suggested first
 ok("claim them on" in st.get(B+"/clients/3/backups").text,"the client Backups page points to Connectors for unmatched machines (2.16.0)")
 law0=st.get(B+"/clients/3/connectors").text
@@ -65,7 +65,7 @@ ok(not q("select 1 from backup_assignments"),"bulk back to automatic clears them
 jobs={"job[j-0102]":"3","job[j-0001]":"none","job[j-0100]":"auto","job[j-0101]":"auto"}
 data={"_csrf":csrf(st,"/mapping/backups"),**jobs,"wl[vm:int-7]":"1"}
 r=st.post(B+"/mapping/backups",data=data)
-ok("Saved 3 change(s)" in r.text,"save reports the changes and the new sorting")
+ok("Saved 3 changes." in r.text,"save reports the changes and the new sorting")
 w={r["name"]:r for r in q("select name,client_id,client_how from backup_workloads where name in ('HPLG-DC01','HPLG-FS01','INT-VM-001','INT-VM-007')")}
 ok(w["HPLG-DC01"]["client_id"]==3 and w["HPLG-DC01"]["client_how"]=="job" and w["HPLG-FS01"]["client_id"]==3,"job assigned by hand: its machines go to that client")
 ok(w["INT-VM-001"]["client_id"] is None and w["INT-VM-001"]["client_how"]=="job","internal job marked ours: machines are ours, not unmatched")

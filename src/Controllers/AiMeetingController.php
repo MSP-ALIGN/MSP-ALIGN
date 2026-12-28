@@ -100,12 +100,12 @@ final class AiMeetingController
 
     // ---- Meeting agenda
 
-    /** Drafts an agenda with AI and shows it on the meeting page next to the current one. Techs and admins; audited. */
+    /** Drafts an agenda with AI and shows it in the meeting page's agenda box, not saved. Techs and admins; audited. */
     public static function agenda(int $id): void
     {
         Auth::requireRole('tech');
         [$m, $client] = self::meeting($id);
-        $back = "/meetings/$id";
+        $back = "/meetings/$id?stage=prepare";
         if (!Ai::usable('meetings')) {
             flash('error', self::why('meetings') ?? 'AI isn\'t available.');
             redirect($back);
@@ -120,7 +120,7 @@ final class AiMeetingController
         }
         $_SESSION['ai_agenda'] = [$id => $text];
         Audit::log('ai.meeting_agenda', "{$client['name']}: {$m['title']}: agenda drafted");
-        flash('success', 'AI drafted an agenda. Check it next to the current one, then press Use.');
+        flash('success', 'AI drafted an agenda. Check it in the box, then press Use.');
         redirect($back . '#ai-agenda');
     }
 
@@ -131,7 +131,7 @@ final class AiMeetingController
     {
         Auth::requireRole('tech');
         [$m, $client] = self::meeting($id);
-        $back = "/meetings/$id";
+        $back = "/meetings/$id?stage=wrap";
         if (!Ai::usable('meetings')) {
             flash('error', self::why('meetings') ?? 'AI isn\'t available.');
             redirect($back);
@@ -171,7 +171,7 @@ final class AiMeetingController
         Auth::requireRole('tech');
         [$m, $client] = self::meeting($id);
         $a = Actions::load($aid, $id);
-        $back = "/meetings/$id";
+        $back = "/meetings/$id?stage=wrap";
         if (!$a) {
             redirect($back);
         }

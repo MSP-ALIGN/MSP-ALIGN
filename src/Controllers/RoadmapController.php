@@ -135,8 +135,7 @@ final class RoadmapController
     }
 
     /**
-     * Saves or deletes a project of the client in the URL. Techs and admins. A project whose devices went into another
-     * live project meanwhile keeps its status (see DeviceProjects::conflicts), so no device is budgeted twice.
+     * Saves (ProjectEdit) or deletes a project of the client in the URL. Techs and admins.
      */
     public static function update(int $id, int $item): void
     {
@@ -153,30 +152,85 @@ final class RoadmapController
             redirect(self::back($id));
         }
         refuse_large_amounts(self::limits(), self::back($id));
-        $f = self::fields();
-        if ($f['title'] === '') {
-            $f['title'] = $row['title'];
-        }
-        $wasLive = \Align\Roadmap\DeviceProjects::isLive($item);
-        if (!$wasLive && $f['status'] !== 'declined' && ($taken = \Align\Roadmap\DeviceProjects::conflicts($item))) {
-            // its devices went into another project meanwhile: counting them twice would double the budget
-            $f['status'] = $row['status'];
-            Audit::log('roadmap.update', "{$client['name']}: {$f['title']} (kept {$row['status']}: " . implode(', ', $taken) . ' in another project)');
-            flash('warning', 'Saved, but kept as ' . $row['status'] . ': ' . implode(', ', $taken) . (count($taken) === 1 ? ' is' : ' are') . ' in another project now. Decline or delete that one first.');
-            $sets = implode(', ', array_map(fn($k) => "`$k` = ?", array_keys($f)));
-            DB::run("UPDATE roadmap_items SET $sets WHERE id = ?", [...array_values($f), $item]);
-            \Align\Roadmap\Roadmap::stampStatus($item);
-            redirect(self::back($id));
-        }
-        if ($f['target_quarter'] !== $row['target_quarter']) {
-            $f['ticket_snooze_until'] = null; // a new quarter: "Not yet" was for the old one (2.2.2)
-        }
-        $sets = implode(', ', array_map(fn($k) => "`$k` = ?", array_keys($f)));
-        DB::run("UPDATE roadmap_items SET $sets WHERE id = ?", [...array_values($f), $item]);
-        \Align\Roadmap\Roadmap::stampStatus($item); // 2.4.0: when it was finished, for "What changed"
-        Audit::log('roadmap.update', "{$client['name']}: {$f['title']}");
-        flash('success', 'Project saved.');
+        flash(...\Align\Roadmap\ProjectEdit::save($client, $row, self::fields()));
         redirect(self::back($id));
+    }
+
+    /** Project $id with its client's name, or null. */
+    private static function row(int $id): ?array
+    {
+        return DB::one('SELECT r.*, c.name AS client_name, c.psa_id AS client_psa_id FROM roadmap_items r JOIN clients c ON c.id = r.client_id WHERE r.id = ?', [$id]);
+    }
+
+    /** The values the side panel changes, as they are now. */
+    private static function panelValues(array $it): array
+    {
+        return array_intersect_key($it, ['title' => 1, 'status' => 1, 'priority' => 1, 'target_quarter' => 1, 'cost' => 1, 'recurring_monthly' => 1]);
+    }
+
+    /** The side panel for project $it: what it is, and a small form for techs and admins (2.54.0). $back: the list as it's looked at. */
+    private static function panelHtml(array $it, string $back): string
+    {
+        return View::fetch('projects/_panel', ['it' => $it, 'canEdit' => Auth::can('tech'), 'base' => \Align\Lists\Panel::base(self::panelValues($it)), 'back' => $back,
+            'devices' => \Align\Roadmap\DeviceProjects::devicesFor((int) $it['id'])]);
+    }
+
+    /** The project's row on Projects. $flat: the list is sorted, so it has a Quarter column. */
+    private static function rowHtml(array $it, string $back): string
+    {
+        $it['ticket_state'] = \Align\Roadmap\ProjectTickets::state($it, (string) $it['client_psa_id']);
+        $it['overdue'] = \Align\Controllers\ProjectController::overdue($it);
+        return View::fetch('projects/_row', ['it' => $it, 'canEdit' => Auth::can('tech'), 'back' => $back, 'flat' => post('flat') === '1']);
+    }
+
+    /** 2.54.0 A project's side panel on Projects. Any staff role. */
+    public static function panel(int $id): void
+    {
+        Auth::require();
+        $it = self::row($id);
+        \Align\Lists\Panel::html($it ? self::panelHtml($it, \Align\Security::safePath(query('back'), '/projects')) : null);
+    }
+
+    /**
+     * 2.54.0 Saves the side panel: title, status, priority, quarter and costs (the category and description stay). Techs
+     * and admins; saved and audited as the project's window does (ProjectEdit). Answers JSON with the row as it is now and
+     * the panel; 409 when someone changed one of these since it was opened.
+     */
+    public static function panelSave(int $id): void
+    {
+        Auth::requireRole('tech');
+        $back = \Align\Security::safePath(post('back'), '/projects');
+        // Checked and written under one lock, so two people saving at once can't both pass the check
+        [$code, $body] = DB::transaction(fn() => self::panelWrite($id));
+        if ($code === 409 || $code === 200) {
+            $now = self::row($id);
+            $body += ['panel' => self::panelHtml($now, $back), 'row' => self::rowHtml($now, $back)];
+        }
+        \Align\Lists\Panel::json($code, $body);
+    }
+
+    /** panelSave()'s check and write, inside its transaction. Returns [HTTP code, answer]. */
+    private static function panelWrite(int $id): array
+    {
+        DB::one('SELECT id FROM roadmap_items WHERE id = ? FOR UPDATE', [$id]);
+        $it = self::row($id);
+        if (!$it) {
+            return [404, ['error' => 'This project was deleted.']];
+        }
+        if (!hash_equals(\Align\Lists\Panel::base(self::panelValues($it)), post('base'))) {
+            return [409, ['error' => 'Someone else changed this project while you had it open, so nothing was saved.']];
+        }
+        $f = array_intersect_key(self::fields(), self::panelValues($it));
+        foreach (self::limits() as $k => [$label, $max]) {
+            if (post($k) !== '' && $f[$k] === null) {
+                return [422, ['error' => "$label must be a number from 0 to " . money_exact($max) . '.']];
+            }
+        }
+        if ($f['title'] === '' || !isset(Roadmap::STATUSES[post('status')], Roadmap::PRIORITIES[post('priority')]) || (post('target_quarter') !== '' && $f['target_quarter'] === null)) {
+            return [422, ['error' => $f['title'] === '' ? 'Give the project a name.' : 'Choose a status, a priority and a quarter from the lists.']];
+        }
+        [$tone, $said] = \Align\Roadmap\ProjectEdit::save(['name' => $it['client_name']], $it, $f);
+        return [200, ['message' => $said, 'tone' => $tone, 'changed' => true]];
     }
 
     /** Moves a project of the client in the URL to another quarter (roadmap drag and drop; JSON when asked). Techs and admins. */

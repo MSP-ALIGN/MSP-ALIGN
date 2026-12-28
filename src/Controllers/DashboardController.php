@@ -7,8 +7,8 @@ use Align\Auth;
 use Align\Compliance\Compliance;
 use Align\DB;
 use Align\Lifecycle\Lifecycle;
-use Align\Meetings\Meetings;
 use Align\View;
+use Align\Workflow\WorkList;
 
 /**
  * The home dashboard and saving each user's dashboard layout.
@@ -19,6 +19,9 @@ use Align\View;
  */
 final class DashboardController
 {
+    /** Work list items shown on the dashboard. */
+    private const FIRST = 5;
+
     /**
      * The dashboard (any staff role). New installs send admins to the setup wizard once per sign-in. Data for a card
      * the user has hidden is mostly not loaded. Devices are loaded once and grouped per client; the planning
@@ -53,15 +56,8 @@ final class DashboardController
         }
         usort($byClient, fn($a, $b) => [$b['replace'], $b['attention']] <=> [$a['replace'], $a['attention']]);
 
-        $cadence = Meetings::cadence();
         $names = array_column(DB::all('SELECT id, name FROM clients WHERE is_archived = 0 AND planning_excluded = 0'), 'name', 'id');
-        $overdue = [];
-        foreach ($cadence as $cid => $c) {
-            if ($c['overdue'] && isset($names[$cid])) {
-                $overdue[] = ['id' => $cid, 'name' => $names[$cid], 'last' => $c['last'], 'due' => $c['due']];
-            }
-        }
-        usort($overdue, fn($a, $b) => strcmp((string) $a['last'], (string) $b['last']));
+        $overdue = \Align\Dashboard\Dashboard::overdueMeetings();
 
         $scores = [];
         foreach (array_intersect_key(Compliance::allScores(), $names) as $fws) {
@@ -100,6 +96,9 @@ final class DashboardController
         $sla = isset($show['sla']) || isset($show['kpis']) ? self::slaSummary() : null;
         $complianceAvg = $scores ? (int) round(array_sum($scores) / count($scores)) : null;
         $upcomingCount = (int) DB::value("SELECT COUNT(*) FROM meetings WHERE status = 'scheduled' AND starts_at >= NOW() AND starts_at < ?", [date('Y-m-d', strtotime('+30 days'))]);
+        $tech = Auth::can('tech');
+        $ctx = ['devices' => $devices, 'overdue' => $overdue, 'lastSync' => ($lastSync['status'] ?? '') === 'running' ? DB::one("SELECT * FROM sync_runs WHERE status <> 'running' ORDER BY id DESC LIMIT 1") : $lastSync, 'unassigned' => $unassigned,
+            'contracts' => array_values(array_filter($dates, fn($d) => $d['date'] >= $weekAgo && $d['date'] <= $in30))];
         View::render('dashboard', [
             'layout' => $layout,
             'show' => $show,
@@ -127,15 +126,29 @@ final class DashboardController
             'backupIssues' => isset($show['backups']) ? self::backupIssues() : [],
             'health' => isset($show['health']) ? \Align\Health\Health::latest() : [], // 2.5.0
             'sla' => $sla,
-            'attention' => isset($show['attention']) ? \Align\Dashboard\Dashboard::attention([
-                'devices' => $devices, 'overdue' => $overdue, 'lastSync' => $lastSync, 'unmapped' => $unmapped, 'unassigned' => $unassigned,
-                'contracts' => array_values(array_filter($dates, fn($d) => $d['date'] >= $weekAgo && $d['date'] <= $in30)),
-            ]) : [],
+            'attention' => isset($show['attention']) && !$tech ? \Align\Dashboard\Dashboard::attention($ctx + ['unmapped' => $unmapped]) : [],
+            // 2.52.0 techs and admins: the first few of the work list, in the view they last used on To do
+            'work' => isset($show['attention']) && $tech ? self::work($ctx) : null,
             'kpis' => isset($show['kpis']) ? \Align\Dashboard\Dashboard::kpis([
                 'summary' => $summary, 'overdueCount' => count($overdue), 'upcomingCount' => $upcomingCount, 'complianceAvg' => $complianceAvg,
                 'complianceCount' => count($scores), 'forecast' => $forecast, 'planning' => $planning, 'contractDates90' => $contract90, 'sla' => $sla,
             ]) : [],
         ]);
+    }
+
+    /**
+     * The dashboard's part of the work list (2.52.0): the FIRST most pressing of the person's view, and how many there
+     * are. An empty "mine" or "unassigned" shows as that, with everyone's count beside it.
+     */
+    private static function work(array $ctx): array
+    {
+        $u = Auth::user();
+        $all = array_values(array_filter(WorkList::forUser($u, $ctx), fn($i) => !$i['hidden']));
+        $mine = count(WorkList::view($all, 'mine', (int) $u['id']));
+        WorkList::remember($u, $mine);
+        $view = WorkList::savedView($u);
+        $list = WorkList::view($all, $view, (int) $u['id']);
+        return ['items' => array_slice($list, 0, self::FIRST), 'total' => count($list), 'urgent' => count(array_filter($list, fn($i) => $i['group'] === 'urgent')), 'view' => $view, 'all' => count($all)];
     }
 
     /**

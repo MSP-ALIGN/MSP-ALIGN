@@ -136,8 +136,8 @@ ok("Huntress agent on every workstation and server" in card and "Ransomware cana
 ok('href="https://huntress.example/reports/70.pdf"' in t and "javascript:" not in t, "summary report links (https only)")
 ok("1 high" in card and "Ancient" not in card, "closed incidents in the last 12 months counted")
 ok('id="huntress"' not in st.get(B + f"/clients/{C2}").text, "a client without a Huntress organization has no card")
-t = text(st.get(B + "/").text)
-ok("Open critical Huntress incident" in t and "Overdue Huntress escalation" in t, "the dashboard lists the open critical incident and the overdue escalation")
+t = text(st.get(B + "/todo?who=all&limit=5000").text)
+ok("Open critical Huntress incident" in t and "Overdue Huntress escalation" in t, "To do lists the open critical incident and the overdue escalation")
 row = q("select security from client_health where client_id=%s and day=curdate()", C1)
 ok(row and row[0]["security"] is not None, f"the health score's Security area counts the Huntress checks ({row and row[0]['security']})")
 fw = q("select id from compliance_frameworks where slug='cis-v81-ig2'")[0]["id"]

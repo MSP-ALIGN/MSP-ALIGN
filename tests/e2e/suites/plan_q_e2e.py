@@ -65,7 +65,7 @@ def answer(k):
 
 q("insert into client_control_status (client_id, control_id, status, notes) values (%s,%s,'partial','1e1')", CID, C1)
 r = save_checklist(tech, FW1, {C1: {"status": "partial", "notes": "10"}})
-ok(answer(C1)["notes"] == "10" and "Saved 1 change(s)" in flash(r.text),
+ok(answer(C1)["notes"] == "10" and "Saved 1 change." in flash(r.text),
    "a changed answer is compared as text: notes '1e1' -> '10' is saved (a loose == called them equal): " + flash(r.text))
 
 r = save_checklist(tech, FW1, {C2: {"status": "met", "due_date": "2026-02-31"}}, {"next_review": "2026-02-30"})
@@ -221,10 +221,10 @@ budget_post(tech, f"/clients/{CID}/budget", name=TAG + " renewal", amount="50", 
 _layout = q("select dashboard_layout from users where email='admin@example.com'")[0]["dashboard_layout"]
 q("update users set dashboard_layout=NULL where email='admin@example.com'")  # every card, whatever another suite left
 try:
-    t = H.unescape(admin.get(B + "/").text)
+    t = H.unescape(admin.get(B + "/todo?who=all&show=licensing&limit=5000").text)  # (2.52.0: the whole list is on To do)
 finally:
     q("update users set dashboard_layout=%s where email='admin@example.com'", _layout)
-ok(TAG + " renewal" in t.split('data-card="attention"', 1)[-1].split('data-card="', 1)[0] and not errs(t),
-   "regression: a contract ending in 10 days is in the dashboard's Needs attention list (contract dates now read once)")
+ok(TAG + " renewal" in t and not errs(t),
+   "regression: a contract ending in 10 days is on the work list (contract dates now read once)")
 
 done()

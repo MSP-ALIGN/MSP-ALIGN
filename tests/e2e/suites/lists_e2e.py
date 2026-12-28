@@ -14,10 +14,11 @@ con = q("select k.id, k.client_id, k.name from contacts k join clients c on c.id
 prj = q("select r.id, r.title from roadmap_items r join clients c on c.id = r.client_id where r.status in ('proposed','approved','scheduled') and c.is_archived = 0 and c.planning_excluded = 0 order by r.id limit 1")[0]
 
 # ---- the lists carry links, not a form per row
-for path, kind, row in [("/licenses", "license", lic), ("/contacts", "contact", con), ("/projects", "roadmap", prj)]:
+for path, kind, row in [("/licenses", "license", lic), ("/contacts", "contact", con)]:
     t = tech.get(B + path).text
     ok(not errs(t) and f'data-bs-target="#modal-{kind}-{row["id"]}"' in t and f'id="modal-{kind}-{row["id"]}"' not in t and "data-lazy-modal=" in t,
        f"{path}: rows link to a form loaded on open, none in the page")
+t = tech.get(B + "/projects").text; ok(f'data-panel="/projects/{prj["id"]}/panel' in t and "data-panel-form" not in t and not errs(t), "/projects: rows link to a side panel loaded on open (2.54.0)")
 t = viewer.get(B + "/licenses").text
 ok("data-lazy-modal=" not in t and not errs(t), "viewers get no edit links")
 
@@ -110,21 +111,22 @@ ok('group-tabs' in t and all(h in t for h in ['href="/integrations"', 'href="/ma
 t = admin.get(B + "/portal-users").text
 ok('group-tabs' in t and 'href="/users"' in t and not errs(t), "People: Staff and Client portal users tabs")
 cm = side(admin.get(B + "/clients/1").text)
-ok([x for x in re.findall(r'<li class="nav-header">([^<]+)</li>', cm)] == ["THEIR IT", "THE PLAN", "MEETINGS &amp; REPORTS", "SETUP"] and 'href="/clients/1/reports"' in cm, "client menu grouped, with Reports and (2.16.0) Setup")
+ok(re.findall(r'data-area="(\w+)"', cm) == ["it", "plan", "compliance", "meetings", "setup"] and 'href="/clients/1/reports"' in cm, "client menu grouped, with Reports and (2.16.0) Setup")
 
 # ---- To do
-t = H.unescape(admin.get(B + "/todo").text)
+t = H.unescape(admin.get(B + "/todo?who=all&limit=5000").text)
 n_un = int(php('echo Align\\Lifecycle\\Lifecycle::unassignedCount();').stdout.strip() or 0)
 n_lic = q("select count(*) n from licenses l join clients c on c.id=l.client_id where l.retired_at is null and l.unit_price is null and c.planning_excluded=0 and c.is_archived=0")[0]["n"]
 ok(not errs(t) and (n_un == 0 or f"{n_un} device" in t) and (n_lic == 0 or f"{n_lic} license" in t), f"To do lists hardware ({n_un}) and licenses ({n_lic}) to fix")
 badge = re.search(r'href="/todo"[^>]*>.*?<span class="[^"]*badge[^"]*">(\d+)</span>', side(admin.get(B + "/").text), re.S)
-ok(badge and int(badge.group(1)) == t.count('data-todo="'), "menu badge = the number of To do items")
+mine = admin.get(B + "/todo?who=mine&limit=5000").text; admin.get(B + "/todo?who=all")
+ok((int(badge.group(1)) if badge else 0) == mine.count('data-todo="'), "menu badge = the number of your own To do items (2.52.0)")
 ok("devices need a type" not in H.unescape(admin.get(B + "/todo?show=licensing").text) or n_un == 0, "To do tabs filter by kind")
 
 # ---- all-clients devices: views, search on the server, paging, CSV
 t = admin.get(B + "/devices").text
 total = q("select count(*) n from devices where removed_at is null")[0]["n"]
-ok(not errs(t) and "Devices &amp; assets" in t and "list-toolbar" in t and 'data-columns="device-table"' in t and "<th>Client</th>" in t, "Devices & assets: every client, with a Client column and the Columns menu")
+ok(not errs(t) and "Devices &amp; assets" in t and "list-toolbar" in t and 'data-columns="device-table"' in t and 'data-sort="client"' in t, "Devices & assets: every client, with a Client column and the Columns menu")
 ok(t.count('href="/devices/') >= min(100, total) and ("Show 100 more" in t or total <= 100), f"shows 100 at a time ({total} devices)")
 ser = q("select serial, display_name from devices where removed_at is null and serial like 'SN%%' order by id limit 1")[0]
 t = admin.get(B + "/devices", params={"q": ser["serial"]}).text

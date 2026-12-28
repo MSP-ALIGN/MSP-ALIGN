@@ -64,7 +64,7 @@ r = status(admin, "delete"); ok(onb() is None and "removed" in flash(r.text), "a
 new_link()
 ok(onb() is not None and onb()["opened_at"] is None, "a new link starts a fresh onboarding")
 r = status(tech, "delete"); ok(onb() is None and "removed" in flash(r.text) and audits("onboarding.delete") >= 2, "a tech can remove one started by mistake (not opened yet), audited")
-ok("/clients/%d/onboarding" % CID not in tech.get(B + f"/clients/{CID}").text.split("THEIR IT")[0], "the client menu drops the Onboarding item")
+ok("/clients/%d/onboarding" % CID not in tech.get(B + f"/clients/{CID}").text.split('data-area="it"')[0], "the client menu drops the Onboarding item")
 
 # ---- staff: the onboarding page is audited like the other client pages
 n0 = audits("view.onboarding", f"#{CID} %")

@@ -531,10 +531,10 @@ final class Tenants
         if (App::mode()) {
             $left = App::daysLeft();
             if (Settings::get('m365c_rotate_error')) {
-                $out[] = ['tone' => 'bad', 'title' => 'Microsoft 365 certificate couldn\'t be replaced', 'detail' => (string) Settings::get('m365c_rotate_error'), 'link' => '/integrations/microsoft-365', 'client' => null];
+                $out[] = ['tone' => 'bad', 'title' => 'Microsoft 365 certificate couldn\'t be replaced', 'detail' => (string) Settings::get('m365c_rotate_error'), 'link' => '/integrations/microsoft-365', 'client' => null, 'client_id' => null, 'key' => 'm365-app'];
             } elseif ($left !== null && $left <= (App::mode() === 'auto' ? 7 : self::WARN_DAYS)) {
                 $out[] = ['tone' => $left <= 7 ? 'bad' : 'warn', 'title' => 'Microsoft 365 (clients) ' . (App::mode() === 'auto' ? 'certificate' : 'client secret') . ($left < 0 ? ' has expired' : " expires in $left days"),
-                    'detail' => App::mode() === 'auto' ? 'It should have been replaced automatically: open the integration and press Replace now.' : 'Create a new secret for the app and save it under Integrations.', 'link' => '/integrations/microsoft-365', 'client' => null];
+                    'detail' => App::mode() === 'auto' ? 'It should have been replaced automatically: open the integration and press Replace now.' : 'Create a new secret for the app and save it under Integrations.', 'link' => '/integrations/microsoft-365', 'client' => null, 'client_id' => null, 'key' => 'm365-app'];
             }
         }
         foreach (DB::all("SELECT m.*, c.name AS client_name FROM client_m365 m JOIN clients c ON c.id = m.client_id WHERE c.is_archived = 0
@@ -542,12 +542,12 @@ final class Tenants
                 OR (m.mode = 'own' AND m.secret_expires IS NOT NULL AND m.secret_expires <= ?)) ORDER BY c.name", [date('Y-m-d', strtotime('+' . self::WARN_DAYS . ' days'))]) as $r) {
             $link = '/clients/' . (int) $r['client_id'] . '/connectors'; // 2.6.1: the connection's page
             if ($r['pending_tenant_id'] !== null) {
-                $out[] = ['tone' => 'warn', 'title' => 'Confirm a Microsoft 365 tenant', 'detail' => "{$r['pending_tenant_name']} approved the app: confirm it's this client's.", 'link' => $link, 'client' => $r['client_name']];
+                $out[] = ['tone' => 'warn', 'title' => 'Confirm a Microsoft 365 tenant', 'detail' => "{$r['pending_tenant_name']} approved the app: confirm it's this client's.", 'link' => $link, 'client' => $r['client_name'], 'client_id' => (int) $r['client_id'], 'key' => 'm365-tenant-' . (int) $r['client_id']];
             } elseif ($r['last_error'] !== null) {
-                $out[] = ['tone' => 'bad', 'title' => 'Microsoft 365 licenses not syncing', 'detail' => (string) $r['last_error'], 'link' => $link, 'client' => $r['client_name']];
+                $out[] = ['tone' => 'bad', 'title' => 'Microsoft 365 licenses not syncing', 'detail' => (string) $r['last_error'], 'link' => $link, 'client' => $r['client_name'], 'client_id' => (int) $r['client_id'], 'key' => 'm365-sync-' . (int) $r['client_id']];
             } else {
                 $out[] = ['tone' => 'warn', 'title' => 'Microsoft 365 app secret ' . ($r['secret_expires'] < date('Y-m-d') ? 'has expired' : 'expires ' . fmt_date($r['secret_expires'])),
-                    'detail' => 'Create a new secret for the app in the client\'s tenant and save it on its Connectors page.', 'link' => $link, 'client' => $r['client_name']];
+                    'detail' => 'Create a new secret for the app in the client\'s tenant and save it on its Connectors page.', 'link' => $link, 'client' => $r['client_name'], 'client_id' => (int) $r['client_id'], 'key' => 'm365-secret-' . (int) $r['client_id']];
             }
         }
         return $out;

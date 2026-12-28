@@ -281,9 +281,9 @@ final class ComplianceController
         }
         Audit::log('compliance.save', "{$client['name']} / {$f['name']}: $changed control(s)");
         if (self::truncated()) {
-            flash('error', "Saved $changed change(s), but the form was too large for the server and some changes may be missing. Check the last controls you edited, or raise max_input_vars in PHP.");
+            flash('error', "Saved $changed change" . ($changed === 1 ? '' : 's') . ", but the form was too large for the server and some changes may be missing. Check the last controls you edited, or raise max_input_vars in PHP.");
         } else {
-            flash('success', $changed ? "Saved $changed change(s)." : 'Saved.');
+            flash('success', $changed ? "Saved $changed change" . ($changed === 1 ? '' : 's') . '.' : 'Saved.');
         }
         redirect("/clients/$id/compliance/$fw" . (post('filter') ? '?filter=' . urlencode(post('filter')) : ''));
     }

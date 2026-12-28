@@ -262,6 +262,7 @@ final class Demo
         \Align\Vendors\Vendors::relinkManual($cid); // 2.9.0: the budget's internet, phones and domains link to their vendors
         self::roadmap($cid, $i, $userId, $p[0]);
         self::meetings($cid, $i, $cadence, $userId, $p[0], self::email($p[0], $domain));
+        self::actionItems($cid, $i, $userId);
         self::compliance($cid, $framework, $i, $userId);
         self::alignment($cid, $i, $userId);
         self::history($cid, $i, $deviceIds, $userId, $slug);
@@ -491,17 +492,38 @@ final class Demo
             return date('Y-m-d', $t) . ' ' . $time;
         };
         $next = 9 + $i * 5;
+        // 2.50.0 The prep is on the last weekday at least two days before the review: moving it on to a Monday, as the
+        // others are, could put it after the review it's for
+        $review = strtotime(substr($at("+$next days", '00:00:00'), 0, 10));
+        $prep = strtotime('-2 days', $review);
+        $prep = (int) date('N', $prep) >= 6 ? strtotime('last friday', $prep) : $prep;
         $rows = [
             [$title, $type, 'completed', $at('-' . ($since + $i * 3) . ' days', '10:00:00'), 60,
                 "Reviewed the device health report and the three-year budget.\nAgreed to plan the workstation replacement.\nFollow up on MFA rollout dates.", "Device health\nBudget\nProjects"],
             [$title, $type, 'scheduled', $at("+$next days", ['10:00:00', '14:00:00', '09:30:00', '15:00:00'][$i]), 60,
                 null, "Service review\nRoadmap decisions waiting\nBudget for next year"],
-            ['Prep: ' . strtolower($title), 'internal', 'scheduled', $at('+' . ($next - 2) . ' days', '16:00:00'), 30, null, 'Check the report pack and proposals.'],
+            ['Prep: ' . strtolower($title), 'internal', 'scheduled', date('Y-m-d', $prep) . ' 16:00:00', 30, null, 'Check the report pack and proposals.'],
         ];
         foreach ($rows as [$title, $t, $status, $start, $mins, $notes, $agenda]) {
             DB::insert('meetings', ['uid' => bin2hex(random_bytes(16)), 'client_id' => $cid, 'title' => $title, 'type' => $t, 'status' => $status,
                 'starts_at' => $start, 'ends_at' => date('Y-m-d H:i:s', strtotime($start) + $mins * 60), 'location' => $t === 'internal' ? null : 'Client office',
                 'attendees' => $t === 'internal' ? null : $attendees, 'agenda' => $agenda, 'notes' => $notes, 'owner_id' => $userId, 'created_by' => $userId]);
+        }
+    }
+
+    /** 2.52.0 One or two action items for client $cid: one late, one coming up, one finished, some with no owner. */
+    private static function actionItems(int $cid, int $i, ?int $userId): void
+    {
+        $rows = [
+            [['Send the workstation replacement quote', '-2 days', true, null, 'Agreed at the last review. Ten desktops, two laptops.'], ['Confirm who approves purchases', null, false, null, null]],
+            [['Call about the phone contract', '+3 days', false, null, 'They want to know what leaving early costs.']],
+            [['Book the firewall change after hours', '+6 days', true, null, null], ['Share the training results with the owner', '-9 days', true, '-7 days', null]],
+            [['Collect the old laptops', '+12 days', false, null, null]],
+        ][$i];
+        foreach ($rows as [$title, $due, $mine, $done, $notes]) {
+            $owner = $mine ? $userId : null;
+            DB::insert('action_items', ['client_id' => $cid, 'title' => $title, 'notes' => $notes, 'owner_id' => $owner, 'owner_at' => $owner ? date('Y-m-d H:i:s') : null, 'owner_by' => $owner,
+                'due_date' => $due ? self::d($due) : null, 'done_at' => $done ? self::d($done) . ' 15:00:00' : null, 'done_by' => $done ? $userId : null, 'created_by' => $userId]);
         }
     }
 

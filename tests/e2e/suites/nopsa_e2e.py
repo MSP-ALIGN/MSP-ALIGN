@@ -175,7 +175,7 @@ ok("Mark as started" in fw and "ticket" not in tx(fw).lower(), "the confirm wind
 fr = st.get(FB + f"/projects/{npid['NP later']}/form").text
 ok('data-ticket-state="later"' in fr and "Not started yet" in fr and "Ticket" not in fr, "the project window: Not started yet, with Ready to start")
 pg = st.get(FB + f"/projects?client={cid}&status=all").text
-ok("<th>Started</th>" in pg and ">Started<" in pg and not errs(pg), "Projects has a Started column and filter")
+ok(">Started<i" in pg and ">Started<" in pg and not errs(pg), "Projects has a Started column and filter")
 r = st.post(FB + f"/projects/{npid['NP due']}/start", data={"_csrf": fcsrf(st, "/todo"), "back": "/todo"})
 row = fq("select psa_ticket_id, started_at, started_by from roadmap_items where id = %s", npid["NP due"])[0]
 ok(row["started_at"] and row["started_by"] and row["psa_ticket_id"] is None and f'project-{npid["NP due"]}"' not in r.text and "Started" in flash(r.text),

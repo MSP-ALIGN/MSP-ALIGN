@@ -266,15 +266,15 @@ final class Clients
             return [];
         }
         $out = [];
-        foreach (DB::all("SELECT c.id, c.name, i.severity, i.subject, i.sent_at FROM huntress_incidents i
+        foreach (DB::all("SELECT c.id, c.name, i.incident_id, i.severity, i.subject, i.sent_at FROM huntress_incidents i
                 JOIN client_links l ON l.provider = ? AND l.external_id = i.org_id JOIN clients c ON c.id = l.client_id
                 WHERE c.is_archived = 0 AND c.planning_excluded = 0 AND i.status IN ('" . implode("','", Sync::OPEN) . "') AND i.severity IN ('critical', 'high') ORDER BY i.severity = 'critical' DESC, i.sent_at", [Sync::PROVIDER]) as $r) {
-            $out[] = ['tone' => 'bad', 'title' => 'Open ' . $r['severity'] . ' Huntress incident', 'detail' => (string) $r['subject'], 'link' => '/clients/' . (int) $r['id'] . '#huntress', 'client' => $r['name']];
+            $out[] = ['tone' => 'bad', 'title' => 'Open ' . $r['severity'] . ' Huntress incident', 'detail' => (string) $r['subject'], 'link' => '/clients/' . (int) $r['id'] . '#huntress', 'client' => $r['name'], 'client_id' => (int) $r['id'], 'key' => 'incident-' . (int) $r['incident_id']];
         }
-        foreach (DB::all("SELECT c.id, c.name, e.subject, e.status FROM huntress_escalations e
+        foreach (DB::all("SELECT c.id, c.name, e.escalation_id, e.subject, e.status FROM huntress_escalations e
                 JOIN client_links l ON l.provider = ? AND l.external_id = e.org_id JOIN clients c ON c.id = l.client_id
                 WHERE c.is_archived = 0 AND c.planning_excluded = 0 AND e.status = 'overdue' ORDER BY e.created_at", [Sync::PROVIDER]) as $r) {
-            $out[] = ['tone' => 'warn', 'title' => 'Overdue Huntress escalation', 'detail' => (string) $r['subject'], 'link' => '/clients/' . (int) $r['id'] . '#huntress', 'client' => $r['name']];
+            $out[] = ['tone' => 'warn', 'title' => 'Overdue Huntress escalation', 'detail' => (string) $r['subject'], 'link' => '/clients/' . (int) $r['id'] . '#huntress', 'client' => $r['name'], 'client_id' => (int) $r['id'], 'key' => 'escalation-' . (int) $r['escalation_id'] . '-' . (int) $r['id']];
         }
         return $out;
     }

@@ -38,6 +38,12 @@ final class Notify
             } catch (\Throwable $e) {
                 $out[] = 'contracts: ' . $e->getMessage();
             }
+            // 2.52.0 the work list's housekeeping: what's still there, and snoozes that are over
+            try {
+                \Align\Workflow\WorkList::sweep();
+            } catch (\Throwable $e) {
+                $out[] = 'work list: ' . $e->getMessage();
+            }
             // (2.34.0) documents sent for signature: the same hourly work, on its own so one can't stop the other
             try {
                 array_push($out, ...\Align\Docs\Signing::hourly());
@@ -134,6 +140,9 @@ final class Notify
         }
         $out = [];
         $due = ['backup_digest' => date('Y-m-d', $t)];
+        if ((int) date('N', $t) <= 5) {
+            $due['work_today'] = date('Y-m-d', $t); // 2.52.0
+        }
         if ((int) date('N', $t) === max(1, min(7, Settings::int('notif_weekly_day', 1)))) {
             $due += ['renewals' => date('o-\WW', $t), 'meetings_due' => date('o-\WW', $t), 'weekly_digest' => date('o-\WW', $t)];
         }
@@ -146,8 +155,13 @@ final class Notify
                 continue;
             }
             N::setState("sent:$key", $period);
-            $n = self::digest($key, $period);
-            $out[] = "$key: $n email" . ($n === 1 ? '' : 's');
+            try {
+                $n = self::digest($key, $period);
+                $out[] = "$key: $n email" . ($n === 1 ? '' : 's');
+            } catch (\Throwable $e) { // 2.52.0 one that can't be made doesn't stop the others, or the mail waiting to go
+                error_log("[msp-align] digest $key: " . $e->getMessage());
+                $out[] = "$key: failed";
+            }
         }
         return $out;
     }
@@ -161,8 +175,9 @@ final class Notify
     {
         self::$devices = self::$backups = null; // worked out once per digest, shared by every subscriber's copy
         $n = 0;
-        $send = function (array $to, ?array $clients, string $who) use ($key, $period, &$n) {
+        $send = function (array $to, ?array $clients, string $who, ?array $user = null) use ($key, $period, &$n) {
             $mail = match ($key) {
+                'work_today' => $user ? self::workDigest($user) : null,
                 'backup_digest' => self::backupDigest($clients),
                 'renewals' => self::renewalsDigest($clients),
                 'meetings_due' => self::meetingsDigest($clients),
@@ -175,10 +190,10 @@ final class Notify
             }
         };
         foreach (N::subscribers($key) as $s) {
-            if ($s['clients'] === []) {
+            if ($s['clients'] === [] && $key !== 'work_today') { // (their own work can be anywhere, at no client of theirs too)
                 continue;
             }
-            $send([['address' => $s['user']['email'], 'name' => $s['user']['name']]], $s['clients'], 'u' . $s['user']['id']);
+            $send([['address' => $s['user']['email'], 'name' => $s['user']['name']]], $s['clients'], 'u' . $s['user']['id'], $s['user']);
         }
         if ($extra = N::extra($key)) {
             $send($extra, null, 'extra');
@@ -349,6 +364,47 @@ final class Notify
             count($rows) > count($shown) ? T::p('And ' . (count($rows) - count($shown)) . ' more.', true) : '',
             T::button('Open the dashboard', N::url('/')),
         ]];
+    }
+
+    /**
+     * 2.52.0 "Your work today": a person's own work that's urgent, overdue or due today, and what someone else gave them
+     * since the last weekday morning. [subject, heading, blocks], or null when there's none. $u: a users row (id, role).
+     */
+    public static function workDigest(array $u): ?array
+    {
+        $id = (int) $u['id'];
+        $mine = array_filter(\Align\Workflow\WorkList::view(\Align\Workflow\WorkList::forUser($u), 'mine', $id), fn($i) => !$i['hidden']);
+        $today = date('Y-m-d');
+        // Since the last weekday's email was due, to the hour: a late one repeats a line now and then, but none is missed
+        $since = date('Y-m-d', strtotime(date('N') === '1' ? '-3 days' : '-1 day')) . sprintf(' %02d:00:00', max(0, min(23, Settings::int('notif_digest_hour', 7))));
+        $parts = ['Urgent' => [], 'Overdue' => [], 'Due today' => [], 'New for you' => []];
+        foreach ($mine as $i) {
+            $k = match (true) {
+                $i['group'] === 'urgent' => 'Urgent',
+                $i['group'] === 'overdue', !empty($i['project']['overdue']) => 'Overdue',
+                $i['due'] === $today => 'Due today',
+                $i['owner_at'] !== null && $i['owner_at'] >= $since && $i['owner_by'] !== $id => 'New for you',
+                default => null,
+            };
+            if ($k !== null) {
+                $parts[$k][] = [($i['client'] ? $i['client'] . ': ' : '') . $i['title'] . ($i['due'] && $k !== 'Due today' ? ' (due ' . fmt_date($i['due']) . ')' : ''), ['Urgent' => 'bad', 'Overdue' => 'warn'][$k] ?? ''];
+            }
+        }
+        $parts = array_filter($parts);
+        if (!$parts) {
+            return null;
+        }
+        $n = array_sum(array_map('count', $parts));
+        $blocks = [T::p('What\'s yours and pressing today. ' . (count($mine) > $n ? count($mine) - $n . ' more ' . (count($mine) - $n === 1 ? 'is' : 'are') . ' waiting without a date for today.' : 'That\'s everything waiting for you.'))];
+        foreach ($parts as $k => $lines) {
+            $blocks[] = T::h2($k);
+            $blocks[] = T::items(array_slice($lines, 0, 15));
+            if (count($lines) > 15) {
+                $blocks[] = T::p('And ' . (count($lines) - 15) . ' more.');
+            }
+        }
+        $blocks[] = T::button('Open To do', N::url('/todo?who=mine'));
+        return ['Your work today: ' . implode(', ', array_map(fn($k, $l) => count($l) . ' ' . ['Urgent' => 'urgent', 'Overdue' => 'overdue', 'Due today' => 'due', 'New for you' => 'new'][$k], array_keys($parts), $parts)), 'Your work today', $blocks];
     }
 
     /** One vCIO's week across $ids (null = all): meetings, decisions waiting, renewals, backups, reviews due. */

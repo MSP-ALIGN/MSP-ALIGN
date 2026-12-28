@@ -31,7 +31,7 @@ foreach ($plan['backlog'] as $it) {
   <div class="btn-group btn-group-sm mt-2 mt-md-0">
     <a class="btn btn-default" href="/clients/<?= $cid ?>/budget"><i class="fas fa-coins me-1"></i>Budget</a>
     <a class="btn btn-default" href="/clients/<?= $cid ?>/report/roadmap" target="_blank"><i class="fas fa-print me-1"></i>Print roadmap</a>
-    <?php if ($canEdit): ?><button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-roadmap" data-quarter=""><i class="fas fa-plus me-1"></i>Add project</button><?php endif; ?>
+    <?php if ($canEdit): ?><button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-roadmap" data-quarter="" data-autoopen="add"><i class="fas fa-plus me-1"></i>Add project</button><?php endif; ?>
   </div>
 </div>
 
@@ -63,10 +63,16 @@ foreach ($plan['backlog'] as $it) {
   </div>
 </form>
 
-<?php foreach ($years as $y => $yr): ?>
-  <h5 class="year-heading"><?= e($yr['label']) ?> <small class="text-muted"><?= e($yr['range']) ?> · <?= money($yr['total']) ?></small></h5>
+<?php // 2.51.0 from the current quarter on; the ones already over are folded away under the rest of the page's head
+$rows = Plan::rows($quarters); ?>
+<?php foreach ([...($rows['past'] ? [$rows['past']] : []), ...$rows['rows']] as $ri => $row): $folded = $row[0]['past']; $first = $row[0]; $last = $row[count($row) - 1]; ?>
+  <?php if ($folded): $kept = array_sum(array_map(fn($q) => array_sum(array_map(fn($l) => $on($l) ? count($q[$l] ?? []) : 0, array_keys(Roadmap::LANES))), $row)); // what's shown: the ticked kinds ?>
+  <details class="rm-earlier mb-3"><summary>Earlier: <?= e($first['label']) ?><?= count($row) > 1 ? ' to ' . e($last['label']) : '' ?> <span class="text-muted">(<?= $kept ? $kept . ' item' . ($kept === 1 ? '' : 's') : 'nothing recorded' ?>)</span></summary>
+  <?php else: ?>
+  <h5 class="year-heading"><?= e($first['label']) ?><?= count($row) > 1 ? ' to ' . e($last['label']) : '' ?></h5>
+  <?php endif; ?>
   <div class="row roadmap-row">
-    <?php foreach (array_slice($quarters, $y * 4, 4) as $q): ?>
+    <?php foreach ($row as $q): ?>
       <div class="col-xl-3 col-md-6 mb-3">
         <div class="card roadmap-q h-100 <?= $q['past'] ? 'is-past' : '' ?> <?= $q['current'] ? 'is-current' : '' ?>"<?= $canEdit && !$q['past'] ? ' data-drop-quarter="' . e($q['start']) . '" data-quarter-label="' . e($q['label']) . '"' : '' ?>>
           <div class="card-header py-2 d-flex align-items-center">
@@ -115,7 +121,7 @@ foreach ($plan['backlog'] as $it) {
 
             <?php if ($on('warranty') && $q['warranty']): ?>
               <details class="rm-item rm-auto border-warning">
-                <summary><i class="fas fa-fw fa-shield-halved text-warning me-1"></i><b><?= count($q['warranty']) ?> warrant<?= count($q['warranty']) > 1 ? 'ies' : 'y' ?> expire</b></summary>
+                <summary><i class="fas fa-fw fa-shield-halved text-warning me-1"></i><b><?= count($q['warranty']) ?> warrant<?= count($q['warranty']) > 1 ? 'ies' : 'y' ?> expire<?= count($q['warranty']) > 1 ? '' : 's' ?></b></summary>
                 <ul class="list-unstyled small mb-0 mt-1 ms-4">
                   <?php foreach ($q['warranty'] as $d): ?><li><a href="/devices/<?= (int) $d['id'] ?>"><?= e($d['name']) ?></a> <span class="text-muted"><?= e(fmt_date($d['warranty_end'])) ?></span></li><?php endforeach; ?>
                 </ul>
@@ -146,6 +152,7 @@ foreach ($plan['backlog'] as $it) {
       </div>
     <?php endforeach; ?>
   </div>
+  <?= $folded ? '</details>' : '' ?>
 <?php endforeach; ?>
 
 <div class="card card-dark">
