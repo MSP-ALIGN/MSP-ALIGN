@@ -5,7 +5,10 @@
 
   // ---- the menu on a phone
   const menu = $('.menu');
-  menu?.addEventListener('click', () => menu.setAttribute('aria-expanded', String(document.body.classList.toggle('open'))));
+  const fold = (open) => { document.body.classList.toggle('open', open); menu.setAttribute('aria-expanded', String(open)); };
+  menu?.addEventListener('click', () => fold(!document.body.classList.contains('open')));
+  addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && document.body.classList.contains('open')) { fold(false); menu.focus(); } });
+  matchMedia('(min-width: 961px)').addEventListener('change', () => fold(false));
 
   // ---- Copy, on every command and example
   $$('pre').forEach((pre) => {
@@ -27,8 +30,11 @@
   }
 
   // ---- releases.html#2.55.0 opens that release
-  const openHash = () => { const d = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (d?.matches('details')) { d.open = true; d.scrollIntoView(); } };
+  const openHash = () => { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; } const d = document.getElementById(id); if (d?.matches('details')) { d.open = true; d.scrollIntoView(); } };
   addEventListener('hashchange', openHash); openHash();
+  let shut = []; // printing shows every release in full, then folds them again
+  addEventListener('beforeprint', () => { shut = $$('details:not([open])'); shut.forEach((d) => { d.open = true; }); });
+  addEventListener('afterprint', () => shut.forEach((d) => { d.open = false; }));
 
   // ---- the tour starts by itself, unless the visitor asked for less motion
   const v = $('#tour');
@@ -36,13 +42,14 @@
 
   // ---- search: search.json is read the first time it's opened
   const box = $('dialog.find'), input = $('input', box), list = $('ul', box), say = $('.say', box);
-  let index = null;
+  let index = null, broken = false;
+  const plain = (t) => t.toLowerCase().replace(/[‘’']/g, ''); // what's, what’s and whats are one word
   const load = async () => {
     if (index) return;
-    try { index = (await (await fetch(box.dataset.index)).json()).map((r) => ({ ...r, low: (r.h + ' ' + r.p + ' ' + r.t).toLowerCase(), head: r.h.toLowerCase() })); } catch (e) { say.textContent = 'Search couldn’t load. Check your connection and try again.'; }
+    try { index = (await (await fetch(box.dataset.index)).json()).map((r) => ({ ...r, low: plain(r.h + ' ' + r.p + ' ' + r.t), head: plain(r.h) })); broken = false; } catch (e) { broken = true; say.textContent = 'Search couldn’t load. Check your connection and try again.'; }
   };
   const start = 'Type to search every page, such as “backup key” or “Docker”.';
-  const show = async () => { if (!box.open) box.showModal(); input.select(); say.textContent = start; say.hidden = !!input.value; await load(); if (input.value) search(); };
+  const show = async () => { if (!box.open) box.showModal(); input.select(); say.textContent = start; say.hidden = false; await load(); if (input.value) search(); };
   const snippet = (r, words) => {
     const low = r.t.toLowerCase(), at = Math.max(0, Math.min(...words.map((w) => { const i = low.indexOf(w); return i < 0 ? 1e9 : i; })));
     const from = at > 1e8 ? 0 : Math.max(0, at - 50), s = (from ? '…' : '') + r.t.slice(from, from + 150) + (r.t.length > from + 150 ? '…' : '');
@@ -51,7 +58,8 @@
     return out;
   };
   const search = () => {
-    const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = plain(input.value.trim()).split(/\s+/).filter(Boolean);
+    if (broken) return;
     list.replaceChildren(); say.hidden = false;
     if (!words.length || !index) { say.textContent = start; return; }
     const all = words.join(' ');

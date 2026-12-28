@@ -51,7 +51,7 @@ and the gaps in order of importance, each one a roadmap project in one click.
 ### Since last QBR
 
 What changed since the last business review: projects finished, devices replaced, warranties and support that ran
-out, the alignment score then and now, and approved projects that slipped. The QBR pack opens with the same summary.
+out, the alignment score then and now, and approved projects that slipped. The QBR pack has the same summary near the start.
 
 ![What changed since the last QBR](screenshots/changes.png)
 
@@ -59,7 +59,7 @@ out, the alignment score then and now, and approved projects that slipped. The Q
 
 One score from 0 to 100 for each client, from lifecycle, backups, compliance, service levels and alignment: the band,
 the last 90 days, the change since the last business review and what pulls each area down. The dashboard lists every
-client worst first, and the QBR pack opens with it.
+client worst first, and the QBR pack's summary shows it.
 
 ![The client's health score](screenshots/health.png)
 

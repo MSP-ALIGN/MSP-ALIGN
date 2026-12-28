@@ -148,7 +148,6 @@ HOME = [
     ("home-attention", "/todo?who=all", None),
     ("home-plan", f"/clients/{C}/roadmap", None),
     ("home-meeting", f"/meetings/{NEXT}?stage=run", None),
-    ("home-devices", "/devices?sort=eol", OPEN_PANEL),
 ]
 PHONE = [("phone-devices", f"/clients/{C}/devices"), ("phone-meeting", f"/meetings/{NEXT}?stage=run")]
 # 2.7.3 cards shot on their own (selector), from the client overview: Huntress (a made-up organization added below
@@ -208,6 +207,22 @@ def huntress_cleanup():
         fq(f"delete from {t} where org_id=%s", HN)
     fq("delete from client_links where provider='huntress' and external_id=%s", HN)
     fq("delete from settings where name in ('huntress_api_key', 'huntress_api_secret')")
+
+
+def kept(table, where, *a):
+    """The rows of a table a run changes (the project the tour approves, today's health scores with Huntress in them)."""
+    return fq(f"select * from {table} where {where}", *a)
+
+
+def put_back(table, where, rows, *a):
+    """Puts those rows back as they were."""
+    if table == "client_health":   # a row a day, with nothing pointing at it
+        fq(f"delete from {table} where {where}", *a)
+        for r in rows:
+            fq(f"insert into {table} (" + ", ".join(f"`{c}`" for c in r) + ") values (" + ", ".join(["%s"] * len(r)) + ")", *r.values())
+        return
+    for r in rows:
+        fq(f"update {table} set " + ", ".join(f"`{c}`=%s" for c in r if c != "id") + " where id=%s", *[r[c] for c in r if c != "id"], r["id"])
 
 
 MADE = "Shown in the docs"   # marks what story_fixture() adds
@@ -347,6 +362,8 @@ fq("update users set name='Jordan Lee', email='jordan@yourmsp.example' where ema
 SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"   # 20 bytes: the app refuses authenticator keys under 16 (2.2.1)
 was = fq("select agenda, notes from meetings where id=%s", NEXT)[0]
 had = []
+projects = kept("roadmap_items", "client_id=%s", C)
+health = kept("client_health", "client_id=%s", C)
 try:
     story_fixture()
     had = story_people([r["id"] for r in fq("select id from users where email in ('sam@yourmsp.example', 'priya@yourmsp.example')")])
@@ -447,6 +464,8 @@ try:
         br.close()
 finally:
     story_cleanup(was, had)
+    put_back("roadmap_items", "client_id=%s", projects, C)
+    put_back("client_health", "client_id=%s", health, C)
     fq("update users set name=%s, email=%s, theme=%s where email='jordan@yourmsp.example'", admin["name"], admin["email"], admin["theme"])
     cols = ["password_hash", "totp_secret_enc", "totp_enabled", "totp_last_step", "can_roadmap", "can_budget", "can_devices", "can_documents", "last_login_at", "session_version"]
     fq("update portal_users set " + ", ".join(f"{c}=%s" for c in cols) + " where id=%s", *[portal[c] for c in cols], portal["id"])

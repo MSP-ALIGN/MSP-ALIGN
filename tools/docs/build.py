@@ -341,37 +341,58 @@ def contents(body):
     return '<nav class="toc" aria-label="On this page"><b>On this page</b>' + "".join(f'<a href="#{i}">{re.sub(r"<[^>]+>", "", t)}</a>' for i, t in heads) + "</nav>"
 
 
+RELEASE = re.compile(r"\*\*((?:(?!\*\*).)+?)\*\*[:.]?\s*(.*)", re.S)   # an entry's bold headline and its text
+# "(2.14.0, beta)", "(redesigned in 1.7)", "(Veeam Service Provider Console, 1.8)" at the end of a headline
+STAMP = re.compile(r"^(.*?)\s*\(([^()]*?)(\d+\.\d+(?:\.\d+)?)([^()]*)\)\s*[:.]*$", re.S)
+
+
+def note(t):
+    """A release note's text as HTML: its lists are indented by two under the entry, where Markdown wants a blank line first
+    and four for the next level."""
+    lines, was = [], False
+    for ln in re.sub(r"^  ", "", t, flags=re.M).strip().split("\n"):
+        item = re.match(r"( *)- ", ln)
+        if item and not was:
+            lines.append("")
+        lines.append(" " * len(item[1]) + ln if item else ln)
+        was = bool(item) or (was and ln.startswith(" "))
+    return render(rewrite_links("\n".join(lines), "."))
+
+
 def releases(md):
     """2.55.0 What's new: README's list as one line per release (version and headline) that opens for its text, under a
-    heading per major version, then the entries that describe a part of the app rather than a release. Each opens from
-    its address, releases.html#2.55.0. An entry is "- **Headline (version):** text", with its own list or not."""
+    heading per major version. The list ends with entries that describe a part of the app (from the first one without a
+    version on); they come last. Each opens from its address, releases.html#2.55.0."""
     entries = [e for e in re.split(r"^- ", md, flags=re.M)[1:] if e.strip()]
     out, seen, parts, major = [], {}, [], None
+    row = lambda rid, ver, title, label, body, is_open=False: (
+        f'<details class="rel" id="{rid}"{" open" if is_open else ""}><summary>{f"""<span class="v">{ver}</span>""" if ver else ""}<span>{html.escape(title)}'
+        + (f' <small>{html.escape(label)}</small>' if label else "") + f'</span></summary><div class="b{"" if ver else " wide"}">{body}</div></details>')
     for e in entries:
-        m = re.match(r"\*\*(.+?)\s*\((?:[a-z ]*)?(\d+(?:\.\d+)+)[^)]*\)\s*[:.]?\s*\*\*[:.]?\s*(.*)", e, re.S)
-        text = lambda t: render(rewrite_links(re.sub(r"^  ", "", t, flags=re.M).strip(), "."))
+        m = RELEASE.match(e)
         if not m:
-            parts.append(text("- " + e.replace("\n", "\n  ")) if not re.match(r"\*\*", e) else
-                         (lambda t: (t[0], text(e[t[1]:])))((re.match(r"\*\*(.+?):?\*\*:?", e, re.S)[1].rstrip(":"), re.match(r"\*\*(.+?):?\*\*:?", e, re.S).end())))
+            sys.exit(f"docs: an entry under What's new doesn't start with a **headline**: {e[:80]!r}")
+        head = re.sub(r"[`*\n]+", lambda x: " " if "\n" in x[0] else "", m[1]).strip()
+        v = STAMP.match(head)
+        title = (v[1] if v else head).rstrip(":. ")
+        label = re.sub(r"^[\s,]+|[\s,]+$", "", re.sub(r"^(redesigned )?in $", "", v[2]) + (v[4] if v else "")) if v else ""
+        body = note(m[2])
+        if body.startswith("<p>") and body[3:4].isalpha():
+            body = body[:3] + body[3].upper() + body[4:]   # it followed "Headline:"
+        if len(title) > 120 or re.search(r"\n- ", body):
+            sys.exit(f"docs: What's new: {title[:80]!r}: the headline is too long, or its list didn't come out as one")
+        if parts or not v:   # a part of the app
+            parts.append(row(f"part-{len(parts) + 1}", "", title, (v[2] + v[3] + v[4]).strip() if v else "", body))
             continue
-        title, ver, body = re.sub(r"[`*]", "", m[1]).replace("\n", " "), m[2], text(m[3])
-        if ver.split(".")[0] != major and int(ver.split(".")[0]) <= int(major or 99):
+        ver = v[3]
+        if ver.split(".")[0] != major:
             major = ver.split(".")[0]
             out.append(f'<h2 id="version-{major}">Version {major}</h2>')
         seen[ver] = seen.get(ver, 0) + 1
-        rid = ver if seen[ver] == 1 else f"{ver}-{seen[ver]}"
-        body = body[:3] + body[3].upper() + body[4:] if body.startswith("<p>") and body[3].isalpha() else body   # it followed "Headline:"
-        out.append(f'<details class="rel" id="{rid}"{" open" if len(seen) == 1 else ""}><summary><span class="v">{ver}</span>{html.escape(title)}</summary><div class="b">{body}</div></details>')
-    if len(seen) < 50:
-        sys.exit(f"docs: only {len(seen)} releases found under What's new: is each entry \"- **Headline (version):** text\"?")
-    if parts:
-        out.append('<h2 id="parts">Each part of the app</h2><p>What the first releases brought, by area.</p>')
-        for k, p in enumerate(parts, 1):
-            if isinstance(p, tuple):
-                out.append(f'<details class="rel" id="part-{k}"><summary>{html.escape(re.sub(r"[`*]", "", p[0]))}</summary><div class="b" style="padding-left:18px">{p[1]}</div></details>')
-            else:
-                out.append(p)
-    return "".join(out)
+        out.append(row(ver if seen[ver] == 1 else f"{ver}-{seen[ver]}", ver, title, label, body, len(seen) == 1 and seen[ver] == 1))
+    if len(seen) < 50 or not parts:
+        sys.exit(f"docs: {len(seen)} releases and {len(parts)} parts found under What's new: is each entry \"- **Headline (version):** text\"?")
+    return "".join(out) + '<h2 id="parts">Each part of the app</h2><p>What each area does, with the version that brought it where it\'s noted.</p>' + "".join(parts)
 
 
 def plain(h):
@@ -383,6 +404,7 @@ def index_entries(slug, title, body):
     """What search looks through (search.json) for one page: each section by its heading, each release on its own."""
     out = []
     if slug == "releases":
+        out.append({"u": "releases.html", "p": title, "h": title, "t": "Release notes and changelog: every version, newest first."})
         for rid, summary, text in re.findall(r'<details class="rel" id="([^"]+)"[^>]*><summary>(.*?)</summary><div class="b"[^>]*>(.*?)</div></details>', body, re.S):
             out.append({"u": f"releases.html#{rid}", "p": title, "h": plain(summary), "t": plain(text), "v": 1})
         return out
@@ -432,6 +454,7 @@ def page(slug, title, body, description):
                .replace("{{seo}}", seo(slug, description))
                .replace("{{nav}}", nav)
                .replace("{{home_current}}", ' aria-current="page"' if slug == "index" else "")
+               .replace("{{here}}", "404.html" if slug == "404" else "")
                .replace("{{body_class}}", "home" if slug == "index" else "doc" + (" has-toc" if toc else ""))
                .replace("{{wrap}}", "" if slug == "index" else "wrap")
                .replace("{{toc}}", toc)
@@ -476,7 +499,7 @@ def icon(name):
 STEPS = [
     ("home-attention", "The To do page: everything waiting on the team, each item with an owner, a snooze and a button to the fix", "Find", "See what needs attention",
      "Align reads your PSA, RMM, backup and security tools every hour and puts what it finds in one list, next to your team's own action items.",
-     ["Failed backups, missed service levels, renewals and devices past end of life", "An owner for each item, and a snooze that ends early if it gets worse", "One health score for every client, worst first"], ("lifecycle.html", "How lifecycle dates work")),
+     ["Failed backups, missed service levels, renewals and devices past end of life", "An owner for each item, and a snooze that ends early when something Align found gets worse", "One health score for every client, worst first"], ("lifecycle.html", "How lifecycle dates work")),
     ("home-plan", "A client's roadmap: projects and device replacements by quarter, with each year's budget above", "Plan", "Plan it, and know the cost",
      "Projects, hardware replacements and support dates land on a three-year roadmap. The budget follows by itself.",
      ["Drag a project or a device to another quarter, and the budget moves with it", "Licensing, contracts and running costs beside one-time work", "Gaps against your own standards become projects in a click"], ("screenshots.html", "See every screen")),
@@ -485,13 +508,13 @@ STEPS = [
      ["An agenda suggested from what's coming up", "Decisions and action items recorded as you talk, and notes that save as you type", "The next meeting booked before you leave"], ("releases.html#2.53.0", "About guided meetings")),
     ("home-portal", "The client portal: the plan as the client sees it, with two proposed projects to approve or decline", "Report", "Give clients a plan they understand",
      "A business review pack in one click, and a portal where clients follow the plan and approve it.",
-     ["The pack opens with what changed since the last review", "Clients approve projects, sign documents and see their devices, tickets and budget", "Your logo and colors on all of it"], ("faq.html#what-do-clients-see", "What clients see")),
+     ["The pack starts with a summary and what changed since the last review", "Clients approve projects, sign documents, and see their devices, budget and (with ITFlow) tickets", "Your logo and colors on all of it"], ("faq.html#what-do-clients-see", "What clients see")),
 ]
 FEATURES = [
     ("target", "Alignment reviews", "Score every client against your own standards, and follow the score over time."),
     ("shield", "Compliance and policies", "CIS, NIST CSF, CMMC, PCI DSS, SOC 2, ISO 27001 and more, with 30 policy templates."),
     ("pen", "Contracts and e-signatures", "Send agreements and documents to sign online, countersign, and keep the certificate."),
-    ("pulse", "Security checks", "Huntress, DNSFilter, awareness training, Microsoft 365 and Google Workspace, checked daily."),
+    ("pulse", "Security checks", "Huntress, DNSFilter, awareness training, Microsoft 365 and Google Workspace, checked by itself."),
     ("key", "Licensing and renewals", "Every license and contract with its cost and dates, so nothing renews unnoticed."),
     ("box", "Tech closet", "Spare parts, loaners and spare computers, checked out to people."),
     ("spark", "Optional AI", "Reads vendor invoices, checks policies and drafts review summaries. Nothing changes until you accept it."),
@@ -511,8 +534,8 @@ TOOLS = [
 ]
 TRUST = [
     ("server", "Your server, your data", "Runs on your own Debian VM or in Docker. No telemetry, no cloud account."),
-    ("lock", "Locked down", "Two-factor sign-in for every account, a tamper-evident audit log, and encrypted secrets and backups."),
-    ("check", "Safe updates", "Update with one click. Only releases signed with the project's key are installed."),
+    ("lock", "Locked down", "Two-factor sign-in (or your Microsoft 365 sign-in), a tamper-evident audit log, and encrypted secrets and backups."),
+    ("check", "Safe updates", "A Debian server updates with one click, and installs only releases signed with the project's key."),
 ]
 # questions from docs/FAQ.md shown on the home page, by their exact words
 ASK = ["What does it cost?", "Do I need a PSA?", "Does it change anything in my PSA or RMM?", "Does it send anything to the developers?", "Can I try a new version on my real data first?"]
@@ -564,7 +587,7 @@ def home_body(install):
         '<section class="sec"><div class="in"><h2>Works with your tools</h2>'
         '<p class="lead">Connect the ones you have. Clients can also come from a CSV file or be added by hand, so you can start with none.</p>'
         f'<dl class="tools">{tools}</dl><p style="margin:26px 0 0"><a href="providers.html">How connections work →</a></p></div></section>'
-        f'<section class="sec safe"><div class="in"><h2>Your clients\' data stays with you</h2><p class="lead">Nothing goes to the developers, or to any cloud you didn\'t choose.</p><div class="more">{grid(TRUST)}</div>'
+        f'<section class="sec safe"><div class="in"><h2>Your clients\' data stays with you</h2><p class="lead">It lives on your server. Nothing is sent to the developers.</p><div class="more">{grid(TRUST)}</div>'
         '<p style="margin:32px 0 0"><a href="security.html">How client data is protected →</a></p></div></section>'
         '<section class="sec" id="install"><div class="in start"><div><h2>Up and running in minutes</h2><p class="lead" style="margin-bottom:22px">On a fresh Debian 13 VM, run this one command. It asks a few questions and does the rest.</p></div>'
         f'<div><pre><code>{esc(install)}</code></pre><p class="after">Needs 2 CPUs, 4 GB of memory and 20 GB of disk. '
@@ -604,7 +627,7 @@ def main():
             src_dir = os.path.dirname(what)
             if slug == "faq":   # 2.55.0: each question is a heading, so search and links can lead to it
                 md = re.sub(r"^\*\*(.+?\?)\*\*\n", r"### \1\n\n", md, flags=re.M)
-        body = render(rewrite_links(md, src_dir)) if slug != "releases" else f"<h1>{html.escape(title)}</h1><p>Newest first. Open one for the details.</p>" + releases(sec[what[0]])
+        body = render(rewrite_links(md, src_dir)) if slug != "releases" else f"<h1 id=\"whats-new\">{html.escape(title)}</h1><p>Newest first. Open one for the details.</p>" + releases(sec[what[0]])
         if API_MARK in body:
             api = api_data()
             body = body.replace(API_MARK, api_reference(api))

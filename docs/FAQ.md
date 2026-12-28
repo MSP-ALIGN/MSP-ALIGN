@@ -57,7 +57,8 @@ keys in `/etc/msp-align`. In Docker, the same data lives in named volumes.
 **Does it send anything to the developers?**
 No. There's no telemetry or analytics, and the interface's scripts and fonts are bundled, not loaded from the internet.
 The server contacts only the tools you connect, GitHub (to check for and download updates), and your Debian mirror for
-security updates. If you set up AI (optional, 2.29.0), what you choose to send goes to the AI provider you picked.
+security updates. To check email authentication and domain expiry it looks up your clients' domain names in public DNS
+(through Cloudflare and Google) and the public domain registries. If you set up AI (optional, 2.29.0), what you choose to send goes to the AI provider you picked.
 
 **How is client information protected?**
 Two-factor sign-in is required for every account, people see only what their role (or, in the client portal, their
