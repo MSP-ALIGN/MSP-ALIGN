@@ -113,7 +113,7 @@ $fromNotes = function () use ($id, $ai, $m): string {
           <?php if ($withClient): ?>
           <div class="fw-bold mb-1">Talking points <span class="fw-normal text-muted">for you, not the client</span></div>
           <ul class="ps-3 mb-2">
-            <?php foreach ($prep['proposed'] as $p): ?><li>Approve: <a href="/clients/<?= $cid ?>/roadmap"><?= e($p['title']) ?></a><?= $p['cost'] ? ' (' . money($p['cost']) . ')' : '' ?></li><?php endforeach; ?>
+            <?php foreach ($prep['proposed'] as $p): ?><li>Approve: <a href="/clients/<?= $cid ?>/roadmap"><?= e($p['title']) ?></a><?= (float) $p['cost'] ? ' (' . money($p['cost']) . ')' : '' ?></li><?php endforeach; ?>
             <?php foreach (array_slice($prep['dates'], 0, 4) as $d): ?><li><?= e($d['label']) ?> <?= e(fmt_date($d['date'])) ?>: <a href="<?= e($d['link']) ?>"><?= e($d['name']) ?></a></li><?php endforeach; ?>
             <?php if (!empty($prep['sla']) && $prep['sla']['stats']['overall_pct'] !== null): $ps = $prep['sla']['stats']; ?>
               <li><a href="/clients/<?= $cid ?>/service-levels">Service levels</a>: <?= e(\Align\Service\Sla::pct($ps['resp_pct'])) ?> responded and <?= e(\Align\Service\Sla::pct($ps['res_pct'])) ?> resolved on time over 90 days<?= $ps['missed'] ? ' (' . (int) $ps['missed'] . ' missed)' : '' ?><?= $prep['sla']['open']['breached'] ? '; ' . (int) $prep['sla']['open']['breached'] . ' open past target' : '' ?></li>

@@ -94,7 +94,7 @@ $anyThen = (bool) array_filter($rows, fn($r) => $r[1] !== null);
       <thead><tr><th>Project</th><th style="width:16%">Finished</th><?php if ($costs): ?><th class="num" style="width:16%">Cost</th><?php endif; ?></tr></thead>
       <tbody>
       <?php foreach (array_slice($p['done'], 0, 12) as $r): ?>
-        <tr><td class="name"><?= e($r['title']) ?></td><td class="nowrap"><?= $r['date'] ? e(fmt_date($r['date'])) : '' ?></td><?php if ($costs): ?><td class="num"><?= $r['cost'] ? money($r['cost']) : '—' ?></td><?php endif; ?></tr>
+        <tr><td class="name"><?= e($r['title']) ?></td><td class="nowrap"><?= $r['date'] ? e(fmt_date($r['date'])) : '' ?></td><?php if ($costs): ?><td class="num"><?= (float) $r['cost'] ? money($r['cost']) : '—' ?></td><?php endif; ?></tr>
       <?php endforeach; ?>
       </tbody>
     </table>
@@ -127,7 +127,7 @@ $anyThen = (bool) array_filter($rows, fn($r) => $r[1] !== null);
       <thead><tr><th>Project</th><th style="width:16%">Planned for</th><?php if ($costs): ?><th class="num" style="width:16%">Budget</th><?php endif; ?></tr></thead>
       <tbody>
       <?php foreach (array_slice($sp['slipped'], 0, 10) as $r): ?>
-        <tr><td class="name"><?= e($r['title']) ?></td><td><?= e($r['quarter']) ?></td><?php if ($costs): ?><td class="num"><?= $r['cost'] ? money($r['cost']) : '—' ?></td><?php endif; ?></tr>
+        <tr><td class="name"><?= e($r['title']) ?></td><td><?= e($r['quarter']) ?></td><?php if ($costs): ?><td class="num"><?= (float) $r['cost'] ? money($r['cost']) : '—' ?></td><?php endif; ?></tr>
       <?php endforeach; ?>
       </tbody>
     </table>
