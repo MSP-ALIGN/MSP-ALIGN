@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Align\Reports;
 
 use Align\Compliance\Compliance;
+use Align\Compliance\Proofs;
 use Align\DB;
 
 /**
@@ -42,16 +43,20 @@ final class ComplianceReport
         }
         // The portal's version reads only the fields its framework page shows (PortalController::complianceFramework)
         $controls = $portal
-            ? DB::all("SELECT c.id, c.section, c.ref, c.title, COALESCE(s.status, 'not_assessed') AS status, s.owner, s.due_date,
-                    CASE WHEN d.status = 'active' AND d.portal_shared = 1 THEN d.title END AS doc_title
+            ? DB::all("SELECT c.id, c.section, c.ref, c.title, COALESCE(s.status, 'not_assessed') AS status, s.owner, s.due_date
                 FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
-                LEFT JOIN documents d ON d.id = s.document_id AND d.client_id = ?
-                WHERE c.framework_id = ? ORDER BY c.sort, c.id", [$clientId, $clientId, $frameworkId])
+                WHERE c.framework_id = ? ORDER BY c.sort, c.id", [$clientId, $frameworkId])
             : DB::all("SELECT c.id, c.section, c.ref, c.title, c.guidance, COALESCE(s.status, 'not_assessed') AS status, s.owner, s.due_date,
-                    s.notes, s.evidence, d.title AS doc_title, d.status AS doc_status
+                    s.notes, s.evidence
                 FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
-                LEFT JOIN documents d ON d.id = s.document_id AND d.client_id = s.client_id
                 WHERE c.framework_id = ? ORDER BY c.sort, c.id", [$clientId, $frameworkId]);
+        // 2.57.0 every proof: the portal's version names only published documents shared there
+        $proofs = Proofs::forClient($clientId, $frameworkId);
+        foreach ($controls as &$c) {
+            $ps = $proofs[(int) $c['id']] ?? [];
+            $c['proofs'] = array_map(fn($p) => ['name' => Proofs::name($p), 'status' => $p['document_id'] !== null ? $p['doc_status'] : null, 'url' => $p['url']], $portal ? Proofs::shared($ps) : $ps);
+        }
+        unset($c);
         $today = date('Y-m-d');
         $sections = $counts = $sectionCounts = [];
         $open = [];
@@ -114,8 +119,8 @@ final class ComplianceReport
             if (!empty($c['due_date'])) {
                 $bits[] = 'Due ' . e(\Align\Fmt::date((string) $c['due_date'])) . (!empty($c['overdue']) ? ' (overdue)' : '');
             }
-            if (!empty($c['doc_title'])) {
-                $bits[] = 'Document: ' . e((string) $c['doc_title']);
+            if ($c['proofs']) {
+                $bits[] = (count($c['proofs']) === 1 ? 'Document: ' : 'Documents: ') . e(implode(', ', array_column($c['proofs'], 'name')));
             }
             return $bits ? ' — ' . implode(' · ', $bits) : '';
         };

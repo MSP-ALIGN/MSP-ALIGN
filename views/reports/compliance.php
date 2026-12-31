@@ -131,10 +131,9 @@ $parts[] = 'Sign-off';
           <?php if ($notes): ?><td class="comp-text"><?= trim((string) $c['notes']) !== '' ? e((string) $c['notes']) : '<span class="muted">—</span>' ?></td><?php endif; ?>
           <td class="comp-text"><?php
             $ev = $portal ? '' : trim((string) $c['evidence']);
-            $doc = trim((string) $c['doc_title']);
-            if ($ev === '' && $doc === '') echo '<span class="muted">—</span>';
+            if ($ev === '' && !$c['proofs']) echo '<span class="muted">—</span>';
             if ($ev !== '') echo e($ev);
-            if ($doc !== '') echo '<div class="' . ($ev !== '' ? 'sub ' : '') . 'comp-doc"><i class="fas fa-file-lines me-1"></i>' . e($doc) . (!$portal && ($c['doc_status'] ?? 'active') !== 'active' ? ' (' . e(mb_strtolower(\Align\Docs\Documents::STATUSES[$c['doc_status']][0] ?? (string) $c['doc_status'])) . ')' : '') /* (2.33.0) draft or archived */ . '</div>';
+            foreach ($c['proofs'] as $p) echo '<div class="' . ($ev !== '' ? 'sub ' : '') . 'comp-doc"><i class="fas ' . ($p['url'] !== null ? 'fa-link' : 'fa-file-lines') . ' me-1"></i>' . e($p['name']) . (!$portal && ($p['status'] ?? 'active') !== 'active' ? ' (' . e(mb_strtolower(\Align\Docs\Documents::STATUSES[$p['status']][0] ?? (string) $p['status'])) . ')' : '') /* (2.33.0) draft or archived */ . '</div>';
           ?></td></tr>
       <?php endforeach; ?>
       </tbody>

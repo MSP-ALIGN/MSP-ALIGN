@@ -47,28 +47,17 @@ with sync_playwright() as pw:
     def page(s, **k):
         c = br.new_context(viewport={"width": 1400, "height": 900}, **k); c.add_cookies([{"name": x.name, "value": x.value, "url": B} for x in s.cookies]); p = c.new_page(); p.js = []; p.on("pageerror", lambda e: p.js.append(str(e))); return p
     p = page(TECH)
-    fld = lambda cid, n: p.locator(f'[name="c[{cid}][{n}]"]')
-    def save():
-        with p.expect_navigation(): p.locator(".sticky-save button.btn-primary").click()
-        p.wait_for_load_state()
-    q("update client_frameworks set next_review='2027-03-01' where client_id=%s", C); p.goto(B + U)
-    put(H1, "met", notes="Zt256 theirs", evidence="Zt256 report"); ML = ctl("hipaa-security", "164.310(c)"); put(ML, "met", evidence="Zt256 one\nZt256 two"); q("update client_control_status set updated_at='2026-01-02 03:04:05' where control_id=%s and client_id=%s", ML, C); p.goto(B + U); q("update client_control_status set notes='Zt256 theirs', owner='Zt256 x' where control_id=%s and client_id=%s", H1, C); q("update client_frameworks set next_review='2027-09-09' where client_id=%s", C)
-    fld(H1, "owner").click(); fld(H2, "owner").fill("Zt256 owner"); save()
-    r = S(H1); ok(r["status"] == "met" and r["evidence"] == "Zt256 report" and r["notes"] == "Zt256 theirs", "clicking in a box writes nothing back over somebody else's answer")
-    ok(S(ML)["evidence"] == "Zt256 one\nZt256 two" and str(S(ML)["updated_at"]) == "2026-01-02 03:04:05", "evidence on several lines isn't touched by saving something else")
-    ok(S(H2)["owner"] == "Zt256 owner" and S(H2)["status"] == "not_assessed", "what was typed is saved")
+    # (2.57.0: the page saves each control by itself, see check257; this is the form a page without JavaScript posts)
+    mk = lambda cid: P(f"echo Align\\Compliance\\Compliance::mark(Align\\Compliance\\Answers::get({C},{cid}));")
+    form = lambda rows, **k: post(TECH, U, **{f"c[{i}][{n}]": v for i, r_ in rows.items() for n, v in r_.items()}, **k)
+    m1, m2 = mk(H1), mk(H2); put(H1, "met", notes="Zt256 theirs", evidence="Zt256 one\nZt256 two"); q("update client_frameworks set next_review='2027-09-09' where client_id=%s", C)
+    r = form({H1: {"seen": m1, "notes": "Zt256 mine"}, H2: {"seen": m2, "owner": "Zt256 owner"}}, next_review="2027-03-01", next_review_was="2027-03-01")
+    ok(S(H1)["notes"] == "Zt256 theirs" and S(H1)["evidence"] == "Zt256 one\nZt256 two" and S(H2)["owner"] == "Zt256 owner" and S(H2)["status"] == "not_assessed", "a control somebody changed meanwhile isn't overwritten; the others are saved")
     ok(str(q("select next_review d from client_frameworks where client_id=%s", C)[0]["d"]) == "2027-09-09", "a review date changed by somebody else stays")
-    p.goto(B + U); put(H2, "partial", notes="Zt256 theirs", owner="Zt256 other"); fld(H2, "notes").fill("Zt256 mine"); fld(H3, "notes").fill("Zt256 also"); save()
-    ok(S(H2)["notes"] == "Zt256 theirs" and S(H2)["status"] == "partial" and S(H3)["notes"] == "Zt256 also", "a control somebody changed meanwhile isn't overwritten; the others are saved")
-    p.goto(B + U); fld(H2, "owner").fill("Zt256 y"); put(H2, "partial", notes="Zt256 theirs", owner="Zt256 other", evidence="Zt256 e"); save(); ok("Saved." not in p.inner_text("main") and "was not saved" in p.inner_text("main"), "it doesn't say Saved when nothing was")
-    p.goto(B + U); fld(H2, "notes").fill("Zt256 mine"); put(H2, "partial", notes="Zt256 theirs", owner="Zt256 other"); save()
-    box = p.locator(f'[data-conflict="{H2}"]'); ok(box.is_visible() and "Zt256 theirs" in box.inner_text() and "Zt256 mine" in box.inner_text(), "both versions are shown")
-    with p.expect_navigation(): box.locator("button").click()
-    ok(S(H2)["notes"] == "Zt256 mine" and S(H2)["status"] == "partial" and S(H2)["owner"] == "Zt256 other", "Use mine changes only that field")
+    ok(f'data-conflict="{H1}"' in r.text and "Zt256 theirs" in r.text and "Zt256 mine" in r.text and "was not saved" in flash(r.text), "both versions are shown")
     p.goto(B + U); ok(p.locator("#checklist-conflicts").count() == 0, "shown once")
-    # an archived document stays linked
-    q("insert into documents (client_id, title, category, kind, status, body_html, created_by) values (%s, 'Zt256 old proof', 'policy', 'page', 'archived', '<p>x</p>', 1)", C); arch = q("select id from documents where title='Zt256 old proof'")[0]["id"]; q("update client_control_status set document_id=%s where client_id=%s and control_id=%s", arch, C, H1)
-    p.goto(B + U); fld(H1, "notes").fill("Zt256 edited"); save(); ok(S(H1)["document_id"] == arch and "Zt256 old proof (archived)" in p.content(), "an archived proof stays linked and says so")
+    form({H1: {"seen": mk(H1), "notes": "Zt256 mine"}}); ok(S(H1)["notes"] == "Zt256 mine" and S(H1)["status"] == "met", "Use mine changes only that field")
+    r = form({H1: {"seen": "old", "notes": "Zt256 z"}}); ok("Saved." not in flash(r.text), "it doesn't say Saved when nothing was")
 
     # ---- labels on earlier answers
     W = ctl("cmmc-l1", "SC.L1-b.1.x"); assign("cmmc-l1"); MF = ctl("hipaa-security", "164.312(d)"); OKC = ctl("hipaa-security", "164.310(c)")
@@ -76,9 +65,9 @@ with sync_playwright() as pw:
     before = {c: (S(c)["status"], S(c)["updated_at"]) for c in (W, MF, OKC)}
     ok(P("Align\\Compliance\\Recheck::mark(); echo 'ok';") == "ok" and [S(c)["recheck"] for c in (W, MF, OKC)] == ["check", "ai", None] and before == {c: (S(c)["status"], S(c)["updated_at"]) for c in before}, "answers from weak checks and AI reviews are labelled; nothing else changes")
     t = TECH.get(B + "/todo").text; ok("2 compliance answers to re-check" in t and "Zt256 Harbor Dental" in t, "one To do item for the client")
-    p.goto(B + U + "?filter=recheck"); ok(p.locator("[data-row]").count() == 1 and p.locator("[data-recheck]").is_visible(), "the filter shows only those")
-    p.locator("[data-recheck] input").check(); save(); ok(S(MF)["recheck"] is None and S(MF)["status"] == "met" and S(MF)["notes"].startswith("AI review"), "Still correct takes the label off")
-    p.goto(B + f"/clients/{C}/compliance/{FW['cmmc-l1']}"); p.locator(f"#c{W} label", has_text="Partial").click(); save(); ok(S(W)["status"] == "partial" and S(W)["recheck"] is None, "so does another answer")
+    p.goto(B + U + "?filter=recheck"); ok(p.locator(".ck-item:not([hidden])").count() == 1 and p.locator("[data-recheck]").is_visible(), "the filter shows only those")
+    p.locator(f"#c{MF} [data-ck-open]").click(); p.locator("[data-ck-ok]").click(); p.locator(f"#c{MF}", has_text="Saved").wait_for(); ok(S(MF)["recheck"] is None and S(MF)["status"] == "met" and S(MF)["notes"].startswith("AI review"), "Still correct takes the label off")
+    p.goto(B + f"/clients/{C}/compliance/{FW['cmmc-l1']}"); p.locator(f"#c{W} [data-ck-status=partial]").click(); p.locator(f"#c{W}", has_text="Saved").wait_for(); ok(S(W)["status"] == "partial" and S(W)["recheck"] is None, "so does another answer")
 
     # ---- typing in a document, then signing
     tid = q("select id from document_templates where slug='password-mfa-policy'")[0]["id"]

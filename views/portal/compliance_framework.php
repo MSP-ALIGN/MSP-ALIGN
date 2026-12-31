@@ -17,7 +17,7 @@ $labels = ['met' => ['Met', 'success'], 'partial' => ['Partial', 'warning'], 'no
         <?php foreach ($controls as $c): [$sl, $st] = $labels[$c['status']] ?? $labels['not_assessed']; ?>
           <tr>
             <td class="text-nowrap small text-muted" style="width:70px"><?= e($c['ref']) ?></td>
-            <td><b><?= e($c['title']) ?></b><?php if ($c['doc_title'] && $c['doc_status'] === 'active' && $c['doc_shared']): // (2.36.0) a link only with Documents access; else its name ?><div class="small"><?php if (!empty($canDocs)): ?><a href="/portal/documents/<?= (int) $c['document_id'] ?>"><i class="fas fa-file-lines me-1"></i><?= e($c['doc_title']) ?></a><?php else: ?><i class="fas fa-file-lines me-1 text-muted"></i><?= e($c['doc_title']) ?><?php endif; ?></div><?php endif; ?></td>
+            <td><b><?= e($c['title']) ?></b><?php foreach ($c['proofs'] as $p): // (2.36.0) a link only with Documents access; else its name ?><div class="small"><?php if (!empty($canDocs)): ?><a href="/portal/documents/<?= $p['id'] ?>"><i class="fas fa-file-lines me-1"></i><?= e($p['title']) ?></a><?php else: ?><i class="fas fa-file-lines me-1 text-muted"></i><?= e($p['title']) ?><?php endif; ?></div><?php endforeach; ?></td>
             <td class="small text-nowrap"><?= $c['owner'] ? e($c['owner']) : '' ?><?php if ($c['due_date'] && !in_array($c['status'], ['met', 'na'], true)): ?><div class="text-muted">due <?= e(fmt_date($c['due_date'])) ?></div><?php endif; ?></td>
             <td class="text-end"><span class="badge text-bg-<?= $st ?> border"><?= e($sl) ?></span></td>
           </tr>

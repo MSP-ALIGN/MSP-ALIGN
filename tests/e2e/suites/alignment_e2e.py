@@ -141,7 +141,7 @@ ok(not re.search(r'href="/clients/%d"' % CID, t), "the Never reviewed filter lea
 fw = q("select id from compliance_frameworks where name like 'MSP Security Baseline%%'")[0]["id"]
 had_fw = bool(q("select 1 from client_frameworks where client_id=%s and framework_id=%s", CID, fw))
 q("insert ignore into client_frameworks (client_id, framework_id) values (%s, %s)", CID, fw)
-t = view.get(B + f"/clients/{CID}/compliance/{fw}").text
+t = "".join(view.get(B + f"/clients/{CID}/compliance/{fw}/controls/{r['id']}").text for r in q("select id from compliance_controls where framework_id=%s", fw))
 ok("Alignment review (" in t and not errs(t), "the compliance checklist offers the matching alignment answers")
 t = view.get(B + f"/clients/{CID}/report/qbr").text
 ok("Alignment with our standards" in t and "s_alignment" in t and not errs(t), "the QBR pack has the Alignment section and a switch for it")

@@ -598,7 +598,7 @@ Header always unset X-Powered-By
 </LocationMatch>
 
 # Documents: an uploaded file (PDF, Word, Excel, CSV, picture) can be up to 25 MB (2.20.0)
-<LocationMatch "^/documents/(upload|[0-9]+/file)$">
+<LocationMatch "^/(documents/(upload|[0-9]+/file)|clients/[0-9]+/compliance/[0-9]+/controls/[0-9]+/proof)$">
     LimitRequestBody 31457280
     <IfModule php_module>
         php_value upload_max_filesize 26M

@@ -113,6 +113,13 @@ final class Todo
                     'detail' => implode(', ', array_map(fn($t) => $t['label'], array_slice($b['tasks'], 0, 4))) . ($n > 4 ? ', …' : '') . '. Mark each done with a note or document.',
                     'link' => '/clients/' . (int) $cid . '/compliance#compliance-tasks', 'action' => 'Open', 'count' => $over ?: $n]; // (what makes it this urgent)
             }
+            foreach (\Align\Compliance\Fixes::done() as $w) { // 2.57.0 a finished project whose controls still say Not met or Partial
+                $n = (int) $w['n'];
+                $out[] = ['key' => "cfixed-{$w['id']}-{$w['framework_id']}", 'category' => 'compliance', 'icon' => 'fa-clipboard-check', 'tone' => 'info',
+                    'title' => 'Update ' . $plural($n, 'control', 'controls') . ': "' . $w['title'] . '" is done', 'client' => $w['client_name'], 'client_id' => (int) $w['client_id'],
+                    'detail' => 'The project was made to fix ' . ($n === 1 ? 'it' : 'them') . '. Check ' . ($n === 1 ? 'it' : 'each one') . ' and set the new answer.',
+                    'link' => '/clients/' . (int) $w['client_id'] . '/compliance/' . (int) $w['framework_id'] . '?project=' . (int) $w['id'], 'action' => 'Update', 'count' => $n];
+            }
             foreach (\Align\Compliance\Recheck::clients() as $w) { // 2.56.0 Met answers from before it to confirm
                 $n = (int) $w['n'];
                 $out[] = ['key' => "crecheck-{$w['client_id']}", 'category' => 'compliance', 'icon' => 'fa-clipboard-question', 'tone' => 'warning',

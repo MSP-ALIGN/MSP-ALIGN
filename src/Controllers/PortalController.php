@@ -540,14 +540,14 @@ final class PortalController
             self::render('error', ['title' => 'Not found', 'message' => 'That framework is not assigned to your organization.'], $pu);
             return;
         }
-        // Status, owner, due date and linked document only; internal notes and evidence text stay private.
-        $controls = DB::all("SELECT c.id, c.ref, c.title, c.section, c.guidance, COALESCE(s.status, 'not_assessed') AS status, s.owner, s.due_date,
-                s.document_id, d.title AS doc_title, d.status AS doc_status, d.portal_shared AS doc_shared
+        // Status, owner, due date and shared documents only; internal notes and evidence text stay private.
+        $controls = DB::all("SELECT c.id, c.ref, c.title, c.section, c.guidance, COALESCE(s.status, 'not_assessed') AS status, s.owner, s.due_date
             FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
-            LEFT JOIN documents d ON d.id = s.document_id AND d.client_id = ?
-            WHERE c.framework_id = ? ORDER BY c.sort, c.id", [$cid, $cid, $id]);
+            WHERE c.framework_id = ? ORDER BY c.sort, c.id", [$cid, $id]);
+        $proofs = \Align\Compliance\Proofs::forClient($cid, $id); // 2.57.0 all shared ones, never links
         $sections = [];
         foreach ($controls as $c) {
+            $c['proofs'] = array_map(fn($p) => ['id' => (int) $p['document_id'], 'title' => (string) $p['title']], \Align\Compliance\Proofs::shared($proofs[(int) $c['id']] ?? []));
             $sections[$c['section'] ?: 'General'][] = $c;
         }
         self::render('compliance_framework', ['title' => $fw['name'], 'nav' => 'compliance', 'fw' => $fw, 'sections' => $sections,

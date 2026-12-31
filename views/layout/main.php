@@ -67,6 +67,7 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
 <?php if (!empty($calendar)): ?><script src="/vendor/fullcalendar/index.global.min.js?v=<?= $v ?>" defer></script><?php endif; ?>
 <?php if (!empty($editor)): ?><link rel="stylesheet" href="/vendor/quill/quill.snow.css?v=<?= $v ?>"><script src="/vendor/quill/quill.js?v=<?= $v ?>" defer></script><script src="/assets/docs.js?v=<?= $v ?>" defer></script><?php endif; ?>
 <script src="/assets/app.js?v=<?= $v ?>" defer></script>
+<?php if (!empty($checklistJs)): // 2.57.0 ?><script src="/assets/checklist.js?v=<?= $v ?>" defer></script><?php endif; ?>
 <?php if (!empty($contractsJs)): ?><script src="/assets/pdfview.js?v=<?= $v ?>" defer></script><script src="/assets/contracts.js?v=<?= $v ?>" defer></script><?php endif; ?>
 <?php if (!empty($pdfJs) && empty($contractsJs)): // 2.20.0 an uploaded PDF document, painted by PDF.js ?><script src="/assets/pdfview.js?v=<?= $v ?>" defer></script><?php endif; ?>
 <?php if ($brandCss = \Align\Branding::css()): ?><style><?= $brandCss ?></style><?php endif; ?>

@@ -64,6 +64,7 @@ def control(fw, ref, section, title, sort, guidance=None):
 def answer(cid, ctl, status, notes=None, evidence=None, owner=None, due=None, document=None):
     q("insert into client_control_status (client_id, control_id, status, notes, evidence, owner, due_date, document_id) values (%s, %s, %s, %s, %s, %s, %s, %s)",
       cid, ctl, status, notes, evidence, owner, due, document)
+    q("insert ignore into control_proofs (client_id, control_id, document_id) select client_id, control_id, document_id from client_control_status where document_id is not null")  # (2.57.0) as migration 115 brings them over
 
 
 cleanup()

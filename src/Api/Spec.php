@@ -131,7 +131,9 @@ final class Spec
         'Control' => ['A control and the client\'s status for it.', [
             'id' => ['integer', ''], 'ref' => ['string', ''], 'section' => ['string', ''], 'title' => ['string', ''], 'guidance' => ['string', 'What "met" looks like and the evidence to collect.'],
             'automatic_check' => ['string', 'Check Align runs from its own data, if any.'], 'crosswalk_tags' => ['string[]', ''], 'status' => ['string', ''], 'notes' => ['string', ''],
-            'evidence' => ['string', ''], 'owner' => ['string', ''], 'due_date' => ['date', ''], 'document_id' => ['integer', ''], 'updated_at' => ['date-time', '']]],
+            'evidence' => ['string', ''], 'owner' => ['string', ''], 'due_date' => ['date', ''], 'document_id' => ['integer', 'The main document. Setting it replaces the one before, null takes it off; the other proofs stay.'], 'proofs' => ['object[]', '(2.57.0) id, document_id or url, and name.'], 'updated_at' => ['date-time', '']]],
+        'ControlChange' => ['One change to a control\'s answer (2.57.0).', ['id' => ['integer', ''], 'at' => ['date-time', ''], 'by' => ['string', 'Who, null for the API.'],
+            'source' => ['string', 'person, bulk, match, check, setup, scope, client, ai, api, ack or undo.'], 'detail' => ['string', ''], 'changes' => ['object[]', 'field, from and to.']]],
         'BulkResult' => ['Result of a bulk update.', ['updated' => ['integer', ''], 'unchanged' => ['integer', ''], 'assessment' => ['object', 'The framework\'s score afterwards.']]],
         'BackupSummary' => ['Backup health for one client.', ['client_id' => ['integer', ''], 'client_name' => ['string', ''], 'health' => ['string', 'ok, warn, bad or muted.'],
             'jobs' => ['integer', ''], 'failed_jobs' => ['integer', ''], 'jobs_with_warnings' => ['integer', ''], 'protected_machines' => ['integer', ''], 'overdue' => ['integer', ''], 'success_rate_30d' => ['integer', '']]],

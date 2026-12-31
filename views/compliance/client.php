@@ -51,7 +51,7 @@ $cid = (int) $client['id'];
             <h6 class="text-uppercase text-muted small mt-3">Open gaps</h6>
             <ul class="list-unstyled mb-0 small">
               <?php foreach ($fw['gaps'] as $g): $st = Compliance::STATUSES[$g['status']]; ?>
-                <li class="mb-1"><i class="fas fa-fw <?= $st[2] ?> text-<?= $st[1] ?> me-1"></i><span class="text-muted"><?= e($g['ref']) ?></span> <?= e($g['title']) ?>
+                <li class="mb-1"><i class="fas fa-fw <?= $st[2] ?> text-<?= $st[1] ?> me-1"></i><a class="text-body" href="/clients/<?= $cid ?>/compliance/<?= (int) $fw['id'] ?>?open=<?= (int) $g['id'] ?>#c<?= (int) $g['id'] ?>"><span class="text-muted"><?= e($g['ref']) ?></span> <?= e($g['title']) ?></a>
                   <?php if ($g['owner'] || $g['due_date']): ?><span class="text-muted">— <?= e($g['owner'] ?? '') ?><?= $g['due_date'] ? ' by ' . e(fmt_date($g['due_date'])) : '' ?></span><?php endif; ?></li>
               <?php endforeach; ?>
             </ul>

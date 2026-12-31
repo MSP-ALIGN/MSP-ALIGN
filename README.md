@@ -17,6 +17,14 @@ More in [Screenshots](docs/SCREENSHOTS.md): clients, the roadmap, the budget, se
 
 ## What's new
 
+- **A checklist that's easy to use (2.57.0):** a client's compliance checklist is one short row per control. Press a row for its notes, owner, due date, proof, guidance, matching answers and history; set the status right in the row.
+  - **It saves as you go.** There's no big Save button: the row says **Saved**, with **Undo** after a status change. If somebody else changed the same thing meanwhile, both versions are shown and theirs is kept until you choose. If the connection drops, what you typed stays and **Try again** saves it.
+  - **Find things:** search, a section picker and filters (Needs work, Not assessed, Overdue, No proof, Mine, Re-check). Keys: arrows to move, **1** to **5** to set the status, **/** to search.
+  - **Several at once:** tick rows to set the status, owner or due date together. It asks before replacing a Not met or Partial, and can be undone.
+  - **Proof on the control:** drop a file on it, link a document or add a web address, as many as you need. Files are kept as client documents and aren't shared in the portal unless you share them. The report, CSV and API list them all; the portal shows only shared documents.
+  - **From a gap to a project:** **Add to roadmap** on a control, or one project for several. The project stays linked when it's renamed, and once it's done To do asks you to update its controls.
+  - **History:** every change with who, when and where it came from (a person, guided setup, a check, a client's answer, AI, the API). It starts with this version, is kept for good and is never shown to the client.
+  - **Mark reviewed today** also moves an overdue review date on a year. Printing, scores and guided setup work as before, and page addresses are the same.
 - **Answers you can trust (2.56.0):** a full review of compliance, documents and AI, fixing where Align could say more than it knew. **Nothing you answered is changed by the update.**
   - **Signatures:** a document keeps its own approval block when it's signed, also after someone has typed in it; before, the signed PDF could show an empty block with the signatures in a second one. The block's name and dates are no longer listed as blanks: signing fills them in. **Documents** lists earlier signed PDFs worth a look.
   - **Checklists:** saving writes only what you changed. When somebody else changed the same control meanwhile, theirs is kept and both are shown for you to choose.

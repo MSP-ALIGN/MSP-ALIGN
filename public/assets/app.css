@@ -335,10 +335,36 @@ td.empty-state { padding: 1.75rem 1rem !important; }
 }
 .legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 2px 0 6px; }
 
-/* Checklist */
-.checklist td { padding: .75rem 1rem; }
-.status-group .btn { font-size: .8rem; padding: .2rem .5rem; }
 .sticky-save { position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -2px 8px rgba(0,0,0,.08); padding: .6rem 1rem; }
+
+/* Checklist: a short row per control that opens (2.57.0) */
+.ck:not(.js) [data-ck-js], .ck:not(.js) .ck-tick { display: none; }
+.ck-bar { position: sticky; top: var(--ck-top, 57px); z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .5rem 0; background: var(--align-page-bg); }
+.ck-search { width: 15rem; } .ck-section { width: 13rem; }
+.ck-filters { display: flex; flex-wrap: wrap; gap: .25rem; } .ck-n { opacity: .7; font-size: .8em; }
+.ck-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; width: 100%; padding: .5rem .75rem; border-radius: .5rem; background: var(--align-brand-subtle); }
+.ck-bowner { width: 10rem; } .ck-msg { width: 100%; }
+.ck-sec > .card-header { gap: .6rem; }
+.ck-item { border-top: 1px solid var(--align-card-border); } .ck-item.open { background: var(--align-pop-bg); } .ck-item.drop { outline: 2px dashed var(--align-brand); outline-offset: -3px; }
+.ck-row { display: flex; align-items: center; gap: .6rem; padding: .35rem .9rem; scroll-margin-top: 130px; }
+.ck-row:hover { background: var(--bs-tertiary-bg); }
+.ck-tick { flex: none; margin: 0; }
+.ck-title { flex: 1 1 14rem; min-width: 0; color: var(--bs-body-color); } .ck-title:hover { color: var(--align-link); text-decoration: none; }
+.ck-ref { color: var(--align-text-secondary); font-size: .85em; }
+.ck-chev { width: 1rem; font-size: .7em; color: var(--align-text-secondary); transition: transform .12s; } .ck-item.open .ck-chev { transform: rotate(90deg); }
+.ck-marks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .15rem .6rem; font-size: .8rem; color: var(--align-text-secondary); } .ck-mark { white-space: nowrap; } .ck-mark i { margin-right: .25rem; opacity: .8; }
+.ck-said { font-size: .8rem; white-space: nowrap; } .ck-said:empty { display: none; }
+.ck-status { flex: none; width: 15.5rem; } .ck-status .btn { white-space: nowrap; } .ck-status .btn.active { flex: 1 1 auto; } .ck-status .btn:not(.active) { flex: 0 0 auto; } .ck-status .btn { font-size: .78rem; padding: .15rem .45rem; } .ck-status .btn:not(.active) .ck-label { display: none; } .ck-status .ck-label { margin-left: .3rem; }
+.ck-body { padding: .25rem 1rem 1rem 2.6rem; } .ck-body[hidden] { display: none; } .ck-conflict { margin: .25rem 1rem .5rem 2.6rem; }
+.ck-proof { display: flex; align-items: baseline; gap: .4rem; font-size: .85rem; padding: .15rem 0; overflow-wrap: anywhere; } .ck-add { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .25rem; } .ck-add select { max-width: 13rem; }
+.ck [aria-disabled=true] { opacity: .55; } .ck-hist { padding: .25rem 0; border-top: 1px solid var(--align-card-border); overflow-wrap: anywhere; }
+.ck-docs > summary { cursor: pointer; } .ck-docs[open] > summary { margin-bottom: .5rem; }
+@media (max-width: 767.98px) {
+  .ck-bar { position: static; } .ck-search, .ck-section { width: 100%; } .ck-filters { flex-wrap: nowrap; overflow-x: auto; width: 100%; padding-bottom: .25rem; } .ck-filters .btn { white-space: nowrap; }
+  .ck-row { flex-wrap: wrap; padding: .6rem .75rem; } .ck-title { flex: 1 1 calc(100% - 2.5rem); } .ck-marks { justify-content: flex-start; } .ck-said { white-space: normal; }
+  .ck-status { width: 100%; } .ck-status .btn.active, .ck-status .btn:not(.active) { flex: 1 1 auto; min-height: 40px; }
+  .ck-body { padding: .25rem .75rem 1rem; } .ck-conflict { margin: .25rem .75rem .5rem; }
+}
 
 /* Forecast chart */
 .forecast-chart { width: 100%; height: auto; max-height: 260px; display: block; }
@@ -694,12 +720,6 @@ body.rm-dragging .roadmap-q[data-drop-quarter] .card-body { outline: 2px dashed 
 .xw summary:focus { outline: none; }
 .xw-match { padding: 2px 0; line-height: 1.5; }
 .xw-match .badge { min-width: 70px; }
-tr.xw-filled { background: rgba(23, 162, 184, .08); }
-[data-bs-theme=dark] tr.xw-filled { background: rgba(23, 162, 184, .16); }
-@media (max-width: 767.98px) {
-  table.checklist, table.checklist tbody, table.checklist tr, table.checklist td { display: block; width: 100% !important; }
-  table.checklist td:first-child { padding-bottom: 0; }
-}
 
 /* Service levels (1.20) */
 .sla-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 3px; }

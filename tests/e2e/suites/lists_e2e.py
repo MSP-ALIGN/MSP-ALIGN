@@ -172,10 +172,8 @@ with sync_playwright() as p:
     fw = q("select framework_id from client_frameworks where client_id=1 limit 1")
     if fw:
         pa.goto(B + f"/clients/1/compliance/{fw[0]['framework_id']}")
-        grp = pa.locator("[data-radio-buttons]").first
-        lab = grp.locator("label.btn").last; lab.click()
-        ok(lab.get_attribute("class").count("active") == 1 and grp.locator("label.btn.active").count() == 1 and lab.locator("input").is_checked() and grp.locator("input[type=radio]").first.evaluate("e => getComputedStyle(e).opacity") == "0",
-           "checklist status buttons: the clicked one is active and checked, radios hidden")
+        grp = pa.locator(".ck-status").first; lab = grp.locator("button").last; lab.click(); pa.wait_for_timeout(600)  # (2.57.0) buttons that save
+        ok(lab.get_attribute("aria-pressed") == "true" and grp.locator("button.active").count() == 1, "checklist status buttons: the pressed one is the active one"); pa.locator(".ck-row").first.get_by_text("Undo").click(); pa.wait_for_timeout(500)
     br.close()
 
 # ---- client portal: six tabs, sub-tabs in a group

@@ -453,7 +453,6 @@ document.addEventListener('DOMContentLoaded', () => {
     apply();
   });
 
-  // Checklist: "Use suggestion" buttons pick the matching status radio
   // Radio buttons drawn as a button group (1.43: Bootstrap 5 dropped the BS4 "buttons" plugin): the checked one is active
   document.addEventListener('change', (e) => {
     const input = e.target;
@@ -461,22 +460,7 @@ document.addEventListener('DOMContentLoaded', () => {
     input.closest('[data-radio-buttons]').querySelectorAll('input[type=radio]').forEach((r) => r.closest('label') && r.closest('label').classList.toggle('active', r.checked));
   });
 
-  document.querySelectorAll('[data-set-status]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const group = document.getElementById(btn.dataset.setStatus);
-      if (!group) return;
-      group.querySelectorAll('label').forEach((l) => l.classList.remove('active'));
-      const input = group.querySelector('input[value="' + btn.dataset.value + '"]');
-      if (input) {
-        input.checked = true;
-        input.closest('label').classList.add('active');
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-      btn.remove();
-    });
-  });
-
-  // Long forms (a 250-control checklist) post only the rows that changed, so they stay under PHP's
+  // Long forms (a framework's controls, an alignment review) post only the rows that changed, so they stay under PHP's
   // max_input_vars limit and saves are fast. Rows are marked [data-row]; fields outside rows always post.
   document.querySelectorAll('form[data-post-changed]').forEach((form) => {
     const mark = (e) => {
@@ -485,89 +469,13 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     form.addEventListener('input', mark);
     form.addEventListener('change', mark);
-    form.addEventListener('click', (e) => { if (e.target.closest('label, input, select, button[data-xw-use]')) mark(e); });
-    // (2.56.0) data-post-fields: only the fields that really changed are posted, with the row's "seen" fingerprint, so saving never
-    // writes back an old value over what somebody else saved meanwhile
-    const changed = (el) => {
-      if (el.type === 'radio' || el.type === 'checkbox') return el.checked !== el.defaultChecked;
-      if (el.tagName === 'SELECT') {
-        const was = Array.from(el.options).findIndex((o) => o.defaultSelected);
-        return el.selectedIndex !== Math.max(0, was);
-      }
-      // (a one-line box drops line breaks, so its value differs from what the page holds without anyone touching it)
-      return el.value !== (el.tagName === 'TEXTAREA' ? el.defaultValue : el.defaultValue.replace(/[\r\n]/g, ''));
-    };
-    if (form.hasAttribute('data-post-fields')) {
-      form.addEventListener('formdata', (e) => { // (what is sent, not the fields: cancelling the question leaves them as they are)
-        form.querySelectorAll('[data-row]').forEach((row) => {
-          const names = new Set();
-          const els = Array.from(row.querySelectorAll('input, select, textarea')).filter((el) => el.name);
-          els.forEach((el) => { if (!el.hasAttribute('data-seen') && changed(el)) names.add(el.name); });
-          els.forEach((el) => { if (el.hasAttribute('data-seen') ? !names.size : !names.has(el.name)) e.formData.delete(el.name); });
-        });
-      });
-      return;
-    }
+    form.addEventListener('click', (e) => { if (e.target.closest('label, input, select')) mark(e); });
     form.addEventListener('submit', () => {
       form.querySelectorAll('[data-row]:not([data-dirty])').forEach((row) => {
         row.querySelectorAll('input, select, textarea').forEach((el) => { el.disabled = true; });
       });
     });
   });
-
-  // Checklist crosswalk: reuse the answer from a matching control in another framework.
-  // Status is always set; notes, evidence and the linked document only fill empty fields.
-  const xwApply = (btn) => {
-    const k = btn.dataset.xwUse;
-    const group = document.getElementById('c' + k);
-    if (!group) return false;
-    const input = group.querySelector('input[value="' + btn.dataset.status + '"]');
-    if (!input || input.disabled) return false;
-    group.querySelectorAll('label').forEach((l) => l.classList.remove('active'));
-    input.checked = true;
-    input.closest('label').classList.add('active');
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    const form = group.closest('form');
-    const fill = (name, value) => {
-      const el = form.querySelector('[name="c[' + k + '][' + name + ']"]');
-      if (el && value && !el.value) {
-        el.value = value;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    };
-    fill('notes', btn.dataset.notes);
-    fill('evidence', btn.dataset.evidence);
-    const doc = form.querySelector('select[name="c[' + k + '][document_id]"]');
-    if (doc && !doc.value && btn.dataset.doc !== '0' && doc.querySelector('option[value="' + btn.dataset.doc + '"]')) {
-      doc.value = btn.dataset.doc;
-      doc.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    const row = group.closest('tr');
-    row.classList.add('xw-filled');
-    const note = row.querySelector('.xw-filled-note');
-    if (note) {
-      note.textContent = 'Filled from ' + btn.dataset.from + ' — review, then save the checklist.';
-      note.classList.remove('d-none');
-    }
-    return true;
-  };
-  document.querySelectorAll('button[data-xw-use]:not([data-xw-suggest])').forEach((btn) => {
-    btn.addEventListener('click', () => xwApply(btn));
-  });
-  const xwAll = document.getElementById('xw-fill-all');
-  if (xwAll) {
-    xwAll.addEventListener('click', () => {
-      let n = 0;
-      document.querySelectorAll('button[data-xw-suggest]').forEach((btn) => {
-        const checked = document.querySelector('#c' + btn.dataset.xwUse + ' input:checked');
-        if ((!checked || checked.value === 'not_assessed') && xwApply(btn)) n++;
-      });
-      xwAll.disabled = true;
-      xwAll.textContent = n + ' filled — review the highlighted controls, then save';
-      const first = document.querySelector('tr.xw-filled');
-      if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
-  }
 
   // Click-to-select read-only inputs (feed links)
   document.querySelectorAll('input.select-all').forEach((i) => i.addEventListener('focus', () => i.select()));

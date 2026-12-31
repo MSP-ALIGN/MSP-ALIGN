@@ -133,13 +133,14 @@ final class Apply
         }
         $src = $review['sources'][$r['source'] - 1] ?? [];
         $doc = ($src['kind'] ?? '') === 'document' ? (int) $src['document_id'] : (int) ($kept[$r['source']] ?? 0);
-        DB::upsert('client_control_status', [
-            'client_id' => $cid, 'control_id' => $r['control_id'], 'status' => $r['status'], 'recheck' => null,
+        \Align\Compliance\Answers::write($cid, (int) $r['control_id'], [
+            'status' => $r['status'],
             'notes' => self::join($notes, "\n\n", $note, 5000),
             'evidence' => self::join($evidence, "\n", implode("\n", array_unique($quotes)), 2000) ?: null,
-            'document_id' => isset($clientDocs[$doc]) ? $doc : (isset($clientDocs[(int) ($old['document_id'] ?? 0)]) ? (int) $old['document_id'] : null),
-            'updated_by' => Auth::id(),
-        ], ['client_id', 'control_id']);
+        ] + (isset($clientDocs[$doc]) && empty($old['document_id']) ? ['document_id' => $doc] : []), 'ai', ['confirm' => true, 'detail' => $r['facts'][0]['source_title'] ?? null]);
+        if (isset($clientDocs[$doc]) && !empty($old['document_id']) && (int) $old['document_id'] !== $doc) {
+            \Align\Compliance\Proofs::add($cid, (int) $r['control_id'], $doc, source: 'ai'); // 2.57.0 beside the proof that was there
+        }
         return true;
     }
 

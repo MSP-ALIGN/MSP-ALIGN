@@ -99,10 +99,11 @@ if fw:
     doc = q("select id from documents where title='P236 Acceptable use'")[0]["id"]
     ctl = q("select id from compliance_controls where framework_id=%s order by sort, id limit 1", fw[0]["id"])[0]["id"]
     q("insert into client_control_status (client_id, control_id, status, document_id) values (%s, %s, 'met', %s) on duplicate key update document_id=values(document_id)", cid, ctl, doc)
+    q("insert ignore into control_proofs (client_id, control_id, document_id) select client_id, control_id, document_id from client_control_status where document_id is not null")  # (2.57.0) as migration 115 brings them over
     t = nd.get(B + f"/portal/compliance/{fw[0]['id']}").text
     ok("P236 Acceptable use" in t and f'/portal/documents/{doc}"' not in t and not errs(t), "without Documents access the control names its document but doesn't link it")
     ok(f'/portal/documents/{doc}"' in s.get(B + f"/portal/compliance/{fw[0]['id']}").text, "with it, the document is a link")
-    q("update client_control_status set document_id=NULL where client_id=%s and control_id=%s", cid, ctl)
+    q("delete from control_proofs where client_id=%s and control_id=%s", cid, ctl); q("update client_control_status set document_id=NULL where client_id=%s and control_id=%s", cid, ctl)
 
 t = s.get(B + "/portal/changes").text
 ok('href="/portal"' in t and "Since your last review" in t, "Since your last review has a way back Home")

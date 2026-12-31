@@ -250,7 +250,7 @@ $badge = function (string $s) use ($st): string {
         <?php foreach ($gaps as $g): ?>
           <div class="border rounded p-2 mb-2 d-flex flex-wrap align-items-center gap-2" data-gap="<?= e($g['key']) ?>">
             <div class="me-auto"><b><?= e($g['topic'][0]) ?></b> <span class="small text-muted"><?= count($g['bad']) ?> <?= count($g['bad']) === 1 ? 'item' : 'items' ?>: <?= e(implode(', ', array_map(fn($c) => $c['ref'], $g['bad']))) ?></span></div>
-            <?php if ($g['project']): ?><a class="small" href="/clients/<?= $id ?>/roadmap"><i class="fas fa-road me-1"></i>On the roadmap (<?= e(ucfirst($g['project']['status'])) ?>)</a>
+            <?php if (!$g['project'] && $g['planned']): ?><span class="small text-muted me-2"><?= (int) $g['planned'] ?> of <?= count($g['bad']) ?> already planned</span><?php endif; ?><?php if ($g['project']): ?><a class="small" href="/clients/<?= $id ?>/roadmap"><i class="fas fa-road me-1"></i>On the roadmap (<?= e(ucfirst($g['project']['status'])) ?>)</a>
             <?php elseif ($canEdit): ?><select class="form-select form-select-sm w-auto" name="g[<?= e($g['key']) ?>]" aria-label="Quarter for <?= e($g['topic'][0]) ?>"><option value="">Not now</option>
               <?php foreach ($quarters as $qs => $ql): ?><option value="<?= e($qs) ?>"><?= e($ql) ?></option><?php endforeach; ?></select><?php endif; ?>
           </div>

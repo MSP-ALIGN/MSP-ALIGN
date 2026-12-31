@@ -92,6 +92,11 @@ IDs. Keep that kind of information out of notes, meeting notes and documents.
   applied, with the checklist's own rules, and every change is audited, marked "from AI review". An answer the
   provider cut off at its length limit is refused, never half-used. The facts AI read are cleared when a review is
   discarded, and 90 days after it was applied (what was applied stays in the checklist).
+- The compliance checklist (2.57.0) saves each control by itself: every request checks the role (viewers read only), that
+  the framework is assigned to the client and that the control is in it. A control's history (who, when, before and
+  after) and its notes, evidence text and links are for staff; the client portal and its report name only published
+  documents shared there. Files dropped on a control go through the same checks as any uploaded document and start
+  unshared; links must be http or https and open without a referrer.
 - AI drafting (2.30.0, techs and admins): a template is filled, or a client document updated, with one AI request.
   The source document must be the client's own and the review the client's own (both looked up with the client's id
   from the URL). The source document and the review's facts go to the AI provider between random-boundary markers

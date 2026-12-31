@@ -51,7 +51,7 @@ final class DocumentController
     {
         return DB::all("SELECT d.id, d.client_id, d.title, d.category, d.kind, d.file_type, d.file_size, d.file_orig, d.status, d.version, d.review_due, d.updated_at, d.body_html, d.published_html, d.published_version, -- 2.47.0 for the status label
                 c.name AS client_name, u.name AS updated_by_name,
-                (SELECT COUNT(*) FROM client_control_status s WHERE s.document_id = d.id) AS evidence_count
+                (SELECT COUNT(*) FROM control_proofs p WHERE p.document_id = d.id) AS evidence_count
             FROM documents d LEFT JOIN clients c ON c.id = d.client_id LEFT JOIN users u ON u.id = d.updated_by
             WHERE $where ORDER BY d.status = 'archived', d.updated_at DESC", $params);
     }
@@ -186,9 +186,10 @@ final class DocumentController
             'versions' => DB::all("SELECT v.id, v.version, v.pub_version, v.kind, v.note, v.saved_at, u.name AS saved_by_name FROM document_versions v
                 LEFT JOIN users u ON u.id = v.saved_by WHERE v.document_id = ? AND (v.kind = 'publish' OR v.id >= COALESCE((SELECT MIN(x.id) FROM (SELECT id FROM document_versions
                 WHERE document_id = ? AND kind <> 'publish' ORDER BY id DESC LIMIT 50) x), 0)) ORDER BY v.id DESC", [$id, $id]),
-            'evidence' => DB::all('SELECT c.ref, c.title, f.name AS framework, f.id AS framework_id, s.status FROM client_control_status s
-                JOIN compliance_controls c ON c.id = s.control_id JOIN compliance_frameworks f ON f.id = c.framework_id
-                WHERE s.document_id = ? ORDER BY f.name, c.sort, c.id', [$id]),
+            'evidence' => DB::all('SELECT c.ref, c.title, f.name AS framework, f.id AS framework_id, c.id AS control_id, COALESCE(s.status, \'not_assessed\') AS status FROM control_proofs p
+                LEFT JOIN client_control_status s ON s.client_id = p.client_id AND s.control_id = p.control_id
+                JOIN compliance_controls c ON c.id = p.control_id JOIN compliance_frameworks f ON f.id = c.framework_id
+                WHERE p.document_id = ? ORDER BY f.name, c.sort, c.id', [$id]),
             'editor' => !$file,
             'pdfJs' => $file && $doc['file_type'] === 'pdf',
             'related' => self::related($doc), // 2.38.1
@@ -485,14 +486,17 @@ final class DocumentController
             flash('error', 'Type DELETE to confirm. Or set the status to Archived to keep it but hide it.');
             redirect("/documents/$id");
         }
-        $files = DB::transaction(function () use ($id) { // both or neither: evidence never points at a deleted document
+        $files = DB::transaction(function () use ($id, $doc) { // both or neither: evidence never points at a deleted document
+            if ($doc['client_id']) {
+                \Align\Compliance\Answers::lock((int) $doc['client_id']); // as every change to its answers
+            }
             $files = array_column(DB::all('SELECT file_name FROM documents WHERE id = ? AND file_name IS NOT NULL FOR UPDATE', [$id]), 'file_name');
             $files = array_merge($files, array_column(DB::all('SELECT file_name FROM document_versions WHERE document_id = ? AND file_name IS NOT NULL', [$id]), 'file_name'));
             // 2.34.0 the PDFs sent for signature and the signed copies go with it (their requests cascade)
             foreach (DB::all('SELECT source_file, signed_file FROM doc_sign_requests WHERE document_id = ?', [$id]) as $sr) {
                 array_push($files, $sr['source_file'], (string) $sr['signed_file']);
             }
-            DB::run('UPDATE client_control_status SET document_id = NULL WHERE document_id = ?', [$id]);
+            \Align\Compliance\Proofs::forgetDocument($id); // 2.57.0
             DB::run('DELETE FROM documents WHERE id = ?', [$id]);
             return $files;
         });

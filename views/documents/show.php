@@ -199,7 +199,7 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
         <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-clipboard-check me-2"></i>Compliance evidence</h3></div>
         <div class="card-body small">
           <?php foreach ($evidence as $ev): $st = Compliance::STATUSES[$ev['status']]; ?>
-            <div class="mb-2"><i class="fas fa-fw <?= $st[2] ?> text-<?= $st[1] ?> me-1"></i><a href="/clients/<?= (int) $doc['client_id'] ?>/compliance/<?= (int) $ev['framework_id'] ?>"><?= e($ev['framework']) ?></a>
+            <div class="mb-2"><i class="fas fa-fw <?= $st[2] ?> text-<?= $st[1] ?> me-1"></i><a href="/clients/<?= (int) $doc['client_id'] ?>/compliance/<?= (int) $ev['framework_id'] ?>?open=<?= (int) $ev['control_id'] ?>#c<?= (int) $ev['control_id'] ?>"><?= e($ev['framework']) ?></a>
               <div class="text-muted ms-4"><?= e($ev['ref']) ?> — <?= e($ev['title']) ?></div></div>
           <?php endforeach; ?>
           <?php if (!$evidence): ?><p class="text-muted mb-0"><?= $doc['client_id'] ? 'Not linked yet. On a compliance checklist, pick this document as the evidence for an item (e.g. the WISP for "written program on file").' : 'Internal documents can’t be linked to client compliance items.' ?></p><?php endif; ?>

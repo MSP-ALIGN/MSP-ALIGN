@@ -185,6 +185,17 @@ $r->get('/clients/{id}/compliance/{fw}', [ComplianceController::class, 'checklis
 $r->post('/clients/{id}/compliance/{fw}', [ComplianceController::class, 'save']);
 $r->post('/clients/{id}/compliance/{fw}/remove', [ComplianceController::class, 'unassign']);
 $r->get('/clients/{id}/compliance/{fw}/export', [ComplianceController::class, 'export']);
+// 2.57.0 each control saves by itself (public/assets/checklist.js)
+$CK = \Align\Controllers\ChecklistController::class;
+$r->get('/clients/{id}/compliance/{fw}/controls/token', [$CK, 'token']);
+$r->post('/clients/{id}/compliance/{fw}/controls/bulk', [$CK, 'bulk']);
+$r->post('/clients/{id}/compliance/{fw}/controls/undo', [$CK, 'undo']);
+$r->post('/clients/{id}/compliance/{fw}/controls/project', [$CK, 'project']);
+$r->post('/clients/{id}/compliance/{fw}/projects/{pid}/settle', [$CK, 'settle']);
+$r->get('/clients/{id}/compliance/{fw}/controls/{control}', [$CK, 'detail']);
+$r->post('/clients/{id}/compliance/{fw}/controls/{control}', [$CK, 'save']);
+$r->post('/clients/{id}/compliance/{fw}/controls/{control}/proof', [$CK, 'proof']);
+$r->post('/clients/{id}/compliance/{fw}/controls/{control}/proof/{pid}/remove', [$CK, 'proofRemove']);
 $r->get('/clients/{id}/compliance/{fw}/setup', [\Align\Controllers\ComplianceSetupController::class, 'show']); // 2.40.0 guided setup
 $r->post('/clients/{id}/compliance/{fw}/setup/{action:str}', [\Align\Controllers\ComplianceSetupController::class, 'action']);
 $r->post('/clients/{id}/compliance-tasks/{tid}/done', [\Align\Controllers\ComplianceSetupController::class, 'taskDone']); // 2.40.0 recurring tasks

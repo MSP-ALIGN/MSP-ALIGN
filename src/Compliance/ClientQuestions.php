@@ -211,7 +211,7 @@ final class ClientQuestions
         if ($accept && isset(self::APPLIES[$q['answer']]) && $q['framework_id'] && DB::value('SELECT 1 FROM client_frameworks WHERE client_id = ? AND framework_id = ?', [$clientId, $q['framework_id']])) {
             $note = 'Client answer (' . $q['from_name'] . ', ' . date('Y-m-d', strtotime((string) $q['answered_at'])) . '): ' . self::ANSWERS[$q['answer']]
                 . ($q['answer_note'] ? ' - ' . $q['answer_note'] : '');
-            $n = Setup::answer($clientId, (int) $q['framework_id'], (string) $q['topic'], self::APPLIES[$q['answer']], $note, $replace);
+            $n = Setup::answer($clientId, (int) $q['framework_id'], (string) $q['topic'], self::APPLIES[$q['answer']], $note, $replace, 'client');
         }
         DB::run('UPDATE client_questions SET review = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?', [$accept ? 'accepted' : 'declined', Auth::id(), $q['id']]);
         return $n;

@@ -215,12 +215,10 @@ final class Setup
                 }
                 $status = $c['status'] ?? 'not_assessed';
                 if ($answers[$key] === 'no' && $status === 'not_assessed') {
-                    DB::upsert('client_control_status', ['client_id' => $clientId, 'control_id' => $c['id'], 'status' => 'na', 'notes' => $note,
-                        'updated_by' => Auth::id()], ['client_id', 'control_id']);
+                    Answers::write($clientId, (int) $c['id'], ['status' => 'na', 'notes' => $note], 'scope');
                     $marked++;
                 } elseif ($answers[$key] === 'yes' && $status === 'na' && $c['notes'] === $note) {
-                    DB::run("UPDATE client_control_status SET status = 'not_assessed', notes = NULL, updated_by = ? WHERE client_id = ? AND control_id = ?",
-                        [Auth::id(), $clientId, $c['id']]);
+                    Answers::write($clientId, (int) $c['id'], ['status' => 'not_assessed', 'notes' => null], 'scope');
                     $back++;
                 }
             }
@@ -256,9 +254,8 @@ final class Setup
             if ($c['status'] !== 'not_assessed' || !in_array($s, ['met', 'not_met'], true)) {
                 continue;
             }
-            DB::upsert('client_control_status', ['client_id' => $clientId, 'control_id' => $c['id'], 'status' => $s, 'recheck' => null,
-                'notes' => mb_substr('From the automatic check: ' . ($c['indicator']['label'] ?? $c['auto_check']) . ' (' . ($c['indicator']['text'] ?? '') . ').', 0, 5000),
-                'updated_by' => Auth::id()], ['client_id', 'control_id']);
+            Answers::write($clientId, (int) $c['id'], ['status' => $s, 'notes' => 'From the automatic check: ' . ($c['indicator']['label'] ?? $c['auto_check']) . ' (' . ($c['indicator']['text'] ?? '') . ').'],
+                'check', ['detail' => (string) ($c['indicator']['label'] ?? '')]);
             $n++;
         }
         return $n;
@@ -348,9 +345,9 @@ final class Setup
      * 5000 characters are kept). Returns the controls changed.
      * The topic key must be one of groups()' keys (a tag, or control-<id> of this framework).
      * 2.56.0 $replace false leaves out the controls whose Not met or Partial this answer would turn into something better
-     * (raises()): staff confirm those first.
+     * (Answers::raises()): staff confirm those first. $source (2.57.0): setup or client, for the history.
      */
-    public static function answer(int $clientId, int $fwId, string $key, string $answer, string $note = '', bool $replace = true): int
+    public static function answer(int $clientId, int $fwId, string $key, string $answer, string $note = '', bool $replace = true, string $source = 'setup'): int
     {
         if (!isset(self::ANSWERS[$answer])) {
             return 0;
@@ -373,29 +370,23 @@ final class Setup
             // topic is answered Not applicable: the topic's status leaves those items out, so its answer is about the rest
             $keepNa = $c['status'] === 'na' && $status !== 'na';
             $old = trim((string) $c['notes']);
-            if (!$replace && self::raises((string) $c['status'], $status)) {
+            if (!$replace && Answers::raises((string) $c['status'], $status)) {
                 continue;
             }
             if ($keepNa || ($c['status'] === $status && ($note === '' || str_contains($old, $note)))) {
                 continue;
             }
-            $row = ['client_id' => $clientId, 'control_id' => $c['id'], 'status' => $status, 'recheck' => null, 'updated_by' => Auth::id()];
+            $row = ['status' => $status];
             // (2.40.0 review) Added as a dated line under any earlier note (a client's answer or an automatic check's
             // note is never lost); with no new note, a change of answer still says when and to what
             $line = date('Y-m-d') . ' ' . self::ANSWERS[$answer][0] . ($note !== '' ? ': ' . $note : '') . ' (guided setup)';
             if ($note !== '' || $old !== '') {
                 $row['notes'] = mb_substr($old === '' ? $line : $old . "\n" . $line, -5000);
             }
-            DB::upsert('client_control_status', $row, ['client_id', 'control_id']);
+            Answers::write($clientId, (int) $c['id'], $row, $source, ['confirm' => true]);
             $n++;
         }
         return $n;
-    }
-
-    /** 2.56.0 Whether changing $old to $new drops a problem somebody or a check recorded: Not met or Partial to better. */
-    private static function raises(string $old, string $new): bool
-    {
-        return in_array($old, ['not_met', 'partial'], true) && $new !== $old && in_array($new, ['met', 'na', ...($old === 'not_met' ? ['partial'] : [])], true);
     }
 
     /**
@@ -408,7 +399,7 @@ final class Setup
         $group = $new === null ? null : array_find(self::groups($clientId, $fwId), fn($g) => $g['key'] === $key);
         $out = [];
         foreach ($group['controls'] ?? [] as $c) {
-            if (self::raises((string) $c['status'], $new)) {
+            if (Answers::raises((string) $c['status'], $new)) {
                 $i = Compliance::indicatorFor($indicators, $c);
                 $out[] = ['id' => (int) $c['id'], 'ref' => (string) $c['ref'], 'title' => (string) $c['title'], 'status' => (string) $c['status'],
                     'check' => $i && empty($i['unknown']) ? ['ok' => !empty($i['ok']), 'text' => ($i['label'] ?? '') . ': ' . ($i['text'] ?? '')] : null];
@@ -419,7 +410,7 @@ final class Setup
 
     /**
      * The gaps: topics whose controls include Not met or Partly met answers, with those controls, and whether an open
-     * roadmap project made from the setup exists for the topic (matched by its title; a Done or Declined one doesn't
+     * roadmap project made from the setup exists for the topic (by its title, or linked to all of them (2.57.0); a Done or Declined one doesn't
      * count, so a gap that comes back can be proposed again).
      */
     public static function gaps(int $clientId, int $fwId, string $fwName): array
@@ -431,8 +422,12 @@ final class Setup
                 continue;
             }
             $title = self::gapTitle($g, $fwName);
-            $out[] = $g + ['bad' => $bad, 'title' => $title,
-                'project' => DB::one("SELECT id, status, target_quarter FROM roadmap_items WHERE client_id = ? AND title = ? AND status NOT IN ('declined', 'done') ORDER BY id DESC LIMIT 1", [$clientId, $title])];
+            // Planned: a project with this title, or every open item linked to one (2.57.0); some linked: how many
+            $linked = array_column(DB::all("SELECT DISTINCT k.control_id FROM roadmap_item_controls k JOIN roadmap_items r ON r.id = k.roadmap_item_id WHERE r.client_id = ? AND r.status NOT IN ('declined', 'done')
+                AND k.control_id IN (" . implode(',', array_map(fn($c) => (int) $c['id'], $bad)) . ')', [$clientId]), 'control_id');
+            $out[] = $g + ['bad' => $bad, 'title' => $title, 'planned' => count($linked),
+                'project' => DB::one("SELECT id, status, target_quarter FROM roadmap_items WHERE client_id = ? AND status NOT IN ('declined', 'done') AND (title = ?"
+                    . (count($linked) === count($bad) ? ' OR id IN (SELECT roadmap_item_id FROM roadmap_item_controls WHERE control_id = ' . (int) $bad[0]['id'] . ')' : '') . ') ORDER BY id DESC LIMIT 1', [$clientId, $title])];
         }
         return $out;
     }

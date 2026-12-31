@@ -134,6 +134,8 @@ final class Routes
                 'description' => 'Answers are kept and come back if the framework is assigned again.']),
             $r('GET', '/clients/{id}/compliance/{framework}/controls', 'compliance:read', [Compliance::class, 'controls'], 'Compliance', 'List controls with the client\'s status', ['list' => true, 'returns' => 'Control',
                 'query' => ['status' => ['string', 'not_assessed, met, partial, not_met or na.']] + $page]),
+            $r('GET', '/clients/{id}/compliance/{framework}/controls/{control}/history', 'compliance:read', [Compliance::class, 'history'], 'Compliance', 'List a control\'s changes', ['list' => true, 'returns' => 'ControlChange',
+                'query' => $page, 'description' => 'Newest first, from 2.57.0 on: who changed what, and where it came from.']),
             $r('PATCH', '/clients/{id}/compliance/{framework}/controls/{control}', 'compliance:write', [Compliance::class, 'updateControl'], 'Compliance', 'Update one control', ['returns' => 'Control',
                 'body' => [Compliance::class, 'controlRules']]),
             $r('PATCH', '/clients/{id}/compliance/{framework}/controls', 'compliance:write', [Compliance::class, 'updateControls'], 'Compliance', 'Update many controls', ['returns' => 'BulkResult',

@@ -289,6 +289,7 @@ final class ComplianceSetupController
                 'description' => mb_substr('Close the ' . $f['name'] . ' gap on ' . $gap['topic'][0] . ' (' . $refs . ').', 0, 5000),
                 'target_quarter' => $q, 'priority' => 'medium', 'status' => 'proposed', 'created_by' => Auth::id()]);
             Roadmap::stampStatus($pid);
+            \Align\Compliance\Fixes::link($pid, array_column($gap['bad'], 'id')); // 2.57.0
             $made[] = $gap['title'];
         }
         return $made;
