@@ -44,9 +44,10 @@ try:
     rs = rows(t)
     ok(not errs(t) and "Documents this one relies on" in t and len(rs) >= 10 and all(s == "missing" for _, s in rs) and rs[0][0] == "risk-assessment-report",
        f"the WISP lists the documents it relies on, all missing at first ({len(rs)})")
-    ok("Create from template" in t and "Draft with AI" not in t, "techs can create them; no AI button while AI is off")
+    ADD = lambda slug: tech.get(B + f"/documents/add?client={C}&template={tpl(slug)['id']}").text
+    ok("data-start>Start" in t and "Draft with AI" not in ADD("password-mfa-policy"), "techs can start them; no AI while it is off")
     tv = viewer.get(B + f"/documents/{W}").text
-    ok(len(rows(tv)) == len(rs) and "Create from template" not in tv, "viewers see the list without the buttons")
+    ok(len(rows(tv)) == len(rs) and "data-start" not in tv, "viewers see the list without the buttons")
     other = tech.post(B + "/documents", data={"_csrf": csrf(tech, f"/clients/{C}/documents"), "client_id": str(C), "template_id": str(tpl("mobile-byod-policy")["id"])})
     ok("Documents this one relies on" not in other.text, "a policy that isn't a program document has no checklist")
 
@@ -79,7 +80,7 @@ try:
     # ---- Draft with AI from the checklist
     setting("ai_api_base", M + "/ai"); setting("ai_provider", "claude"); setting("ai_model", "claude-sonnet-5-5")
     setting("ai_api_key", "key-claude", secret=True); setting("ai_api_key_for", "claude"); setting("ai_enabled", "1"); setting("ai_feature_drafts", "1")
-    t = tech.get(B + f"/documents/{W}").text
+    t = ADD("password-mfa-policy")
     ok("Draft with AI" in t and f'action="/clients/{C}/ai-drafts/template/{tpl("password-mfa-policy")["id"]}"' in t, "with AI on, missing documents can be drafted with AI")
     mfa = tpl("password-mfa-policy")
     mock(queue=[mfa["body_html"].replace("{{client_name}}", "Harbor Point Law Group LLP") + "<p>MFA on every account, per the facts.</p>"])
@@ -90,7 +91,7 @@ try:
     q("insert into ai_reviews (client_id, status, frameworks, sources, files, facts, `groups`, matches, step, created_by, created_name) values (%s, 'applied', '[]', '[]', '[]', %s, '[]', '{}', 0, 1, 'Terry Tech')",
       C, json.dumps([{"id": 1, "text": "Backups run nightly", "quote": "nightly", "source": 1, "date": None}]))
     RID = q("select max(id) id from ai_reviews where client_id = %s", C)[0]["id"]
-    t = tech.get(B + f"/documents/{W}").text
+    t = ADD("backup-recovery-policy")
     ok(f'name="review_id" value="{RID}"' in t, "the newest compliance review's facts are offered")
     bk = tpl("backup-recovery-policy")
     mock(queue=[bk["body_html"].replace("{{client_name}}", "Harbor Point Law Group LLP") + "<p>Backups run nightly.</p>"])

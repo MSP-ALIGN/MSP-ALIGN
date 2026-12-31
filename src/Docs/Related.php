@@ -263,7 +263,8 @@ final class Related
      * (the client's document: id, title, status, review_due; null when missing). A document counts when it was made
      * from the template (template_id) or, made by hand, its title is the template's name (2.38.1 review: followed at most
      * by a note in brackets, a year or a version, so "Incident Response Plan – tabletop results" isn't it). An Active one wins
-     * over a Draft; the newest wins among equals. Archived documents don't count.
+     * over a Draft; the newest wins among equals. Archived documents don't count. (2.58.0) First of all, the document somebody picked for it
+     * (client_required_documents; 'stand_in' is true then), whatever it's called.
      */
     public static function status(int $clientId, array $templates): array
     {
@@ -272,10 +273,13 @@ final class Related
         }
         $docs = DB::all("SELECT id, title, status, review_due, template_id, updated_at FROM documents WHERE client_id = ? AND status <> 'archived' ORDER BY status = 'active' DESC, updated_at DESC, id DESC", [$clientId]);
         $today = date('Y-m-d');
+        $stand = array_column(DB::all('SELECT template_id, document_id FROM client_required_documents WHERE client_id = ?', [$clientId]), 'document_id', 'template_id');
+        $byId = array_column($docs, null, 'id');
         foreach ($templates as &$t) {
             $name = mb_strtolower(trim((string) $t['name']));
-            $doc = null;
-            foreach ($docs as $d) {
+            $doc = $byId[$stand[$t['id']] ?? 0] ?? null; // 2.58.0 one that somebody said counts as it
+            $t['stand_in'] = $doc !== null;
+            foreach ($doc ? [] : $docs as $d) {
                 $title = mb_strtolower(trim((string) $d['title']));
                 // made by hand: the template's name as the whole title, or followed only by a note in brackets or a year
                 if ((int) $d['template_id'] === (int) $t['id'] || ($d['template_id'] === null && $name !== ''

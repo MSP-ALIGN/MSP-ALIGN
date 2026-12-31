@@ -198,17 +198,13 @@ final class DocumentSignatureController
             flash('error', $p);
             redirect("/documents/$id");
         }
-        $ids = array_column(DB::all('SELECT contact_id FROM doc_sign_signers WHERE request_id = ? AND contact_id IS NOT NULL ORDER BY sort, id', [$rid]), 'contact_id');
         try {
-            $new = Signing::create($doc, Signing::pick((int) $doc['client_id'], $ids), ['verify_code' => (bool) $r['verify_code'], 'countersign' => (bool) $r['countersign'],
-                'resign' => (bool) $r['resign_on_change'], 'days' => (int) $r['link_days'], 'message' => (string) $r['message'],
-                'link_only' => !Mail::ready()]); // (2.34.0) without email: links shown once instead
+            Signing::again($doc, $r);
         } catch (\InvalidArgumentException | \RuntimeException $e) { // (2.34.0 review)
             flash('error', safe_error($e));
             redirect("/documents/$id#signatures");
         }
-        Signing::event($new, null, 'sent', 'Sent again after the document changed (replaces S-' . str_pad((string) $rid, 4, '0', STR_PAD_LEFT) . ')');
-        flash('success', 'Sent for signature again, with the document as it is now.');
+        flash('success', empty($_SESSION['doclinks_once'][$id]) ? 'Sent for signature again, with the document as it is now.' : 'New links made for the document as it is now. Copy them below and send them yourself: nothing was emailed.');
         redirect("/documents/$id#signatures");
     }
 

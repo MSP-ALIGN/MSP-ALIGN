@@ -272,6 +272,10 @@ $r->post('/documents/templates', [DocumentController::class, 'templateCreate']);
 $r->get('/documents/templates/{id}', [DocumentController::class, 'templateShow']);
 $r->post('/documents/templates/{id}', [DocumentController::class, 'templateSave']);
 $r->post('/documents/templates/{id}/corrections/{cid}', [\Align\Controllers\CorrectionController::class, 'template']); // 2.38.3
+$r->get('/documents/add', [\Align\Controllers\DocumentAddController::class, 'show']); // 2.58.0 the one way to start a document
+$r->get('/documents/status', [DocumentController::class, 'status']);
+$r->post('/documents/{id}/no-sign', [\Align\Controllers\DocumentAddController::class, 'noSign']);
+$r->post('/clients/{id}/required-documents', [\Align\Controllers\DocumentAddController::class, 'standIn']);
 $r->get('/documents/{id}', [DocumentController::class, 'show']);
 $r->post('/documents/{id}/save', [DocumentController::class, 'save']);
 $r->post('/documents/{id}/publish', [\Align\Controllers\DocumentPublishController::class, 'publish']); // 2.47.0

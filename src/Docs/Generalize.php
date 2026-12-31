@@ -45,7 +45,7 @@ final class Generalize
                 $v = preg_replace('/(?<![\p{L}\p{N}])' . preg_quote((string) $find, '/') . '(?![\p{L}\p{N}])/iu', str_replace('$', '\$', $put), $v, -1, $c) ?? $v;
                 $n += $c;
             }
-            $v = preg_replace('/\b(Effective(?: date)?:? )(?:\p{L}+ \d{1,2}, \d{4}|\d{1,2} \p{L}+ \d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})/u', '$1{{today}}', $v, -1, $c) ?? $v;
+            $v = preg_replace('/\b(Effective(?: date)?:? )(?:\p{L}+ \d{1,2}, \d{4}|\d{1,2} \p{L}+ \d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})/u', '$1{{effective_date}}', $v, -1, $c) ?? $v;
             $n += $c;
             if ($v !== $t->nodeValue) {
                 $t->nodeValue = $v;

@@ -219,7 +219,7 @@ final class Facts
                 if ($n === 0) {
                     return null;
                 }
-                self::store($doc, Html::clean($html), 'Client details updated');
+                self::store($doc, Html::clean($html), 'Client answers updated');
                 return $doc['title'];
             });
             if ($title !== null) {
@@ -231,7 +231,7 @@ final class Facts
 
     /**
      * Writes a new body for a document row the caller holds locked: version + 1, updated by the signed-in user, and a
-     * history entry with $note. Returns the new version. (2.47.0) The body is the working draft: a published
+     * history entry with $note. Returns the new version. (2.47.0) The body is the draft: a published
      * document's published text stays as it was (Publishing::freeze records it first for one from before).
      */
     public static function store(array $doc, string $body, string $note): int

@@ -156,7 +156,7 @@ function docsEnv(o = {}) {
   class Quill {
     constructor(host, options) {
       this.host = host; this.options = options; this.handlers = {}; this.sets = []; this.html = '<p>Start</p>';
-      this.clipboard = { convert: ({ html }) => ({ html }) };
+      this.clipboard = { addMatcher() {}, convert: ({ html }) => ({ html }) };
       this.history = { clear() {} };
       quills.push(this);
     }

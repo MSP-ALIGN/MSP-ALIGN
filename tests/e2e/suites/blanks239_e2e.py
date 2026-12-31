@@ -56,7 +56,7 @@ try:
     E = legacy_doc("encryption-policy")
     ok("Security lead ([name, title])" in body(E), "without client details the security lead blank stays")
     t = tech.get(B + f"/documents/{E}").text
-    ok(not errs(t) and 'id="doc-guide"' in t and "Fill in the answers for documents" in t and 'id="doc-fill-facts"' not in t, "the editor has the Blanks / Outline card and links to the client details")
+    ok(not errs(t) and 'id="doc-guide"' in t and "Fill in the client answers" in t and 'id="doc-fill-facts"' not in t, "the editor has the Blanks / Outline card and links to the client details")
 
     # ---- the client details card
     t = tech.get(B + f"/clients/{C}/documents").text
@@ -70,7 +70,7 @@ try:
     r = facts(security_lead="Dana Whitfield, Office Manager", executive_sponsor="Morgan Ellery, Managing Partner",
               privacy_official="  Riley\tQuinn,\nCompliance  ", affirming_official="x" * 300, bogus="ignored")
     got = {x["fact"]: x["value"] for x in q("select fact, value from client_document_facts where client_id = %s", C)}
-    ok("Client details saved" in flash(r.text) and got.get("security_lead") == "Dana Whitfield, Office Manager" and got.get("privacy_official") == "Riley Quinn, Compliance"
+    ok("Client answers saved" in flash(r.text) and got.get("security_lead") == "Dana Whitfield, Office Manager" and got.get("privacy_official") == "Riley Quinn, Compliance"
        and len(got.get("affirming_official", "")) == 150 and "bogus" not in got, f"saved, cleaned to one line, cut to 150 characters, unknown keys ignored: {sorted(got)}")
     facts(affirming_official="")
     ok(not q("select 1 from client_document_facts where client_id = %s and fact = 'affirming_official'", C), "an empty value clears a detail")
@@ -90,7 +90,7 @@ try:
     r = tech.post(B + f"/documents/{E}/facts", data={"_csrf": csrf(tech, f"/documents/{E}"), "base_version": str(v)}, headers={"Accept": "application/json"}).json()
     ok(r.get("filled") == 1 and r.get("version") == v + 1 and "Security lead (Dana Whitfield, Office Manager)" in body(E) and r.get("blanks") == blanks(body(E)),
        f"fills the blank, a new version, the blanks left: {r}")
-    ok(q("select note from document_versions where document_id = %s order by id desc limit 1", E)[0]["note"] == "Filled from client details", "with a history entry")
+    ok(q("select note from document_versions where document_id = %s order by id desc limit 1", E)[0]["note"] == "Filled from the client answers", "with a history entry")
     r = tech.post(B + f"/documents/{E}/facts", data={"_csrf": csrf(tech, f"/documents/{E}"), "base_version": str(v + 1)}, headers={"Accept": "application/json"}).json()
     ok(r.get("filled") == 0 and ver(E) == v + 1, "nothing left to fill: no new version")
     r = viewer.post(B + f"/documents/{E}/facts", data={"_csrf": csrf(viewer, f"/documents/{E}"), "base_version": str(v + 1)}, headers={"Accept": "application/json"}, allow_redirects=False)
@@ -107,7 +107,7 @@ try:
     r = tech.post(B + f"/clients/{C}/document-facts/drafts", data={"_csrf": csrf(tech, f"/clients/{C}/documents"), "update": "1"})
     ok("Updated 1 draft document" in flash(r.text) and "Security lead (Sam Okafor, Operations Lead)" in body(E), "Update the drafts puts the new name in")
     ok("Dana Whitfield" in body(I) and ver(I) == iv, "the Active document is left as it was")
-    ok(q("select note from document_versions where document_id = %s order by id desc limit 1", E)[0]["note"] == "Client details updated", "the draft gets a history entry")
+    ok(q("select note from document_versions where document_id = %s order by id desc limit 1", E)[0]["note"] == "Client answers updated", "the draft gets a history entry")
     ok("data-facts-pending" not in tech.get(B + f"/clients/{C}/documents").text, "the offer is gone once answered")
     # Leave them
     facts(security_lead="Lee Marsh, Office Lead")

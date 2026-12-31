@@ -24,6 +24,7 @@ $sel = fn($a, $b) => $a === $b ? 'selected' : '';
   </div>
   <div class="page-actions d-flex flex-wrap gap-1 mt-1">
     <?php if ($canEdit): ?>
+      <?php if ($doc['status'] !== 'archived'): /* 2.58.0 */ ?><?= \Align\View::fetch('documents/_next', ['doc' => $doc, 'state' => $state ?? $doc + ['sign' => null], 'step' => \Align\Docs\Status::step($state ?? $doc + ['sign' => null]), 'signatures' => $signatures ?? [], 'blanks' => 0, 'pending' => false]) ?><?php endif; ?>
       <?php if ($doc['file_type'] === 'docx'): ?>
         <form method="post" action="/documents/<?= $id ?>/import"><?= csrf_field() ?><button class="btn btn-sm btn-default" data-confirm="Make a new editable document from this Word file's text? Text, headings, lists and links come across; tables become one line per row, and pictures, headers and footers are left out. The Word file stays as it is." data-confirm-danger="0" data-confirm-ok="Import"><i class="fas fa-file-import me-1"></i>Import into an editable document</button></form>
       <?php endif; ?>
@@ -60,6 +61,9 @@ $sel = fn($a, $b) => $a === $b ? 'selected' : '';
             <div class="mb-2"><label for="df-review">Review by</label><input id="df-review" type="date" name="review_due" class="form-control form-control-sm" value="<?= e((string) $doc['review_due']) ?>"></div>
             <button class="btn btn-sm btn-primary"><i class="fas fa-check me-1"></i>Save</button>
           </form>
+          <form method="post" action="/documents/<?= $id ?>/owner" class="mt-2"><?= csrf_field() ?><input type="hidden" name="back" value="doc"><label for="doc-owner">Owner</label><?php /* 2.58.0 */ ?>
+            <select class="form-select form-select-sm" id="doc-owner" name="owner_id" data-autosubmit><option value="0">Nobody</option><?php foreach ($owners as $uid => $uname): ?><option value="<?= (int) $uid ?>" <?= (int) $doc['owner_id'] === (int) $uid ? 'selected' : '' ?>><?= e($uname) ?></option><?php endforeach; ?></select></form>
+          <?php if ($doc['status'] === 'active'): ?><form method="post" action="/documents/<?= $id ?>/reviewed" class="mt-2"><?= csrf_field() ?><input type="hidden" name="back" value="doc"><button class="btn btn-sm btn-default" data-reviewed><i class="fas fa-calendar-check me-1"></i>Mark reviewed (no changes)</button></form><?php endif; ?>
           <hr>
         <?php else: ?>
           <div class="mb-1"><span class="text-muted">Category</span> <?= e(Documents::category($doc['category'])[0]) ?></div>
@@ -132,7 +136,7 @@ $sel = fn($a, $b) => $a === $b ? 'selected' : '';
     <form method="post" action="/documents/<?= $id ?>/delete"><?= csrf_field() ?>
       <div class="modal-header bg-danger"><h5 class="modal-title"><i class="fas fa-trash me-2"></i>Delete document</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button></div>
       <div class="modal-body">
-        <p>This permanently deletes <b><?= e($doc['title']) ?></b>, its file and every earlier file in its history. To keep it but hide it, set the status to <b>Archived</b> instead.</p>
+        <p>This permanently deletes <b><?= e($doc['title']) ?></b>, its file and every earlier file in its history. To keep it but hide it, set the status to <b>Archived</b> under Details instead.</p>
         <label for="dd-confirm">Type <b>DELETE</b> to confirm</label><input id="dd-confirm" name="confirm" class="form-control" autocomplete="off" required>
       </div>
       <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-danger">Delete permanently</button></div>

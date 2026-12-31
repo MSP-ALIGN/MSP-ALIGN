@@ -24,7 +24,7 @@ $hidden = fn() => ($tpl ? '<input type="hidden" name="template" value="' . (int)
 ?>
 <div class="card card-dark" id="doc-form">
   <div class="card-header py-2">
-    <h1 class="card-title mt-2 h3"><i class="fas fa-fw fa-list-check me-2"></i><?php if ($rebuild): ?>Rebuild “<?= e($rebuild['title']) ?>” with the form<?php elseif ($tpl): ?>Form: <?= e($tpl['name']) ?><?php elseif ($doc): ?>Form: <?= e($doc['title']) ?><?php else: ?>Answers for documents<?php endif; ?>
+    <h1 class="card-title mt-2 h3"><i class="fas fa-fw fa-list-check me-2"></i><?php if ($rebuild): ?>Rebuild “<?= e($rebuild['title']) ?>”<?php elseif ($tpl): ?>Client answers: <?= e($tpl['name']) ?><?php elseif ($doc): ?>Client answers: <?= e($doc['title']) ?><?php else: ?>Client answers<?php endif; ?>
       <span class="badge text-bg-light ms-1" data-answered><?= $answered ?> of <?= $total ?> answered</span></h1>
     <div class="card-tools d-flex">
       <?php if ($canEdit && $aiUsable && $answered < $total): /* AI suggests only empty fields; suggestions wait to be confirmed */ ?>

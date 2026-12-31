@@ -8,7 +8,7 @@ use Align\Docs\Fields;
 use Align\View;
 
 /**
- * 2.44.0 The client's page for answers for documents sent from the Answers for documents form (Docs\ClientFields):
+ * 2.44.0 The client's page for client answers sent from the Client answers form (Docs\ClientFields):
  * /portal/details/{token}, no sign-in. Each question shows with its help text and the value Align has now, filled in
  * to confirm or correct. The link closes once every question is answered (until then it shows the rest); the answers
  * wait for the MSP's staff to accept them.

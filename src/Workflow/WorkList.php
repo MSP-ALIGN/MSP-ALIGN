@@ -42,6 +42,7 @@ final class WorkList
         'clients' => ['From clients', 'fa-inbox'],
         'projects' => ['Projects', 'fa-diagram-project'],
         'compliance' => ['Compliance', 'fa-clipboard-check'],
+        'documents' => ['Documents', 'fa-file-lines'], // 2.58.0
         'meeting' => ['Meetings', 'fa-handshake'],
         'licensing' => ['Licensing & renewals', 'fa-key'],
         'hardware' => ['Hardware', 'fa-desktop'],
@@ -174,7 +175,7 @@ final class WorkList
         foreach ($upkeep as $i) {
             $items[$i['key']] = ['key' => $i['key'], 'category' => $i['category'], 'icon' => $i['icon'], 'title' => $i['title'], 'detail' => $i['detail'],
                 'tone' => ['danger' => 'bad', 'warning' => 'warn'][$i['tone']] ?? 'info', 'client' => $i['client'] ?? null, 'client_id' => $i['client_id'] ?? null,
-                'link' => $i['link'], 'action' => $i['action'], 'n' => $i['count'], 'role' => 'tech', 'due' => null, 'project' => isset($i['project']) ? $i : null];
+                'link' => $i['link'], 'action' => $i['action'], 'n' => $i['count'], 'role' => 'tech', 'due' => null, 'project' => isset($i['project']) ? $i : null, 'default_owner' => $i['owner_id'] ?? null];
         }
         // Clients not linked to a tool are listed per tool by Todo::found(): only unlinked organizations' devices are left
         foreach (Dashboard::attention(['unmapped' => 0] + ($ctx ?? Dashboard::context()), 'admin') as $a) {
@@ -243,11 +244,14 @@ final class WorkList
             $s = $i['item'] ?? $states[$k] ?? [];
             $can = $i['role'] === 'admin' ? $admins : $staff; // someone who can't see an item can't have it
             $owner = isset($s['owner_id']) && isset($can[(int) $s['owner_id']]) ? (int) $s['owner_id'] : null;
+            if ($owner === null && isset($i['default_owner'], $can[(int) $i['default_owner']])) {
+                $owner = (int) $i['default_owner']; // 2.58.0 the document's own owner, until someone gives the item to somebody else
+            }
             $by = $owner === null && $i['client_id'] !== null && isset($vcio[$i['client_id']], $can[$vcio[$i['client_id']]]);
             $i['owner_id'] = $by ? $vcio[$i['client_id']] : $owner;
             $i['owner'] = $i['owner_id'] !== null ? $staff[$i['owner_id']] : null;
             $i['by_vcio'] = $by;
-            $i['owner_at'] = $owner !== null ? $s['owner_at'] : null;
+            $i['owner_at'] = $owner !== null ? ($s['owner_at'] ?? null) : null;
             $i['owner_by'] = $owner !== null && isset($s['owner_by']) ? (int) $s['owner_by'] : null;
             $until = $s['snooze_until'] ?? null;
             $i['worse'] = $until !== null && empty($i['item']) && self::worse($i, $s);

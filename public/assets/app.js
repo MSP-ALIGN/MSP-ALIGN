@@ -383,7 +383,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const q = input.value.trim().toLowerCase();
       const on = q !== '' || cat !== '';
       let shown = 0;
-      table.querySelectorAll('tbody tr, li.list-group-item').forEach((tr) => {
+      table.querySelectorAll('tbody tr, .list-group-item').forEach((tr) => {
         if (tr.matches(HEAD) || tr.querySelector('.empty-state')) return;
         const text = (ownText(tr) + ' ' + (tr.dataset.search || '')).toLowerCase();
         tr.hidden = (q !== '' && !text.includes(q)) || (cat !== '' && tr.dataset.cat !== cat);

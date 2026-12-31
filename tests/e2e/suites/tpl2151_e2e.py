@@ -70,7 +70,7 @@ ok(all(f"<strong>{x}:</strong>" in dc for x in ["Public", "Internal", "Confident
 ok("NIST SP 800-30" in rm and "quarterly business review" in rm and "[HIPAA]" in rm and "Cost-benefit" in rm, "Risk Management: NIST steps, QBR cadence, HIPAA only where it applies")
 
 # ---- every built-in template: editor-safe tags, known placeholders, generic wording
-known = {"client_name", "client_address", "client_contact", "client_contact_email", "client_phone", "client_website", "vcio_name", "company_name",
+known = {"effective_date", "version", "client_name", "client_address", "client_contact", "client_contact_email", "client_phone", "client_website", "vcio_name", "company_name",
          "company_phone", "company_emergency_phone", "company_email", "company_website", "today", "year"}
 allowed = {"p", "br", "h1", "h2", "h3", "h4", "strong", "em", "u", "ul", "ol", "li", "blockquote", "hr", "a"}
 banned = r"(?i)huntress|mountaineer|siskiyou|yreka|scalepad|vcio toolbox|lifecycle manager|security scientist|ADOA|P8110|Pub(lication)? 4557|\bMarco\b"

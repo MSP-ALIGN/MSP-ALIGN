@@ -49,13 +49,13 @@ final class DocumentFactsController
         $changes = Facts::save($id, $input);
         $back = "/clients/$id/documents#doc-facts";
         if (!$changes) {
-            flash('info', 'No changes to the client details.');
+            flash('info', 'No changes to the client answers.');
             redirect($back);
         }
         Audit::log('document.facts', $client['name'] . ': ' . implode(', ', array_map(fn($k) => Facts::FIELDS[$k][0], array_keys($changes))));
         \Align\Docs\Fields::updateDrafts($id); // 2.41.0 marked values in Draft pages follow the answers (before the offer, so it lists only plain text)
         self::offer($id, $changes);
-        flash('success', 'Client details saved. New documents made from a template use them; in a document, use Fill from client details for the blanks they answer.');
+        flash('success', 'Client answers saved. New documents made from a template use them; in a document, use Fill from the client answers for the blanks they answer.');
         redirect($back);
     }
 
@@ -111,7 +111,7 @@ final class DocumentFactsController
         if ($done) {
             Audit::log('document.facts_drafts', $client['name'] . ': ' . implode('; ', array_map(fn($t) => mb_substr($t, 0, 80), $done)));
         }
-        flash('success', $done ? 'Updated ' . count($done) . ' draft ' . (count($done) === 1 ? 'document' : 'documents') . ' with the new client details.' : 'No draft documents needed updating.');
+        flash('success', $done ? 'Updated ' . count($done) . ' draft ' . (count($done) === 1 ? 'document' : 'documents') . ' with the new client answers.' : 'No draft documents needed updating.');
         redirect("/clients/$id/documents");
     }
 
@@ -140,7 +140,7 @@ final class DocumentFactsController
                 return [200, ['ok' => true, 'filled' => 0, 'version' => (int) $doc['version']]];
             }
             $body = Html::clean($html);
-            $version = Facts::store($doc, $body, 'Filled from client details');
+            $version = Facts::store($doc, $body, 'Filled from the client answers');
             return [200, ['ok' => true, 'filled' => $n, 'version' => $version, 'blanks' => Blanks::count($body), 'title' => $doc['title']]];
         });
         [$status, $body] = $result;

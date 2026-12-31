@@ -190,7 +190,7 @@ SLUG = "client-built-software-policy"
 body = open(ROOT + f"/db/templates/{SLUG}.html").read()
 t = q("select * from document_templates where slug=%s", SLUG)
 ok(t and t[0]["is_builtin"] == 1 and t[0]["body_html"] == body and t[0]["category"] == "policy" and "AI-assisted" in t[0]["description"], "the template is installed as a built-in policy")
-known = {"client_name", "client_address", "client_contact", "client_contact_email", "client_phone", "client_website", "vcio_name", "company_name",
+known = {"effective_date", "version", "client_name", "client_address", "client_contact", "client_contact_email", "client_phone", "client_website", "vcio_name", "company_name",
          "company_phone", "company_emergency_phone", "company_email", "company_website", "today", "year"}
 allowed = {"p", "br", "h1", "h2", "h3", "h4", "strong", "em", "u", "ul", "ol", "li", "blockquote", "hr", "a"}
 tags = set(re.findall(r"</?([a-z0-9]+)", body))

@@ -26,25 +26,34 @@ use Align\DB;
  */
 final class Overview
 {
-    /** What a row's next action is: key => [label, badge tone]. */
-    public const ACTIONS = [
-        'create' => ['Fill the form', 'primary'],
-        'blanks' => ['Fill the blanks', 'warning'],
-        'activate' => ['Ready to publish', 'info'],
-        'publish' => ['Unpublished changes', 'info'], // 2.47.0 a published document whose draft differs
-        'update' => ['Update available', 'warning'],
-        'review' => ['Review due', 'warning'],
-        'overdue' => ['Review overdue', 'danger'],
-        'ok' => ['Up to date', 'success'],
-    ];
-
     /**
      * The client's required documents: list of rows with the template (id, slug, name, category), 'frameworks'
      * (names that require it), 'notes', 'doc' (the client's document or null: id, title, status, review_due,
-     * owner_id, owner_name, blanks, stale), 'action' (an ACTIONS key). Empty when the client has no framework that
+     * owner_id, owner_name, blanks, stale), 'action' (a Status::STEPS key). Empty when the client has no framework that
      * lists required documents.
      */
     public static function forClient(int $clientId): array
+    {
+        $rows = self::required($clientId);
+        $ids = array_values(array_filter(array_map(fn($r) => (int) ($r['doc']['id'] ?? 0), $rows)));
+        $in = $ids ? implode(',', array_fill(0, count($ids), '?')) : '0';
+        $docs = $ids ? array_column(Status::documents("d.id IN ($in)", $ids), null, 'id') : [];
+        // (2.47.0) an update goes into the draft, so it's the draft that is checked: once it has the new answers, the next step
+        // is publishing it. Only a text with marked answers is read.
+        $drafts = $ids ? array_column(DB::all("SELECT id, body_html FROM documents WHERE status = 'active' AND body_html LIKE '%data-field%' AND id IN ($in)", $ids), 'body_html', 'id') : [];
+        foreach ($rows as &$r) {
+            if ($r['doc'] && ($d = $docs[$r['doc']['id']] ?? null)) {
+                $r['doc'] = $d + $r['doc'];
+                $r['doc']['stale'] = isset($drafts[$d['id']]) ? Fields::staleFor((string) $drafts[$d['id']], $clientId) : [];
+            }
+            $r['action'] = Status::step($r['doc'] ? $r['doc'] + ['sign' => null] : null);
+        }
+        unset($r);
+        return $rows;
+    }
+
+    /** 2.58.0 The client's required documents without their state: the template, 'frameworks', 'notes' and 'doc' (Related::status). */
+    public static function required(int $clientId): array
     {
         $fws = DB::all('SELECT f.slug, f.name FROM client_frameworks cf JOIN compliance_frameworks f ON f.id = cf.framework_id WHERE cf.client_id = ? ORDER BY f.name', [$clientId]);
         $need = [];
@@ -60,57 +69,18 @@ final class Overview
         $slugs = array_keys($need);
         $tpls = DB::all('SELECT id, slug, name, category FROM document_templates WHERE slug IN (' . implode(',', array_fill(0, count($slugs), '?')) . ') ORDER BY name', $slugs);
         $rows = Related::status($clientId, $tpls);
-        $ids = array_values(array_filter(array_map(fn($r) => $r['doc']['id'] ?? null, $rows)));
-        $docs = $ids ? array_column(DB::all('SELECT d.id, d.kind, d.status, d.body_html, d.published_html, d.owner_id, u.name AS owner_name FROM documents d LEFT JOIN users u ON u.id = d.owner_id
-            WHERE d.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids), null, 'id') : [];
-        $soon = date('Y-m-d', strtotime('+' . Tasks::SOON_DAYS . ' days'));
-        $today = date('Y-m-d');
         foreach ($rows as &$r) {
             $r['frameworks'] = $need[$r['slug']]['frameworks'];
             $r['notes'] = $need[$r['slug']]['notes'];
-            if ($r['doc']) {
-                $d = $docs[$r['doc']['id']] ?? [];
-                $body = $d ? Publishing::live($d) : ''; // (2.47.0) the published text: what the client has
-                $r['doc']['pending'] = $d && Publishing::pending($d);
-                $r['doc']['owner_id'] = $d['owner_id'] ?? null;
-                $r['doc']['owner_name'] = $d['owner_name'] ?? null;
-                $r['doc']['blanks'] = Blanks::count($body);
-                // (2.47.0) an update goes into the working draft, so it's the draft that is checked: once the draft
-                // has the new answers, the next step is publishing it
-                $r['doc']['stale'] = $r['doc']['status'] === 'active' ? Fields::staleFor((string) ($d['body_html'] ?? ''), $clientId) : [];
-            }
-            $r['action'] = self::action($r['doc'], $today, $soon);
         }
         unset($r);
         return $rows;
     }
 
-    /** The next action for a row's document (null: none yet). */
-    private static function action(?array $doc, string $today, string $soon): string
-    {
-        if (!$doc) {
-            return 'create';
-        }
-        if ($doc['status'] === 'draft') {
-            return $doc['blanks'] > 0 ? 'blanks' : 'activate';
-        }
-        if ($doc['stale']) {
-            return 'update';
-        }
-        if (!empty($doc['pending'])) { // (2.47.0) changes typed but not published yet
-            return 'publish';
-        }
-        $due = (string) ($doc['review_due'] ?? '');
-        if ($due !== '' && $due < $today) {
-            return 'overdue';
-        }
-        return $due !== '' && $due <= $soon ? 'review' : 'ok';
-    }
-
-    /** How many rows need something done (any action but 'ok'). */
+    /** How many rows need something done (Status::STEPS). */
     public static function todo(array $rows): int
     {
-        return count(array_filter($rows, fn($r) => $r['action'] !== 'ok'));
+        return count(array_filter($rows, fn($r) => Status::STEPS[$r['action']][2]));
     }
 
     /** The client's active policy review task, or null. */

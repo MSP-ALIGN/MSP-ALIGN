@@ -60,10 +60,10 @@ try:
     # ---- the form: every field, grouped; a connection's value with its source
     q("insert into client_m365 (client_id, status, mode, tenant_name, tenant_domain) values (%s, 'connected', 'msp', 'Harbor Point', 'harborpoint.example')", C)
     t = page(tech, ANS)
-    ok("Answers for documents" in t and "People and roles" in t and "Systems and tools" in t, "the answers form shows the fields by group")
+    ok("Client answers" in t and "People and roles" in t and "Systems and tools" in t, "the answers form shows the fields by group")
     ok(re.search(r'data-field-row="email_platform".*?From a connection.*?From Microsoft 365 connection: <b>Microsoft 365</b>', t, re.S), "the email platform comes from the client's Microsoft 365 connection, with its source")
     v = page(viewer, ANS)
-    ok("Answers for documents" in v and 'name="go"' not in v and "readonly" in v, "viewers can read the answers but not save them")
+    ok("Client answers" in v and 'name="go"' not in v and "readonly" in v, "viewers can read the answers but not save them")
     r = viewer.post(B + ANS, data={"_csrf": csrf(viewer, ANS), "answers[security_lead]": "Nope", "was[security_lead]": ""})
     ok("security_lead" not in stored(), "a viewer's save is refused")
 
@@ -82,7 +82,7 @@ try:
 
     # ---- a template's form makes the draft with marked values
     t = page(tech, f"{ANS}?template={IR['id']}")
-    ok("Form: Incident Response" in t and 'data-field-row="legal_counsel"' in t and 'data-field-row="password_manager"' not in t, "a template's form shows only the fields it uses")
+    ok("Client answers: Incident Response" in t and 'data-field-row="legal_counsel"' in t and 'data-field-row="password_manager"' not in t, "a template's form shows only the fields it uses")
     save({"template": str(IR["id"]), "go": "create"}, path=f"{ANS}?template={IR['id']}")
     D = newest()
     ok(D["template_id"] == IR["id"] and D["status"] == "draft", "Save and make the draft creates a Draft from the template")
@@ -124,7 +124,7 @@ try:
     t = page(tech, f"/documents/{OLD}")
     ok("data-rebuild" in t and f"document-answers?rebuild={OLD}" in t, "an older document from a template offers Rebuild with form")
     t = page(tech, f"{ANS}?rebuild={OLD}")
-    ok("Rebuild “Password Policy 2025” with the form" in t and 'data-field-row="password_manager"' in t, "the rebuild form shows the template's fields")
+    ok("Rebuild “Password Policy 2025”" in t and 'data-field-row="password_manager"' in t, "the rebuild form shows the template's fields")
     save({"rebuild": str(OLD), "answers[password_manager]": "ExampleVault", "was[password_manager]": "", "go": "rebuild"}, path=f"{ANS}?rebuild={OLD}")
     nb = doc(OLD)
     ok(newest()["id"] == OLD and nb["title"] == "Password Policy 2025" and nb["template_id"] == pw["id"] and span("password_manager", "ExampleVault") in nb["body_html"],
@@ -181,7 +181,7 @@ try:
     q("insert into client_frameworks (client_id, framework_id) values (%s, %s)", C, wisp)
     t = page(tech, f"/clients/{C}/documents")
     ok('id="doc-overview"' in t and 'data-required="wisp-ftc"' in t and 'data-required="risk-assessment-report"' in t, "the overview lists the framework's required documents")
-    ok(re.search(r'data-required="wisp-ftc" data-action="create".*?document-answers\?template=', t, re.S), "a missing one offers Fill the form")
+    ok(re.search(r'data-required="wisp-ftc" data-action="create".*?/documents/add\?client=\d+&amp;template=', t, re.S), "a missing one offers Start")
     ok(re.search(r'data-required="incident-response" data-action="publish"', t), "(2.47.0) the incident plan, its draft updated, shows Unpublished changes")
     ok(f"/documents/{D['id']}/owner" in t and 'data-autosubmit' in t, "techs can set an owner")
     tech.post(B + f"/documents/{D['id']}/owner", data={"_csrf": csrf(tech, f"/clients/{C}/documents"), "owner_id": str(TECH_ID)})

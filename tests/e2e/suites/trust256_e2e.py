@@ -137,7 +137,7 @@ q("insert into documents (client_id, title, category, kind, status, body_html, p
   '<h1>Policy</h1><p>Zt256 Harbor Dental · Effective December 30, 2026</p><p>Call Pat Rowe (pat@zt256.example) or Zoe Albright. Lead: Zt256 Vault. 12 Zt256 Street. Microsoft 365 logs. <a href="mailto:pat@zt256.example">write to us</a> <a href="https://cisa.gov">CISA</a></p><p>Harbor view.</p>'); sd = q("select id from documents where title='Zt256 source'")[0]["id"]
 r = post(ADMIN, "/documents/templates", from_document=sd, name="Zt256 template"); h = q("select body_html h from document_templates where name='Zt256 template'")[0]["h"]
 ok(P("echo Align\\Docs\\Generalize::title('Zt256 Harbor Dental - Password policy', 'Zt256 Harbor Dental');") == "Password policy", "the client's name isn't in the template's name")
-ok(not re.search(r"(?i)zt256|Pat Rowe|Albright", h) and all(x in h for x in ("{{client_name}}", "Effective {{today}}", "{{client_contact}}", "[name]", "{{field:security_lead}}", "Microsoft 365 logs", "write to us", "https://cisa.gov", "{{client_address}}", "Harbor view.")) and "draft only" not in h, "the client is taken out, the published text used: " + h[:300])
+ok(not re.search(r"(?i)zt256|Pat Rowe|Albright", h) and all(x in h for x in ("{{client_name}}", "Effective {{effective_date}}", "{{client_contact}}", "[name]", "{{field:security_lead}}", "Microsoft 365 logs", "write to us", "https://cisa.gov", "{{client_address}}", "Harbor view.")) and "draft only" not in h, "the client is taken out, the published text used: " + h[:300])
 ok("Read it through before using it" in flash(r.text), "and it says to check it")
 
 # ---- the block's odd cases: what counts as a blank is what signing leaves

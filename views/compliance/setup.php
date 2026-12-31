@@ -96,8 +96,8 @@ $badge = function (string $s) use ($st): string {
       </div>
     </div>
 
-  <?php elseif ($step === 3): /* ---- Client details (2.39.0) */ ?>
-    <div class="card card-dark"><div class="card-header py-2"><h2 class="card-title h5 mt-1">3. Client details</h2></div>
+  <?php elseif ($step === 3): /* ---- Client answers (2.39.0) */ ?>
+    <div class="card card-dark"><div class="card-header py-2"><h2 class="card-title h5 mt-1">3. Client answers</h2></div>
       <div class="card-body">
         <p class="text-muted">Who fills the security roles at <?= e($client['name']) ?>. Documents made from templates fill these names in.</p>
         <ul class="list-unstyled mb-3">
@@ -105,7 +105,7 @@ $badge = function (string $s) use ($st): string {
             <li class="mb-1"><i class="fas fa-fw <?= isset($facts[$k]) ? 'fa-circle-check text-success' : 'fa-circle text-muted opacity-50' ?> me-1"></i><b><?= e($label) ?>:</b> <?= isset($facts[$k]) ? e($facts[$k]) : '<span class="text-muted">not set</span>' ?></li>
           <?php endforeach; ?>
         </ul>
-        <a class="btn btn-default" href="/clients/<?= $id ?>/document-answers"><i class="fas fa-list-check me-1"></i>Answers for documents</a> <?php /* 2.41.0 the client's document form */ ?>
+        <a class="btn btn-default" href="/clients/<?= $id ?>/document-answers"><i class="fas fa-list-check me-1"></i>Client answers</a> <?php /* 2.41.0 the client's document form */ ?>
         <a class="btn btn-primary ms-1" href="<?= e("$base?step=4") ?>">Continue <i class="fas fa-arrow-right ms-1"></i></a>
       </div>
     </div>
@@ -115,8 +115,7 @@ $badge = function (string $s) use ($st): string {
     <?= \Align\View::fetch('documents/_related', ['client' => $client, 'rows' => $related, 'heading' => 'Documents for ' . $fw['name'],
         'word' => $word, 'note' => \Align\Docs\Related::FRAMEWORK_NOTE[(string) $fw['slug']] ?? null,
         'intro' => ($word === 'expected' ? 'The written documents usually expected for ' : 'The written documents ') . $fw['name'] . ($word === 'expected' ? '' : ' calls for') . '. Create each from its template, fill in the blanks and publish it.',
-        'none' => 'Optional documents that cover some of its items.', 'canEdit' => $canEdit, 'ai' => $canEdit && \Align\Ai\Ai::usable('drafts'),
-        'review' => $canEdit ? \Align\Docs\Related::reviewFor($id) : 0]) ?>
+        'none' => 'Optional documents that cover some of its items.', 'canEdit' => $canEdit]) ?>
     <a class="btn btn-primary" href="<?= e("$base?step=5") ?>">Continue <i class="fas fa-arrow-right ms-1"></i></a>
 
   <?php elseif ($step === 5): /* ---- Questions, one per topic */ ?>

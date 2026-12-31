@@ -68,7 +68,7 @@ $in = count(array_filter($req, fn($r) => $r['state'] === 'active'));
         'word' => \Align\Docs\Related::word((string) $fw['slug']), 'note' => \Align\Docs\Related::FRAMEWORK_NOTE[(string) $fw['slug']] ?? null,
         'intro' => (\Align\Docs\Related::word((string) $fw['slug']) === 'expected' ? 'The written documents usually expected for this framework' : 'The written documents this framework calls for that Align has templates for') . ', with where it asks for each. Supporting documents are optional: policies that cover some of its controls and can be linked as evidence below.',
         'none' => 'This framework checks settings and practices rather than asking for written documents. These optional policies cover some of its controls and can be linked as evidence below.',
-        'canEdit' => $canEdit, 'ai' => $canEdit && \Align\Ai\Ai::usable('drafts'), 'review' => $canEdit ? \Align\Docs\Related::reviewFor($cid) : 0]) ?>
+        'canEdit' => $canEdit]) ?>
   </details>
 <?php endif; ?>
 

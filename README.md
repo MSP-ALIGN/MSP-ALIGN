@@ -17,6 +17,14 @@ More in [Screenshots](docs/SCREENSHOTS.md): clients, the roadmap, the budget, se
 
 ## What's new
 
+- **Simpler documents (2.58.0):** one way to start a document, one next step until it's signed, and a page that shows what every client's documents still need.
+  - **Add document** asks one question: from a template, an uploaded file or a blank page. Each missing required document has one **Start** button. If the client already has it, Align says so and offers to open it. A document that's already there, or the client's own signed PDF, can count as a required one, whatever it's called.
+  - **One main button** at the top of a document is always the next thing to do: fill the blanks, publish, send for signature, countersign or mark reviewed. The side has three tabs: **To finish**, **Sign & share** and **Info**. On a phone, a button shows how many blanks are left and opens them.
+  - **Quicker blanks:** keep a suggested value as it is ("quarterly"), or fill the same blank everywhere at once.
+  - **Documents → Status:** one row per client with its missing documents, drafts, blanks, reviews due, signatures waiting and unpublished changes. **Mine** lists the documents you own, and Ctrl K finds a document by its name.
+  - **To do** lists document reviews that are due, signatures to countersign, and requests that were declined or ran out, for the document's owner. Signers get one last reminder 3 days before their link stops working.
+  - **Publishing asks:** was it the full review (a small fix no longer moves the review date), should the portal show it (new documents aren't shared until you say so), and should it replace a version that's still out for signature. The effective date and version in Align's templates are filled in then.
+  - **Up to date means it:** not while blanks are left in the published text, or when an older version is the one that was signed. **Keep mine** saves the other person's text in the history first.
 - **A checklist that's easy to use (2.57.0):** a client's compliance checklist is one short row per control. Press a row for its notes, owner, due date, proof, guidance, matching answers and history; set the status right in the row.
   - **It saves as you go.** There's no big Save button: the row says **Saved**, with **Undo** after a status change. If somebody else changed the same thing meanwhile, both versions are shown and theirs is kept until you choose. If the connection drops, what you typed stays and **Try again** saves it.
   - **Find things:** search, a section picker and filters (Needs work, Not assessed, Overdue, No proof, Mine, Re-check). Keys: arrows to move, **1** to **5** to set the status, **/** to search.

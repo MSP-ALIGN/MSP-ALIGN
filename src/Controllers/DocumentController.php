@@ -49,7 +49,9 @@ final class DocumentController
     /** Documents for a list. $where is built by the caller from fixed SQL only; values go in $params. */
     private static function list(string $where, array $params): array
     {
-        return DB::all("SELECT d.id, d.client_id, d.title, d.category, d.kind, d.file_type, d.file_size, d.file_orig, d.status, d.version, d.review_due, d.updated_at, d.body_html, d.published_html, d.published_version, -- 2.47.0 for the status label
+        return DB::all("SELECT d.id, d.client_id, d.title, d.category, d.kind, d.file_type, d.file_size, d.file_orig, d.status, d.version, d.review_due, d.updated_at, d.published_version,
+                LEFT(d.body_html, 3000) AS body_html, -- 2.58.0 enough for the excerpt: the texts stay in the database
+                (d.kind = 'page' AND d.status = 'active' AND d.published_html IS NOT NULL AND BINARY d.published_html <> BINARY COALESCE(d.body_html, '')) AS is_pending,
                 c.name AS client_name, u.name AS updated_by_name,
                 (SELECT COUNT(*) FROM control_proofs p WHERE p.document_id = d.id) AS evidence_count
             FROM documents d LEFT JOIN clients c ON c.id = d.client_id LEFT JOIN users u ON u.id = d.updated_by
@@ -78,18 +80,33 @@ final class DocumentController
         if (query('status') !== 'all') {
             $where[] = "d.status <> 'archived'";
         }
+        if (query('show') === 'mine') { // 2.58.0
+            $where[] = 'd.owner_id = ?';
+            $params[] = Auth::id();
+        } elseif (isset(\Align\Docs\Status::SHOW[query('show')])) {
+            $ids = array_column(array_filter(\Align\Docs\Status::documents(implode(' AND ', $where), $params, false), fn($d) => \Align\Docs\Status::shows($d, query('show'))), 'id');
+            $where[] = 'd.id IN (' . ($ids ? implode(',', array_map('intval', $ids)) : '0') . ')';
+        }
         Audit::access('documents', 'list' . ($scope === 'internal' ? ' (internal)' : (ctype_digit($scope) ? " (client #$scope)" : ' (all)'))); // titles and excerpts (2.2.1)
         View::render('documents/index', [
             'title' => 'Documents',
             'nav' => 'documents',
             'docs' => self::list(implode(' AND ', $where), $params),
             'clients' => DB::all('SELECT id, name FROM clients WHERE is_archived = 0 AND planning_excluded = 0 ORDER BY name'),
-            'templates' => DB::all('SELECT id, name, category, description FROM document_templates ORDER BY is_builtin DESC, name'),
+            'show' => query('show') === 'mine' || isset(\Align\Docs\Status::SHOW[query('show')]) ? query('show') : '',
             'missed' => Auth::can('tech') ? \Align\Docs\Signing::missedBlocks() : [], // 2.56.0
             'scope' => $scope,
             'category' => query('category'),
             'status' => query('status'),
         ]);
+    }
+
+    /** 2.58.0 The Status tab: every client's documents that need something. Any signed-in staff user; the view is audited. */
+    public static function status(): void
+    {
+        Auth::require();
+        Audit::access('documents', 'status (all)');
+        View::render('documents/status', ['title' => 'Documents · Status', 'nav' => 'documents', 'rows' => \Align\Docs\Status::clients()]);
     }
 
     /** One client's documents (and, for techs and admins, its contracts). Any signed-in staff user; the view is audited. */
@@ -104,14 +121,13 @@ final class DocumentController
             'client' => $client,
             'clientNav' => 'documents',
             'docs' => self::list('d.client_id = ?' . (query('status') === 'all' ? '' : " AND d.status <> 'archived'"), [$id]),
-            'templates' => DB::all('SELECT id, name, category, description FROM document_templates ORDER BY is_builtin DESC, name'),
             'status' => query('status'),
             'contracts' => Auth::can('tech') ? \Align\Contracts\Contracts::forClient($id) : [],
             'contractTemplates' => Auth::can('tech') ? \Align\Contracts\Template::all(true) : [],
-            'facts' => \Align\Docs\Facts::forClient($id), // 2.39.0 client details for documents
+            'facts' => \Align\Docs\Facts::forClient($id), // 2.39.0 client answers
             'factsPending' => Auth::can('tech') ? DocumentFactsController::pending($id) : null,
             'overview' => \Align\Docs\Overview::forClient($id), // 2.41.0 required documents across the client's frameworks
-            'answerValues' => \Align\Docs\Fields::values($id), // 2.41.0 answers for documents
+            'answerValues' => \Align\Docs\Fields::values($id), // 2.41.0 client answers
             'cfWaiting' => count(\Align\Docs\ClientFields::waiting($id)), // 2.44.0 the client's answers waiting for review
             'owners' => Auth::can('tech') ? \Align\Docs\Overview::owners() : [],
         ]);
@@ -128,6 +144,9 @@ final class DocumentController
         $client = $clientId ? ClientController::load($clientId) : null;
         $tpl = (int) post('template_id') ? DB::one('SELECT * FROM document_templates WHERE id = ?', [(int) post('template_id')]) : null;
         $category = isset(Documents::CATEGORIES[post('category')]) ? post('category') : ($tpl['category'] ?? 'policy');
+        if ($client && $tpl && post('again') !== '1' && !empty(\Align\Docs\Related::status($clientId, [$tpl])[0]['doc'])) {
+            redirect("/documents/add?client=$clientId&template=" . (int) $tpl['id']); // 2.58.0 it has one: that page offers to open it, or to make another
+        }
         $title = mb_substr(post('title'), 0, 255) ?: ($tpl ? $tpl['name'] : 'Untitled document');
         $id = self::make($client, $tpl, $title, $category, $tpl ? 'Created from template: ' . $tpl['name'] : 'Created');
         redirect("/documents/$id");
@@ -152,7 +171,7 @@ final class DocumentController
                 'category' => $category,
                 'body_html' => $body,
                 'template_id' => $tpl['id'] ?? null,
-                'portal_shared' => $clientId && in_array($category, Documents::PORTAL_DEFAULT, true) ? 1 : 0,
+                'portal_shared' => 0, // 2.58.0 asked when it's published
                 'review_due' => date('Y-m-d', strtotime('+1 year')),
                 'created_by' => Auth::id(),
                 'updated_by' => Auth::id(),
@@ -182,6 +201,8 @@ final class DocumentController
             'clientNav' => 'documents',
             'doc' => $doc,
             'canEdit' => Auth::can('tech'),
+            'owners' => Auth::can('tech') ? \Align\Docs\Overview::owners() : [], // 2.58.0
+            'state' => \Align\Docs\Status::documents('d.id = ?', [$id])[0] ?? null,
             // 2.47.0 every published version, and the latest 50 other saves
             'versions' => DB::all("SELECT v.id, v.version, v.pub_version, v.kind, v.note, v.saved_at, u.name AS saved_by_name FROM document_versions v
                 LEFT JOIN users u ON u.id = v.saved_by WHERE v.document_id = ? AND (v.kind = 'publish' OR v.id >= COALESCE((SELECT MIN(x.id) FROM (SELECT id FROM document_versions
@@ -272,7 +293,7 @@ final class DocumentController
      * JSON autosave with optimistic concurrency (base_version must match unless force=1). Techs and admins.
      * The row is locked while it is compared and written, so two editors can't both save on the same version.
      * Every field is checked: the body is cleaned, the category must be known, the review date a real date.
-     * 2.47.0 The body is the working draft (Docs\Publishing): the published text is never written here, and the
+     * 2.47.0 The body is the draft (Docs\Publishing): the published text is never written here, and the
      * status isn't either (Publish and Archive set it), so an autosave can't change what the client sees.
      */
     public static function save(int $id): void
@@ -331,6 +352,9 @@ final class DocumentController
             }
             $now = date('Y-m-d H:i:s');
             $newVersion = (int) $doc['version'] + ($changed ? 1 : 0);
+            if ($force && $changed && (int) $doc['version'] !== $base) { // 2.58.0 Keep mine: the other person's text isn't lost
+                Documents::snapshot($doc, 'manual', 'Before "Keep mine" replaced it');
+            }
             $sets = implode(', ', array_map(fn($k) => "`$k` = ?", array_keys($fields)));
             DB::run("UPDATE documents SET " . ($sets ? "$sets, " : '') . "version = ?, updated_by = ?, updated_at = ? WHERE id = ?",
                 [...array_values($fields), $newVersion, Auth::id(), $now, $id]);
@@ -382,7 +406,7 @@ final class DocumentController
     /**
      * The current content as JSON (to load another editor's version). Any signed-in staff user. (2.46.0) 'signed':
      * whether the current text is still what was signed, so a page open on the signed text leaves it when it isn't.
-     * (2.47.0) 'pending' and 'label': the working draft against the published text, for the status line.
+     * (2.47.0) 'pending' and 'label': the draft against the published text, for the status line.
      */
     public static function content(int $id): void
     {
@@ -483,7 +507,7 @@ final class DocumentController
         Auth::requireRole('admin');
         $doc = self::find($id);
         if (post('confirm') !== 'DELETE') {
-            flash('error', 'Type DELETE to confirm. Or set the status to Archived to keep it but hide it.');
+            flash('error', 'Type DELETE to confirm. Or archive it to keep it but hide it.');
             redirect("/documents/$id");
         }
         $files = DB::transaction(function () use ($id, $doc) { // both or neither: evidence never points at a deleted document
@@ -508,7 +532,7 @@ final class DocumentController
 
     /**
      * Printable copy (the browser saves it as PDF). Any signed-in staff user; audited. (2.47.0) The published text,
-     * or the working draft with ?draft=1 (marked DRAFT) when there are unpublished changes.
+     * or the draft with ?draft=1 (marked DRAFT) when there are unpublished changes.
      */
     public static function print(int $id): void
     {
@@ -567,6 +591,9 @@ final class DocumentController
                 'review_due' => date('Y-m-d', strtotime('+1 year')), 'created_by' => Auth::id(), 'updated_by' => Auth::id(),
             ] + $f);
             Documents::snapshot(Documents::load($id), 'upload', 'Uploaded ' . $f['file_orig']);
+            if ($clientId && ($t = (int) DB::value('SELECT id FROM document_templates WHERE id = ?', [(int) post('counts_as')]))) { // 2.58.0 the client's own copy of a required document
+                DocumentAddController::countAs($clientId, $t, $id);
+            }
             return $id;
             });
         } catch (\Throwable $e) {
@@ -708,7 +735,7 @@ final class DocumentController
             'title' => 'Document templates',
             'nav' => 'documents',
             'templates' => DB::all('SELECT t.*, (SELECT COUNT(*) FROM documents d WHERE d.template_id = t.id) AS used FROM document_templates t ORDER BY t.is_builtin DESC, t.name'),
-            'placeholders' => array_keys(Documents::placeholders(null)),
+            'placeholders' => [...array_keys(Documents::placeholders(null)), ...array_keys(\Align\Docs\Stamp::KEYS)],
             'pending' => \Align\Compliance\Corrections::counts()['template'], // 2.38.3
         ]);
     }
@@ -754,7 +781,7 @@ final class DocumentController
             'title' => $t['name'],
             'nav' => 'documents',
             't' => $t,
-            'placeholders' => array_keys(Documents::placeholders(null)),
+            'placeholders' => [...array_keys(Documents::placeholders(null)), ...array_keys(\Align\Docs\Stamp::KEYS)],
             'editor' => true,
             'corrections' => \Align\Compliance\Corrections::forTemplate($id), // 2.38.3
         ]);

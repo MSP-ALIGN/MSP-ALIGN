@@ -92,6 +92,11 @@ IDs. Keep that kind of information out of notes, meeting notes and documents.
   applied, with the checklist's own rules, and every change is audited, marked "from AI review". An answer the
   provider cut off at its length limit is refused, never half-used. The facts AI read are cleared when a review is
   discarded, and 90 days after it was applied (what was applied stays in the checklist).
+- Starting and publishing documents (2.58.0): only techs and admins can add a document, publish it, choose which document
+  counts as a required one, or say that one needs no signature; the document must belong to the client in the address. A
+  new document is never shared in the client portal until somebody says so. Replacing a version that is out for signature
+  goes only to the same people, never by email to somebody who was given their link in person, and stops when one of them
+  is no longer a contact.
 - The compliance checklist (2.57.0) saves each control by itself: every request checks the role (viewers read only), that
   the framework is assigned to the client and that the control is in it. A control's history (who, when, before and
   after) and its notes, evidence text and links are for staff; the client portal and its report name only published

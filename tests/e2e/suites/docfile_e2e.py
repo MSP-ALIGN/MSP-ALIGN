@@ -105,8 +105,8 @@ ok(r.content == PDF and h["content-type"] == "application/pdf" and h["x-content-
 ok(viewer.get(B + f"/documents/{P}/file?download=1").headers["content-disposition"].startswith("attachment"), "...or as a download")
 ok(tech.get(B + f"/documents/{P}/print", allow_redirects=False).headers.get("location") == f"/documents/{P}/file", "Print goes to the file")
 t = tech.get(B + f"/clients/{C}/documents").text
-ok("Upload a file" in t and 'id="modal-upload-doc"' in t and "PDF file · Signed Policy (final).pdf" in t, "the client's Documents list shows it, with Upload a file")
-ok("Upload a file" in tech.get(B + "/documents").text and "Upload a file" not in viewer.get(B + "/documents").text, "the all-documents page too (not for viewers)")
+ok(f"/documents/add?client={C}" in t and "PDF file · Signed Policy (final).pdf" in t, "the client's Documents list shows it, with Add document")
+ok("/documents/add" in tech.get(B + "/documents").text and "Add document" not in viewer.get(B + "/documents").text, "the all-documents page too (not for viewers)")
 ok(any(x["id"] == P for x in json.loads(php(f'echo json_encode(Align\\Docs\\Documents::forClient({C}));').stdout)), "it can be picked as compliance evidence")
 
 # ---- other types

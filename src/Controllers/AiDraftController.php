@@ -18,7 +18,7 @@ use Align\View;
  * facts the review read; from a client document, update it with AI, either keeping its own structure and wording or
  * moving it onto one of Align's templates. A draft from a review is a new document (a Draft, not shared in the
  * portal). 2.38.1 An update goes into the same document when it is a Draft page (a new version; the old text stays in
- * its history). (2.47.0) A published page is updated in its own working draft too (its published text changes only
+ * its history). (2.47.0) A published page is updated in its own draft too (its published text changes only
  * when someone publishes); an uploaded file is never changed: its update is a Draft page copy. Techs and admins.
  *
  * Security assumptions: every handler checks the role first (Auth::requireRole('tech')); POSTs are CSRF-checked by
@@ -134,7 +134,7 @@ final class AiDraftController
 
     /**
      * Writes the updated document (post mode refresh or move) and opens it. 2.38.1 Into this document when it is a
-     * page (its working draft, 2.47.0), else into an uploaded file's Draft copy, else a new draft (Draft::target /
+     * page (its draft, 2.47.0), else into an uploaded file's Draft copy, else a new draft (Draft::target /
      * Draft::put). Techs and admins; audited.
      */
     public static function update(int $id, int $did): void

@@ -78,7 +78,7 @@ final class DocumentFormController
         }
         Audit::access('documents', "answers ({$client['name']})");
         View::render('documents/form', [
-            'title' => $client['name'] . ' · Answers for documents',
+            'title' => $client['name'] . ' · Client answers',
             'nav' => 'clients',
             'client' => $client,
             'clientNav' => 'documents',
@@ -311,10 +311,10 @@ final class DocumentFormController
         redirect("/clients/$id/document-answers#client-send");
     }
 
-    /** A document for the actions below: the client's page, or a 404. */
-    private static function doc(int $docId): array
+    /** A document for the actions below: a client's page ((2.58.0) $any: or an uploaded file, or one of our own), or a 404. */
+    private static function doc(int $docId, bool $any = false): array
     {
-        $doc = DB::one("SELECT * FROM documents WHERE id = ? AND kind = 'page' AND client_id IS NOT NULL", [$docId]);
+        $doc = DB::one('SELECT * FROM documents WHERE id = ?' . ($any ? '' : " AND kind = 'page' AND client_id IS NOT NULL"), [$docId]);
         if (!$doc) {
             http_response_code(404);
             View::render('error', ['title' => 'Document not found', 'message' => 'That document does not exist.']);
@@ -324,7 +324,7 @@ final class DocumentFormController
     }
 
     /**
-     * "Update available": the page's new answers go into its own working draft (2.47.0: a published document is
+     * "Update available": the page's new answers go into its own draft (2.47.0: a published document is
      * updated in its draft too, instead of a separate draft copy; the published text stays as it is until someone
      * publishes, Docs\Publishing). Docs\Facts::store keeps the published text of a document from before 2.47.0 first.
      * Redirects to the document.
@@ -360,31 +360,31 @@ final class DocumentFormController
     /** Where an overview action goes back to: the client's Documents page, or the document (back=doc). */
     private static function back(array $doc): string
     {
-        return post('back') === 'doc' ? '/documents/' . (int) $doc['id'] : '/clients/' . (int) $doc['client_id'] . '/documents#doc-overview';
+        return post('back') === 'doc' || !$doc['client_id'] ? '/documents/' . (int) $doc['id'] : '/clients/' . (int) $doc['client_id'] . '/documents#doc-overview';
     }
 
-    /** "Reviewed, no changes" on an Active page (Docs\Overview::reviewed). */
+    /** "Reviewed, no changes" on a published document, uploaded files and our own included (2.58.0; Docs\Overview::reviewed). */
     public static function reviewed(int $id): void
     {
         Auth::requireRole('tech');
-        $doc = self::doc($id);
-        $client = ClientController::load((int) $doc['client_id']);
+        $doc = self::doc($id, true);
+        $who = $doc['client_id'] ? ClientController::load((int) $doc['client_id'])['name'] : 'Internal';
         if ($doc['status'] !== 'active') {
             flash('info', 'Only a published document can be marked reviewed. Publish it first.');
             redirect(self::back($doc));
         }
         [$next, $done] = Overview::reviewed($doc);
-        Audit::log('document.reviewed', "{$client['name']}: #$id {$doc['title']} (next review $next)" . ($done ? '; policy review done' : ''));
+        Audit::log('document.reviewed', "$who: #$id {$doc['title']} (next review $next)" . ($done ? '; policy review done' : ''));
         flash('success', 'Marked reviewed with no changes. Next review: ' . \Align\Fmt::date($next) . '.' . ($done ? ' Every required document is reviewed, so the policy review task is done.' : ''));
         redirect(self::back($doc));
     }
 
-    /** Sets a document's owner (an active admin or tech; 0 for none). */
+    /** Sets a document's owner, uploaded files and our own included (2.58.0;an active admin or tech; 0 for none). */
     public static function owner(int $id): void
     {
         Auth::requireRole('tech');
-        $doc = self::doc($id);
-        $client = ClientController::load((int) $doc['client_id']);
+        $doc = self::doc($id, true);
+        $who = $doc['client_id'] ? ClientController::load((int) $doc['client_id'])['name'] : 'Internal';
         $owner = (int) post('owner_id');
         $owners = Overview::owners();
         if ($owner && !isset($owners[$owner])) {
@@ -392,7 +392,7 @@ final class DocumentFormController
             redirect(self::back($doc));
         }
         DB::run('UPDATE documents SET owner_id = ? WHERE id = ?', [$owner ?: null, $id]);
-        Audit::log('document.owner', "{$client['name']}: #$id {$doc['title']} → " . ($owner ? $owners[$owner] : 'no owner'));
+        Audit::log('document.owner', "$who: #$id {$doc['title']} → " . ($owner ? $owners[$owner] : 'no owner'));
         flash('success', $owner ? 'Owner set to ' . $owners[$owner] . '.' : 'Owner removed.');
         redirect(self::back($doc));
     }

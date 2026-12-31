@@ -40,6 +40,13 @@ final class Blanks
         return self::countText($text, fn() => SignBlock::find($html) !== null);
     }
 
+    /** 2.58.0 Whether $html has a blank left: count() > 0, without reading the document's structure unless the only ones are in an approval block. */
+    public static function any(string $html): bool
+    {
+        $text = html_entity_decode(strip_tags(preg_replace('/<(br|\/p|\/li|\/h\d|\/td|\/th|\/blockquote|\/pre|\/div)\b[^>]*>/i', "\n", $html) ?? $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return self::countText($text) > 0 || self::count($html) > 0;
+    }
+
     /** How many blanks plain $text has; $block (2.56.0) says whether signing will find its approval block. */
     public static function countText(string $text, ?callable $block = null): int
     {

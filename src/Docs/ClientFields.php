@@ -14,9 +14,9 @@ use Align\Mail\Template as MailTemplate;
 use Align\Settings;
 
 /**
- * 2.44.0 Answers for documents, sent to the client. Staff tick the questions only the client knows (the security
+ * 2.44.0 Client answers, sent to the client. Staff tick the questions only the client knows (the security
  * lead, legal counsel, cyber insurance, the bank's fraud line, the data it holds ...; SENDABLE) on the client's
- * Answers for documents form and pick a contact; the contact gets an emailed private link (/portal/details/{token},
+ * Client answers form and pick a contact; the contact gets an emailed private link (/portal/details/{token},
  * no sign-in; a portal user with the same email also sees it in the portal). Each question shows the value Align
  * has now, to confirm or correct. Nothing changes in the client's answers (Fields) until staff accept an answer,
  * which then saves it like a typed answer (Fields::save) and updates the client's Draft documents.
@@ -187,7 +187,7 @@ final class ClientFields
         return (int) DB::value('SELECT COUNT(*) FROM client_field_answers WHERE request_id = ? AND answer IS NULL', [$requestId]);
     }
 
-    /** The client's requests, newest first, each with its fields (for the Answers for documents form). */
+    /** The client's requests, newest first, each with its fields (for the Client answers form). */
     public static function forClient(int $clientId): array
     {
         $rows = DB::all('SELECT r.*, u.name AS sent_by_name FROM client_field_requests r LEFT JOIN users u ON u.id = r.sent_by

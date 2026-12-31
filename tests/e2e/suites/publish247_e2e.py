@@ -170,8 +170,8 @@ try:
     ok("Published v3" in vt and 'id="doc-publish-btn"' not in vt, "a viewer sees the status, with no Publish")
 
     # ---- the documents overview: a published document with unpublished changes says so
-    act = lambda d: php("$m = new ReflectionMethod(Align\\Docs\\Overview::class, 'action'); $m->setAccessible(true); echo $m->invoke(null, json_decode('" + json.dumps(d) + "', true), '2026-06-01', '2026-07-01');").stdout.strip()
-    base = {"status": "active", "stale": [], "blanks": 0, "review_due": "2027-01-01"}
+    act = lambda d: php("echo Align\\Docs\\Status::step(json_decode('" + json.dumps(d) + "', true));").stdout.strip()
+    base = {"status": "active", "stale": [], "blanks": 0, "sign": None, "review_due": "2099-01-01"}
     ok(act({**base, "pending": True}) == "publish" and act({**base, "pending": False}) == "ok" and act({**base, "pending": True, "stale": {"x": ["a", "b"]}}) == "update",
        "the overview's next step: Unpublished changes for a pending draft (after Update available)")
 

@@ -32,7 +32,7 @@ final class Setup
     public const STEPS = [
         1 => ['Scope', 'fa-crosshairs'],
         2 => ['Evidence from your tools', 'fa-robot'],
-        3 => ['Client details', 'fa-id-badge'],
+        3 => ['Client answers', 'fa-id-badge'],
         4 => ['Required documents', 'fa-file-lines'],
         5 => ['Questions', 'fa-circle-question'],
         6 => ['Gaps to plan', 'fa-road'],

@@ -99,6 +99,7 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
             <div class="dropdown-menu dropdown-menu-end">
               <a href="#" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modal-meeting"><i class="fas fa-fw fa-handshake me-2"></i>Schedule meeting</a>
               <a href="/todo?add=1<?= $client ? '&amp;client=' . (int) $client['id'] : '' ?>" class="dropdown-item"><i class="fas fa-fw fa-square-check me-2"></i>Add action item</a>
+              <a href="/documents/add<?= $client ? '?client=' . (int) $client['id'] : '' ?>" class="dropdown-item"><i class="fas fa-fw fa-file-lines me-2"></i>Add document</a>
               <a href="/clients?add=1" class="dropdown-item"><i class="fas fa-fw fa-user-plus me-2"></i>New client</a>
               <?php if ($client): ?><a href="/clients/<?= (int) $client['id'] ?>/devices?add=1" class="dropdown-item"><i class="fas fa-fw fa-desktop me-2"></i>Add device to <?= e($client['name']) ?></a><?php endif; ?>
             </div>

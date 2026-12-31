@@ -2,7 +2,7 @@
 /**
  * 2.30.0 Update a client document with AI: keep its structure and wording, or move it onto one of Align's templates
  * (the best match preselected), using the facts of one of the client's compliance reviews (or none). 2.38.1 Where it
- * goes ($target, Draft::target): this page's working draft (2.47.0, Draft or Published), an uploaded file's Draft
+ * goes ($target, Draft::target): this page's draft (2.47.0, Draft or Published), an uploaded file's Draft
  * copy, or a new draft (null).
  * @var array $client, $doc; ?array $target; $templates (Templates::all), $reviews (id => row); ?int $best; int $pick, $remaining;
  *      bool $usable, $readable; ?string $why
