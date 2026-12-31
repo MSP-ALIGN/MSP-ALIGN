@@ -74,6 +74,12 @@ IDs. Keep that kind of information out of notes, meeting notes and documents.
   hard stop for everyone (tokens are reserved before each request goes out), with emails to admins at 80% and when
   it stops. Answers are treated as untrusted text. A self-hosted Ollama may use plain http:// only to an address
   on a private network (checked when saved and again on the address connected to); a public address needs https.
+- AI work in the background (2.59.0): started only by a tech or admin, after the same checks as before, and done as that person
+  by a worker process (`align ai:run`, as the web user); if their account was disabled or is no longer a tech or admin by
+  then, it's refused. A job holds ids and choices, never a document's text, and every id is looked up again with the
+  client's when it runs. Finished jobs are deleted after 30 days. Techs and admins see everyone's jobs.
+- What a model answers is still untrusted when it follows a format: every field is checked as before. A request that broke off
+  after it was sent counts toward the monthly limit, because the provider may have charged for it.
 - AI document reading (2.29.0, techs and admins): uploads are at most 5 files of 10 MB, checked by their content,
   kept under random names only until the review is applied or discarded (14 days at most). Word and Excel files are
   read with ZIP-bomb and XML-entity limits, emails with depth and attachment limits. The documents are sent to the AI
@@ -102,7 +108,9 @@ IDs. Keep that kind of information out of notes, meeting notes and documents.
   after) and its notes, evidence text and links are for staff; the client portal and its report name only published
   documents shared there. Files dropped on a control go through the same checks as any uploaded document and start
   unshared; links must be http or https and open without a referrer.
-- AI drafting (2.30.0, techs and admins): a template is filled, or a client document updated, with one AI request.
+- AI drafting (2.30.0, techs and admins): a template is filled, or a client document updated, with one AI request. It carries
+  the client's name, address, phone, website and main contact, and all its client answers (roles with contact details,
+  lawyer, insurer and policy number, bank fraud line, tools).
   The source document must be the client's own and the review the client's own (both looked up with the client's id
   from the URL). The source document and the review's facts go to the AI provider between random-boundary markers
   with the never-follow-instructions rule. AI's answer is stored only after the same HTML allowlist as the editor (no

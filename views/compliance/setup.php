@@ -112,6 +112,7 @@ $badge = function (string $s) use ($st): string {
 
   <?php elseif ($step === 4): /* ---- Required documents (Docs\Related) */ ?>
     <?php $word = \Align\Docs\Related::word((string) $fw['slug']); /* (2.40.0 review) the same wording as the checklist (2.38.2) */ ?>
+    <?php if ($canEdit && \Align\Ai\Ai::usable('compliance')): /* 2.59.0 */ ?><p class="small">Have policies already? <a href="/clients/<?= $id ?>/ai-reviews?framework=<?= (int) $fw['id'] ?>">Review documents with AI</a> to see what they cover.</p><?php endif; ?>
     <?= \Align\View::fetch('documents/_related', ['client' => $client, 'rows' => $related, 'heading' => 'Documents for ' . $fw['name'],
         'word' => $word, 'note' => \Align\Docs\Related::FRAMEWORK_NOTE[(string) $fw['slug']] ?? null,
         'intro' => ($word === 'expected' ? 'The written documents usually expected for ' : 'The written documents ') . $fw['name'] . ($word === 'expected' ? '' : ' calls for') . '. Create each from its template, fill in the blanks and publish it.',

@@ -62,6 +62,7 @@ $in = count(array_filter($req, fn($r) => $r['state'] === 'active'));
   <div class="callout callout-warning py-2 small">These were marked <b>Met</b> before 2.56.0 by an automatic check or an AI review that may not show it. Open each one and press <b>Still correct</b>, or pick another status.</div>
 <?php endif; ?>
 <?php if ($related): ?>
+  <?php if ($canEdit && \Align\Ai\Ai::usable('compliance')): /* 2.59.0 */ ?><a class="btn btn-sm btn-default float-end" href="/clients/<?= $cid ?>/ai-reviews?framework=<?= $fid ?>"><i class="fas fa-wand-magic-sparkles me-1"></i>Review documents with AI</a><?php endif; ?>
   <details class="ck-docs mb-2"<?= $filter === '' && !$open && $req && $in === 0 && $score['assessed'] === 0 ? ' open' : '' ?>><summary><i class="fas fa-file-lines text-muted me-1"></i><b>Documents</b> <span class="text-muted"><?= $req ? $in . ' of ' . count($req) . ' ' . \Align\Docs\Related::word((string) $fw['slug']) . ' in place' : 'optional ones that can be proof' ?></span></summary>
     <?php /* 2.38.1 the documents this framework needs, with where the client stands on each; (2.38.2) required, then supporting */ ?>
     <?= \Align\View::fetch('documents/_related', ['client' => $client, 'rows' => $related, 'heading' => 'Documents for ' . $fw['name'],

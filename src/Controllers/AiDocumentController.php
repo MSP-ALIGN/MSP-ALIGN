@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Align\Controllers;
 
 use Align\Ai\Ai;
-use Align\Ai\AiException;
+use Align\Ai\Jobs;
 use Align\Ai\Documents\Apply;
 use Align\Ai\Documents\Documents;
 use Align\Ai\Documents\Plan;
@@ -46,17 +46,16 @@ final class AiDocumentController
             flash('error', self::why() ?? 'AI isn\'t available.');
             redirect($back);
         }
-        @set_time_limit(300); // the provider may take a while with a long document (the web server allows the same, install.sh)
         Documents::cleanup();
         try {
             $doc = Documents::create($client, $_FILES['files'] ?? []);
-        } catch (\InvalidArgumentException | AiException $e) {
-            Audit::log('ai.document_read', "{$client['name']}: failed (" . mb_substr($e->getMessage(), 0, 200) . ')');
+        } catch (\InvalidArgumentException $e) {
             flash('error', $e->getMessage());
             redirect($back);
         }
         Audit::log('ai.document_read', "{$client['name']}: review #$doc");
-        redirect("/clients/$id/ai-documents/$doc?from=" . self::from());
+        $names = array_column(Documents::load($doc, $id)['files'], 'name');
+        redirect(Jobs::start('document', $client, implode(', ', $names), ['doc_id' => $doc, 'from' => self::from()], $back)); // 2.59.0
     }
 
     /** One review: what AI found and the suggested changes to tick. Techs and admins. */
@@ -68,6 +67,11 @@ final class AiDocumentController
         if (!$d) {
             redirect("/clients/$id/ai-documents");
         }
+        if ($job = Jobs::busy($id, 'document', 'doc_id', $doc)) {
+            redirect('/ai/jobs/' . (int) $job['id']);
+        }
+        Jobs::seen("/clients/$id/ai-documents/$doc?from=licenses");
+        Jobs::seen("/clients/$id/ai-documents/$doc?from=vendors");
         Audit::access('ai_document', "{$client['name']}: review #$doc");
         View::render('ai_documents/show', [
             'title' => $client['name'] . ' · Review a document', 'nav' => 'clients', 'client' => $client, 'clientNav' => self::from(),

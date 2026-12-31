@@ -62,9 +62,9 @@ final class Ai extends Connector
     {
         return '<ol class="ps-3 mb-2"><li>Choose the <b>provider</b> and get an API key from it: Anthropic Console (Claude), OpenAI Platform, xAI Console (Grok) or Google AI Studio (Gemini). '
             . 'For <b>Ollama</b>, enter your server\'s address: http:// works on your own network, a public address needs https (a key only if your server asks for one).</li>'
-            . '<li>Type the <b>model</b> name exactly as the provider lists it (for example claude-sonnet-5-5). Newer models work without an Align update.</li>'
+            . '<li>Type the <b>model</b> name exactly as the provider lists it, or save the key first and press <b>Load models</b> to choose one. Newer models work without an Align update.</li>'
             . '<li>Set the <b>monthly limit</b> in tokens. When it\'s used up, AI stops for everyone until the 1st, or until you raise it. Admins are emailed at 80% and when it stops (notification "AI usage").</li>'
-            . '<li>Save, press <b>Test connection</b> (it uses a few tokens), then switch AI on.</li></ol>'
+            . '<li>Save, press <b>Test connection</b> (it uses a few hundred tokens), then switch AI on.</li></ol>'
             . '<p class="mb-0 text-muted">What you send to AI goes to the provider you choose, under its terms. AI is off on a test server. Align keeps how many tokens each request used and who asked, never the text.</p>';
     }
 
@@ -93,10 +93,12 @@ final class Ai extends Connector
             ['name' => 'ai_feature_alignment', 'label' => 'Alignment write-up: recommendations for the owner from a finished alignment review', 'type' => 'switch', 'default' => '1',
                 'help' => 'On a finished alignment review (admins and techs). AI is sent the standards not met and their roadmap projects (titles as your team typed them), never the notes on answers or contacts\' names. Printed in the staff QBR pack, never in the client portal.'],
             ['name' => 'ai_provider', 'label' => 'Provider', 'type' => 'select', 'options' => $providers, 'default' => ''],
-            ['name' => 'ai_model', 'label' => 'Model', 'type' => 'text', 'placeholder' => 'claude-sonnet-5-5', 'help' => 'The model\'s name as the provider lists it.'],
+            ['name' => 'ai_model', 'label' => 'Model', 'type' => 'text', 'placeholder' => 'claude-sonnet-5-6', 'load' => '/integrations/ai/models', 'help' => 'The model\'s name as the provider lists it. Load models lists the ones your saved key can use.'],
             ['name' => 'ai_api_key', 'label' => 'API key', 'type' => 'secret', 'help' => 'Belongs to the provider above: choosing another provider needs its own key. Optional for Ollama.'],
             ['name' => 'ai_ollama_url', 'label' => 'Ollama server address (Ollama only)', 'type' => 'url', 'placeholder' => 'http://10.0.0.20:11434', 'private_http' => true,
                 'help' => 'https://, or http:// to an address on your own network (a public address needs https). On this server itself: add \'allow_local_integrations\' => true to config.php.'],
+            ['name' => 'ai_ollama_context', 'label' => 'How much it can read (Ollama only)', 'type' => 'number', 'min' => 4096, 'max' => 1_000_000, 'suffix' => 'tokens', 'default' => (string) \Align\Ai\Providers\Ollama::DEFAULT_CONTEXT,
+                'help' => 'The document and the answer together (a page is about 700). More needs more memory on that server. A document that doesn\'t fit is refused instead of being read in part.'], // 2.59.0
             ['name' => 'ai_monthly_tokens', 'label' => 'Monthly limit', 'type' => 'number', 'min' => 0, 'max' => 1_000_000_000, 'suffix' => 'tokens', 'default' => (string) A::DEFAULT_LIMIT,
                 'help' => 'Input and output tokens together, for everyone. When it\'s used up, AI stops until the 1st. 0 turns AI off.'],
             ['name' => 'ai_price_in', 'label' => 'Price per million input tokens (optional)', 'type' => 'number', 'min' => 0, 'max' => 10_000, 'help' => 'From your provider\'s price list, to estimate cost below. Leave empty for none.'],
@@ -108,7 +110,7 @@ final class Ai extends Connector
     public function validate(string $name, string $value): ?string
     {
         if ($name === 'ai_model' && !preg_match('#^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}$#', $value)) {
-            return 'A model name has only letters, digits and . _ : / @ - (for example claude-sonnet-5-5).';
+            return 'A model name has only letters, digits and . _ : / @ - (for example claude-sonnet-5-6).';
         }
         return null;
     }
@@ -142,6 +144,7 @@ final class Ai extends Connector
                 . '. Enter the key for ' . $name . ($after === 'ollama' ? ', or tick "Remove saved value" if your Ollama server doesn\'t need one' : '') . '.');
         }
         $changed = parent::save($post);
+        Settings::set('ai_learned', null); // 2.59.0 what the model couldn't do is found out again
         if ($typed) {
             Settings::set('ai_api_key_for', $after !== '' ? $after : null);
         } elseif ($cleared) {
@@ -156,12 +159,36 @@ final class Ai extends Connector
         return $changed;
     }
 
-    /** Sends a tiny request with the saved settings (counted in the usage like any other). */
+    /**
+     * Asks for a small answer in the format the features use, with the saved settings (counted in the usage like any other).
+     * 2.59.0: it must be right, not just arrive, and what the model can't do is said.
+     */
     public function test(): string
     {
-        $r = A::ask('test', 'You are checking a connection. Reply with the single word OK.', 'Reply with OK.', 16, true);
-        return 'Connected to ' . A::provider()->name() . ' (' . A::model() . '): it answered "' . mb_strimwidth(trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', $r['text']) ?? ''), 0, 40, '…')
-            . '" using ' . ($r['input'] + $r['output']) . ' tokens.';
+        $r = A::ask('test', 'You are checking a connection. Answer with the JSON object asked for and nothing else.', 'Answer {"word": "OK", "sum": 12} where sum is 7 + 5.', 500, true, [],
+            ['effort' => 'low', 'schema' => \Align\Ai\Schema::obj(['word' => \Align\Ai\Schema::text(), 'sum' => \Align\Ai\Schema::value('integer')])]);
+        $j = \Align\Ai\Documents\Extract::json($r['text']);
+        if ($r['truncated'] || trim($r['text']) === '') {
+            throw new \RuntimeException('Connected, but ' . A::model() . ' gave no answer. Choose another model.');
+        }
+        if (!is_array($j) || !isset($j['sum'])) {
+            throw new \RuntimeException('Connected, but ' . A::model() . ' didn\'t keep to the format Align needs. Choose another model.');
+        }
+        $p = A::provider();
+        return 'Connected to ' . $p->name() . ' (' . A::model() . '), and it answered as asked, using ' . number_format($r['input'] + $r['output']) . ' tokens. '
+            . ($p->readsPdf() ? 'It reads PDFs itself, scans too.' : 'It gets a PDF\'s text, so a scanned PDF can\'t be read.');
+    }
+
+    /** 2.59.0 The models the saved key can use, as [['id', 'name']] (Load models). Throws AiException. */
+    public function models(): array
+    {
+        if (\Align\Staging::on() || A::provider() === null) {
+            throw new \Align\Ai\AiException(A::provider() === null ? 'Choose a provider and save first.' : (string) A::whyOff(true));
+        }
+        if (A::providerKey() !== 'ollama' && A::keyFor() !== A::providerKey()) {
+            throw new \Align\Ai\AiException('Save the API key for ' . A::provider()->name() . ' first.');
+        }
+        return A::provider()->models();
     }
 
     /** This month against the limit, by person and feature, and the past months (trusted HTML; names escaped). */

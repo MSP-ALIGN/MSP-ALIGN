@@ -97,6 +97,7 @@ $fromNotes = function () use ($id, $ai, $m): string {
         <button class="btn btn-sm btn-default" data-ai-submit><i class="fas fa-wand-magic-sparkles me-1"></i>Turn notes into actions</button>
         <span class="small d-none ms-1" data-ai-wait><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Reading the notes…</span>
         <span class="small text-muted ms-1">Finds decisions, projects, action items and a follow-up for you to tick. The notes go to your AI provider as written.</span></form>
+      <?= \Align\View::fetch('ai_jobs/_sent', ['kind' => 'actions']) ?>
     <?php return (string) ob_get_clean();
 };
 ?>
@@ -150,7 +151,7 @@ $fromNotes = function () use ($id, $ai, $m): string {
                 <span class="small d-none ms-1" data-ai-wait><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Drafting…</span></form>
             <?php endif; ?>
           </div>
-          <?php if (!empty($ai['usable'])): ?><p class="small text-muted mb-2">Drafting with AI sends the previous meeting's notes to your AI provider as written.</p><?php endif; ?>
+          <?php if (!empty($ai['usable'])): ?><?= \Align\View::fetch('ai_jobs/_sent', ['kind' => 'agenda']) ?><?php endif; ?>
           <?php if ($draft !== null): ?><div class="alert alert-info py-1 small mb-2"><b><?= $byAi ? 'Suggested by AI' : 'Suggested from what Align knows' ?>, not saved yet.</b> <?= $byAi ? 'Check it first: AI can be wrong.' : 'It names the projects waiting for a decision; prices are left out. Change what you like.' ?> <a href="<?= e($url('prepare')) ?>&amp;discard=1">Leave it as it was</a></div><?php endif; ?>
           <form method="post" action="/meetings/<?= $id ?>" data-unsaved>
             <?= csrf_field() ?><input type="hidden" name="action" value="agenda"><input type="hidden" name="stage" value="prepare"><?php if ($byAi): ?><input type="hidden" name="from_ai" value="1"><?php endif; ?>

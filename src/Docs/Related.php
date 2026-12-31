@@ -297,6 +297,6 @@ final class Related
     /** The client's newest compliance review whose facts can be used for an AI draft, or 0 (none: drafted from Align's details alone). */
     public static function reviewFor(int $clientId): int
     {
-        return (int) DB::value("SELECT id FROM ai_reviews WHERE client_id = ? AND status <> 'discarded' AND JSON_LENGTH(facts) > 0 ORDER BY id DESC LIMIT 1", [$clientId]);
+        return (int) DB::value("SELECT id FROM ai_reviews WHERE client_id = ? AND status IN ('review','applied') AND JSON_LENGTH(facts) > 0 ORDER BY id DESC LIMIT 1", [$clientId]);
     }
 }

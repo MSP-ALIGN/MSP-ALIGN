@@ -385,6 +385,11 @@ final class Diagnostics
             $rows[] = self::row('Sync (hourly)', $sync ? ucfirst((string) $sync['status']) . ' ' . self::ago($sync['finished_at']) . ($took !== null ? ' · took ' . self::duration(max(0, $took)) : '') . ($running ? ' · one running now' : '') : 'Hasn\'t run yet',
                 $status, !$sync ? 'Run it from Sync, or check the msp-align-sync timer.' : ($late('sync', $m) ? 'The last sync is older than expected: the timer may have stopped.' : ($fails ? "$fails failed in the last 24 hours: see Sync for the log." : null)));
         }
+        // 2.59.0 AI work in the background: only where AI is on
+        if (self::try(fn() => \Align\Ai\Ai::enabled(), false)) {
+            $up = self::try(fn() => \Align\Ai\Jobs::alive(), false);
+            $rows[] = self::row('AI work (background)', $up ? 'Running' : 'Not running', $up ? 'ok' : 'warn', $up ? null : 'AI still works, but people wait on the page. Check the msp-align-ai timer.');
+        }
         // PSA check every 2 minutes
         if (self::try(fn() => \Align\Providers\Providers::psaConfigured(), false)) {
             $p = self::try(fn() => DB::one('SELECT * FROM psa_poll_state WHERE id = 1'));

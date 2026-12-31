@@ -58,10 +58,10 @@ $cats = function (string $on) { foreach (Documents::CATEGORIES as $k => [$label]
       </div>
       <?php if ($ai): ?>
         <div class="list-group-item d-flex flex-wrap align-items-center gap-2 py-3">
-          <div class="doc-add-text"><b>Write it with AI</b><div class="small text-muted"><?= $review ? 'Uses the facts of the newest compliance review.' : 'Uses Align\'s details about the client.' ?> You check it before anything is published.</div></div>
+          <div class="doc-add-text"><b>Write it with AI</b><div class="small text-muted"><?= $review ? 'Uses the facts of the newest compliance review.' : 'Uses Align\'s details about the client.' ?> You check it before anything is published.</div><?= \Align\View::fetch('ai_jobs/_sent', ['kind' => 'draft']) ?></div>
           <form method="post" action="/clients/<?= $cid ?>/ai-drafts/template/<?= (int) $tpl['id'] ?>" data-ai-upload><?= csrf_field() ?><input type="hidden" name="review_id" value="<?= (int) $review ?>">
             <button class="btn btn-sm btn-default" data-ai-submit><i class="fas fa-wand-magic-sparkles me-1"></i>Draft with AI</button>
-            <span class="small text-muted d-none" data-ai-wait><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Writing…</span></form>
+            <span class="small text-muted d-none" data-ai-wait><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Starting…</span></form>
         </div>
       <?php endif; ?>
       <?php endif; ?>

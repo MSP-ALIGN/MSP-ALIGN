@@ -310,7 +310,7 @@ try:
     before = q("select count(*) as n from ai_meeting_actions")[0]["n"]
     mock(queue=[{"text": json.dumps(ACTIONS), "truncated": True}])
     ok("cut off" in flash(post(tech, f"/meetings/{MID}/ai-actions").text), "a cut-off answer is refused")
-    mock(queue=["Sorry, I can't do that."])
+    mock(queue=["Sorry, I can't do that.", "Still no."])
     ok("couldn't be read" in flash(post(tech, f"/meetings/{MID}/ai-actions").text), "an answer that isn't JSON is refused")
     mock(queue=[json.dumps({"new_items": [{"title": ""}], "decisions": [{"item": OTHERITEM, "decision": "approved"}], "follow_up": {"date": "2020-01-01"}})])
     ok("found no new projects" in flash(post(tech, f"/meetings/{MID}/ai-actions").text), "nothing usable: told so")

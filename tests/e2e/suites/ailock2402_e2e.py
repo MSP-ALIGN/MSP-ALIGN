@@ -95,7 +95,7 @@ try:
     mock(delay=0, fail=0)
     setting("ai_enabled", "1")
     r = php("try { $r = Align\\Ai\\Ai::ask('test', 'sys', 'hello', 16); echo $r['text']; } catch (Throwable $e) { echo get_class($e) . ': ' . $e->getMessage(); }")
-    ok(r.stdout == "OK" and not r.stderr, "the command line asks as before: " + (r.stdout + r.stderr)[:100])
+    ok('"OK"' in r.stdout and not r.stderr, "the command line asks as before: " + (r.stdout + r.stderr)[:100])
 finally:
     srv.terminate()
     mock(delay=0, fail=0)

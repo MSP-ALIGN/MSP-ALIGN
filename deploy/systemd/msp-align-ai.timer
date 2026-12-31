@@ -1,0 +1,10 @@
+[Unit]
+Description=MSP Align - do the AI work people started
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=5s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

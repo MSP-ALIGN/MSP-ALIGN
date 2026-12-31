@@ -238,7 +238,7 @@ final class ReportController
         // 2.31.0 the executive summary saved for this client (QBR summary page): a toolbar switch only when there is one
         $summary = \Align\Ai\Meetings\Summary::load($id);
         if ($summary) {
-            $opt['ai_summary'] = query('ai_summary', '1') === '1';
+            $opt['ai_summary'] = query('ai_summary', \Align\Ai\Meetings\Summary::old($summary) ? '0' : '1') === '1'; // 2.59.0 an old one only when asked for
         }
         // 2.32.0 the Alignment section's write-up: renderQbr keeps the switch only when the review it shows has one
         $opt['ai_alignment'] = query('ai_alignment', '1') === '1';
@@ -276,6 +276,7 @@ final class ReportController
     {
         $id = (int) $client['id'];
         $staff = !$portal && !(defined('IS_PORTAL') && IS_PORTAL);
+        $summaryAt = $summary['updated_at'] ?? null; // 2.59.0 its date beside the switch
         $summary = $staff && !empty($opt['ai_summary']) && $summary && (int) $summary['client_id'] === $id ? $summary : null;
         $hl = null;
         if (in_array('s_health', $allowed, true) && !empty($opt['s_health'])) {
@@ -347,7 +348,7 @@ final class ReportController
             'noMasthead' => true,
             'client' => $client,
             'opt' => array_filter($opt, fn($v, $k) => !str_starts_with($k, 's_') || in_array($k, $allowed, true), ARRAY_FILTER_USE_BOTH),
-            'optLabels' => array_intersect_key(self::QBR_SECTIONS, array_flip($allowed)) + ['missed' => 'Missed tickets'] + ($staff ? ['ai_summary' => 'Summary', 'ai_alignment' => 'Alignment write-up'] : []),
+            'optLabels' => array_intersect_key(self::QBR_SECTIONS, array_flip($allowed)) + ['missed' => 'Missed tickets'] + ($staff ? ['ai_summary' => 'Summary' . (!empty($summaryAt) ? ' of ' . \Align\Fmt::date($summaryAt) : ''), 'ai_alignment' => 'Alignment write-up'] : []),
             // 2.31.0 staff only: the summary as safe HTML (Summary::html escapes it), and the link to write or edit it
             'aiSummary' => $summary ? \Align\Ai\Meetings\Summary::html((string) $summary['body']) : null,
             'toolbarLinks' => $staff && Auth::can('tech') ? [["/clients/$id/qbr-summary", 'Executive summary', 'fa-wand-magic-sparkles']] : [],

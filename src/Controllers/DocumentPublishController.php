@@ -62,7 +62,7 @@ final class DocumentPublishController
         flash('success', 'Published v' . $n . '.' . ($next ? ' Next review: ' . \Align\Fmt::date($next) . '.' : '') . $sent
             . ($share ? ' The client portal shows it now.' : '')
             . ($done ? ' Every required document is reviewed, so the policy review task is done.' : ''));
-        redirect("/documents/$id" . (post('then') === 'sign' && $doc['client_id'] ? '?sign=1' : ''));
+        redirect("/documents/$id" . (post('then') === 'sign' && $doc['client_id'] ? '?sign=1' : ($doc['client_id'] && \Align\Ai\Ai::usable('compliance') ? '?published=1' : '')));
     }
 
     /** Discards the unpublished changes (kept in the history). */

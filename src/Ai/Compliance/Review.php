@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Align\Ai\Compliance;
 
+use Align\Ai\AiException;
 use Align\Ai\Documents\Documents as Uploads;
 use Align\Ai\Read\Eml;
 use Align\Ai\Read\Reader;
@@ -65,15 +66,32 @@ final class Review
     public static function documents(int $clientId): array
     {
         $out = [];
-        foreach (DB::all("SELECT id, title, category, kind, file_type, file_size, review_due, CHAR_LENGTH(COALESCE(published_html, body_html)) AS len FROM documents
+        foreach (DB::all("SELECT id, title, category, kind, file_type, file_size, file_name, pages, review_due, CHAR_LENGTH(COALESCE(published_html, body_html)) AS len FROM documents
             WHERE client_id = ? AND status = 'active' ORDER BY title", [$clientId]) as $d) {
             if ($d['kind'] === 'file' && !in_array($d['file_type'], self::READ_TYPES, true)) {
                 continue;
             }
-            $d['tokens'] = $d['kind'] === 'file' ? min(133_000, (int) ceil((int) $d['file_size'] / 4)) : (int) ceil((int) $d['len'] / 4);
+            $d['tokens'] = $d['kind'] !== 'file' ? (int) ceil((int) $d['len'] / 3) : (($n = $d['file_type'] === 'pdf' ? self::pages($d) : 0) ? $n * 3000 : min(133_000, (int) ceil((int) $d['file_size'] / 4))); // 2.59.0 as it's reserved
             $out[] = $d;
         }
         return $out;
+    }
+
+    /** 2.59.0 A PDF document's pages, counted the first time and kept (0: it couldn't be read). $d: id, file_name, pages. */
+    private static function pages(array $d): int
+    {
+        if ($d['pages'] === null) {
+            $n = 0;
+            try {
+                $path = Files::path($d['file_name']);
+                $n = $path ? count((new \Align\Pdf\PdfDoc((string) file_get_contents($path)))->pages()) : 0;
+            } catch (\Throwable) {
+                // an estimate only: reading it says what's wrong
+            }
+            DB::run('UPDATE documents SET pages = ? WHERE id = ?', [min(65_000, $n), $d['id']]);
+            return $n;
+        }
+        return (int) $d['pages'];
     }
 
     /**
@@ -94,15 +112,15 @@ final class Review
     }
 
     /**
-     * Starts a review for $client: checks the picks, stores the uploads, reads everything, asks AI for the facts and
-     * plans the batches. Returns the new review's id. Throws \InvalidArgumentException (a sentence for people) or
+     * Starts a review for $client: checks the picks, stores the uploads and plans the steps; nothing is read yet (2.59.0: job() does
+     * that). $only: check only these controls of the frameworks (after a policy was changed). Returns the new review's id. Throws \InvalidArgumentException (a sentence for people) or
      * Ai\AiException; nothing is kept then.
      *
      * @param list<mixed> $docIds posted document ids (untrusted: only the client's active, readable ones are taken)
      * @param list<mixed> $fwIds posted framework ids (untrusted: only assigned or active ones are taken)
      * @param array $upload the $_FILES entry of the optional uploads (several files)
      */
-    public static function create(array $client, array $docIds, array $fwIds, array $upload): int
+    public static function create(array $client, array $docIds, array $fwIds, array $upload, array $only = []): int
     {
         $cid = (int) $client['id'];
         $offered = array_column(self::frameworks($cid), null, 'id');
@@ -134,24 +152,122 @@ final class Review
         }
         $stored = $hasUpload ? Uploads::store($upload, self::dir()) : [];
         try {
-            [$parts, $sources] = self::read($cid, array_keys($picked), $stored);
-            $facts = Facts::run($parts, (string) $client['name']);
-            foreach ($facts['sources'] as $n => $s) {
-                $sources[$n - 1] = array_merge($sources[$n - 1], $s); // AI's title and last review date
-            }
-            if (count($facts['facts']) >= Facts::MAX_FACTS) { // 2.56.0 never cut without saying so
-                $sources[0]['note'] = trim((string) $sources[0]['note'] . ' AI listed the most facts it can in one review (' . Facts::MAX_FACTS . '), so it may have left some out. Review fewer documents at a time to be sure.');
-            }
-            $groups = self::plan(array_keys($fws));
             $u = Auth::user();
-            return DB::insert('ai_reviews', ['client_id' => $cid, 'frameworks' => self::enc(array_values($fws)), 'sources' => self::enc($sources),
-                'files' => self::enc($stored), 'facts' => self::enc($facts['facts']), 'groups' => self::enc($groups), 'matches' => '{}', 'step' => 0,
+            $names = [...array_map(fn($d) => (string) $docs[$d]['title'], array_keys($picked)), ...array_column($stored, 'name')];
+            return DB::insert('ai_reviews', ['client_id' => $cid, 'status' => 'reading', 'frameworks' => self::enc(array_values($fws)), 'docs' => self::enc(['ids' => array_keys($picked), 'names' => $names, 'only' => array_values(array_map('intval', $only))]), 'sources' => '[]',
+                'files' => self::enc($stored), 'facts' => '[]', 'groups' => self::enc(self::plan(array_keys($fws), $only)), 'matches' => '{}', 'step' => 0,
                 'created_by' => $u['id'] ?? null, 'created_name' => (string) ($u['name'] ?? '')]);
         } catch (\Throwable $e) {
             Uploads::forget($stored, self::dir());
             throw $e;
         }
     }
+
+    /**
+     * 2.59.0 Does review $params['review_id'] in the background (Jobs): reads each document by itself, so a long one can't crowd out the
+     * others, then checks the controls in steps. Each document and step is saved as it's done, so a stopped review goes on from
+     * there. In the page (in_page: nothing runs jobs here) it only reads; the review's page does the steps. $say: tells how far it is.
+     */
+    public static function job(array $client, array $params, callable $say): array
+    {
+        $cid = (int) $client['id'];
+        $r = self::load((int) $params['review_id'], $cid) ?? throw new AiException('That review was deleted.');
+        $url = "/clients/$cid/ai-reviews/{$r['id']}";
+        if ($r['status'] === 'reading') {
+            self::readAll($r, $say);
+            $r = self::load((int) $r['id'], $cid) ?? throw new AiException('That review was deleted.');
+        }
+        while (empty($params['in_page']) && $r['status'] === 'review' && !self::finished($r)) {
+            $say('Checking the controls, step ' . ((int) $r['step'] + 1) . ' of ' . self::total($r));
+            Matching::step($r);
+            $r = self::load((int) $r['id'], $cid) ?? throw new AiException('That review was deleted.');
+        }
+        $n = count(self::rows($r));
+        return ['url' => $url, 'message' => self::finished($r) ? ($n ? "$n suggested " . ($n === 1 ? 'answer' : 'answers') . ' to look over.' : 'AI found nothing about these controls. See what is missing.') : 'AI read the documents.'];
+    }
+
+    /** Reads what review $r (status reading) has left to read, a document at a time, and moves it on to "review". */
+    private static function readAll(array $r, callable $say): void
+    {
+        $units = [...array_map(fn($id) => ['doc' => (int) $id], $r['docs']['ids'] ?? []), ...array_map(fn($i) => ['file' => $i], array_keys($r['files']))];
+        $most = max(20, min(Facts::MAX_FACTS, intdiv(self::FACTS_ALL, max(1, count($units))))); // a fair share each
+        $sources = $r['sources'];
+        $facts = $r['facts'];
+        $doubt = null; // where it stood before a document that failed in a way that may not be the document's fault
+        for ($i = (int) $r['read_n']; $i < count($units); $i++) {
+            $u = $units[$i];
+            $say('Reading ' . ($i + 1) . ' of ' . count($units) . ': ' . mb_substr((string) ($r['docs']['names'][$i] ?? 'document'), 0, 120));
+            $from = count($sources);
+            $name = (string) ($r['docs']['names'][$i] ?? 'Document');
+            $src = [];
+            $got = ['sources' => [], 'facts' => []];
+            $why = null;
+            try {
+                [$parts, $src] = self::read((int) $r['client_id'], isset($u['doc']) ? [$u['doc']] : [], isset($u['file']) ? [$u['file'] => $r['files'][$u['file']]] : []);
+                if (!$parts) {
+                    $why = '"' . $name . '" was left out: it was unpublished, archived or deleted meanwhile.';
+                } elseif (array_filter($parts, fn($p) => trim((string) $p['text']) !== '' || $p['bytes'] !== null)) {
+                    $got = Facts::run($parts, (string) $r['client_name'], $most);
+                }
+            } catch (AiException | \InvalidArgumentException $e) {
+                // About this document only: with others to read it's noted and the rest goes on. The limit, a wrong key, a busy provider
+                // or somebody pressing Stop isn't, and ends it here (what was read is kept).
+                if (count($units) === 1 || ($e instanceof AiException && !$e->material)) {
+                    throw $e;
+                }
+                if ($e instanceof AiException && $e->doubt) {
+                    if ($doubt) { // two in a row: the model or the account, most likely. Stop paying, and go on from the first of them
+                        DB::run("UPDATE ai_reviews SET sources = ?, read_n = ? WHERE id = ? AND status = 'reading'", [self::enc($doubt[0]), $doubt[1], $r['id']]);
+                        throw $e;
+                    }
+                    $doubt = [$sources, $i];
+                }
+                $why = str_starts_with($e->getMessage(), 'AI found nothing') ? 'AI read "' . $name . '" and found nothing in it about what the client does or requires.' : '"' . $name . '" was left out: ' . $e->getMessage();
+            }
+            if (!isset($e) || !($e instanceof AiException && $e->doubt)) {
+                $doubt = null;
+            }
+            unset($e);
+            if (!$src) {
+                $src = [['n' => 1, 'kind' => 'document', 'document_id' => null, 'file' => null, 'part' => null, 'name' => $name, 'type' => 'page', 'title' => null, 'last_reviewed' => null, 'note' => null]];
+            }
+            if ($why !== null) {
+                $src[0]['note'] = trim((string) $src[0]['note'] . ' ' . $why);
+            }
+            foreach ($src as $k => $s) {
+                $sources[] = ['n' => $from + $k + 1] + ($got['sources'][$k + 1] ?? []) + $s;
+            }
+            if (count($got['facts']) >= $most) { // 2.56.0 never cut without saying so
+                $sources[$from]['note'] = trim((string) $sources[$from]['note'] . ' AI listed the most it can from "' . $sources[$from]['name'] . "\" ($most facts), so it may have left some out. Review it on its own to be sure.");
+            }
+            foreach ($got['facts'] as $f) {
+                $facts[] = ['id' => count($facts) + 1, 'source' => $from + (int) $f['source']] + $f;
+            }
+            if (!DB::run("UPDATE ai_reviews SET sources = ?, facts = ?, read_n = ? WHERE id = ? AND status = 'reading'", [self::enc($sources), self::enc($facts), $i + 1, $r['id']])->rowCount()) {
+                throw new AiException('That review was discarded.');
+            }
+        }
+        if (!$facts) {
+            // Try again reads them all once more; what was left out says why
+            DB::run("UPDATE ai_reviews SET sources = '[]', read_n = 0 WHERE id = ? AND status = 'reading'", [$r['id']]);
+            $out = array_filter(array_map(fn($s) => (string) ($s['note'] ?? ''), $sources), fn($n) => str_contains($n, 'was left out: '));
+            throw new \InvalidArgumentException('AI found nothing in ' . (count($units) === 1 ? 'that document' : 'those documents') . ' about what the client does or requires, so there is nothing to review.' . ($out ? ' ' . implode(' ', $out) : ''));
+        }
+        DB::run("UPDATE ai_reviews SET status = 'review' WHERE id = ? AND status = 'reading'", [$r['id']]);
+    }
+
+    /** Nothing is kept of a review that couldn't be read in the page: its row and uploads go (Jobs). */
+    public static function dropJob(int $clientId, array $params): void
+    {
+        $r = self::load((int) ($params['review_id'] ?? 0), $clientId);
+        if ($r && $r['status'] === 'reading' && (int) $r['read_n'] === 0) { // (what was read is paid for: kept)
+            Uploads::forget($r['files'], self::dir());
+            DB::run("DELETE FROM ai_reviews WHERE id = ? AND status = 'reading'", [$r['id']]);
+        }
+    }
+
+    /** 2.59.0 The most facts one review takes, all documents together (every step sends them again). */
+    private const FACTS_ALL = 400;
 
     /**
      * Reads the picked client documents and the stored uploads into Reader parts, with a source for each part (the
@@ -208,17 +324,18 @@ final class Review
     /**
      * The batch plan for frameworks $fwIds: one group per control (2.56.0; before, controls with the same tags shared the
      * first one's answer), in framework and checklist order. Each: id (g1, g2…), controls (its id), ref, title and
-     * guidance (cut to 300 characters) to show AI, and policy: whether a written document can be the proof (policyOk).
+     * guidance (cut to 300 characters) to show AI, and policy: whether a written document can be the proof (policyOk). $only: just these controls.
      */
-    public static function plan(array $fwIds): array
+    public static function plan(array $fwIds, array $only = []): array
     {
         if (!$fwIds) {
             return [];
         }
         $ids = array_map('intval', $fwIds);
         $in = implode(',', $ids);
+        $only = $only ? ' AND id IN (' . implode(',', array_map('intval', $only)) . ')' : '';
         $groups = [];
-        foreach (DB::all("SELECT id, framework_id, ref, title, guidance, tags FROM compliance_controls WHERE framework_id IN ($in)
+        foreach (DB::all("SELECT id, framework_id, ref, title, guidance, tags FROM compliance_controls WHERE framework_id IN ($in)$only
             ORDER BY FIELD(framework_id, $in), sort, id") as $c) {
             $groups[] = ['id' => 'g' . (count($groups) + 1), 'controls' => [(int) $c['id']], 'ref' => (string) $c['ref'], 'title' => (string) $c['title'],
                 'guidance' => mb_substr(trim(preg_replace('/\s+/', ' ', (string) $c['guidance']) ?? ''), 0, 300), 'policy' => self::policyOk((string) $c['tags'], (string) $c['ref'])];
@@ -261,7 +378,7 @@ final class Review
         if (!$r) {
             return null;
         }
-        foreach (['frameworks', 'sources', 'files', 'facts', 'groups', 'matches'] as $k) {
+        foreach (['frameworks', 'sources', 'files', 'facts', 'groups', 'matches', 'docs'] as $k) {
             $r[$k] = is_string($r[$k]) ? (json_decode($r[$k], true) ?: []) : [];
         }
         return $r;
@@ -270,14 +387,20 @@ final class Review
     /** A client's reviews still waiting, newest first. */
     public static function waiting(int $clientId): array
     {
-        return DB::all("SELECT id, created_name, created_at, sources, frameworks FROM ai_reviews WHERE client_id = ? AND status = 'review' ORDER BY id DESC LIMIT 20", [$clientId]);
+        return DB::all("SELECT id, status, created_name, created_at, sources, docs, frameworks FROM ai_reviews WHERE client_id = ? AND status IN ('review','reading') ORDER BY id DESC LIMIT 20", [$clientId]);
+    }
+
+    /** 2.59.0 A client's applied reviews, newest first. */
+    public static function past(int $clientId, int $limit = 20): array
+    {
+        return DB::all("SELECT id, created_name, done_at, sources, docs, frameworks FROM ai_reviews WHERE client_id = ? AND status = 'applied' ORDER BY id DESC LIMIT " . max(1, $limit), [$clientId]);
     }
 
     /** Discards a waiting review, clears its facts (2.30.0) and deletes its uploads. False when it wasn't waiting (applied or discarded meanwhile). */
     public static function discard(array $review): bool
     {
         // 2.30.0 the facts AI read are cleared straight away: a discarded review is never used again
-        $n = DB::run("UPDATE ai_reviews SET status = 'discarded', facts = '[]', done_by = ?, done_at = NOW() WHERE id = ? AND status = 'review'", [Auth::id(), $review['id']])->rowCount();
+        $n = DB::run("UPDATE ai_reviews SET status = 'discarded', facts = '[]', done_by = ?, done_at = NOW() WHERE id = ? AND status IN ('review','reading')", [Auth::id(), $review['id']])->rowCount();
         if ($n) {
             Uploads::forget($review['files'], self::dir());
         }
@@ -292,8 +415,8 @@ final class Review
      */
     public static function cleanup(): void
     {
-        foreach (DB::all("SELECT id, files FROM ai_reviews WHERE status = 'review' AND created_at < NOW() - INTERVAL " . self::KEEP_DAYS . ' DAY') as $r) {
-            DB::run("UPDATE ai_reviews SET status = 'discarded', facts = '[]', done_at = NOW(), summary = 'Discarded after " . self::KEEP_DAYS . " days without a review.' WHERE id = ? AND status = 'review'", [$r['id']]);
+        foreach (DB::all("SELECT id, files FROM ai_reviews WHERE status IN ('review','reading') AND created_at < NOW() - INTERVAL " . self::KEEP_DAYS . ' DAY') as $r) {
+            DB::run("UPDATE ai_reviews SET status = 'discarded', facts = '[]', done_at = NOW(), summary = 'Discarded after " . self::KEEP_DAYS . " days without a review.' WHERE id = ? AND status IN ('review','reading')", [$r['id']]);
             Uploads::forget(json_decode((string) $r['files'], true) ?: [], self::dir());
         }
         // 2.30.0 retention: an applied review keeps its facts FACTS_DAYS days (for drafting), then they are cleared
@@ -305,7 +428,7 @@ final class Review
             return;
         }
         $keep = [];
-        foreach (DB::all("SELECT files FROM ai_reviews WHERE status = 'review'") as $r) {
+        foreach (DB::all("SELECT files FROM ai_reviews WHERE status IN ('review','reading')") as $r) {
             foreach (json_decode((string) $r['files'], true) ?: [] as $f) {
                 $keep[(string) ($f['stored'] ?? '')] = true;
             }
@@ -396,6 +519,7 @@ final class Review
     {
         $assigned = array_flip(array_map('intval', array_column(DB::all('SELECT framework_id FROM client_frameworks WHERE client_id = ?', [$review['client_id']]), 'framework_id')));
         $found = array_flip(array_column(self::rows($review), 'control_id'));
+        $only = array_flip($review['docs']['only'] ?? []); // 2.59.0 a check of some controls says nothing about the others
         $out = [];
         foreach ($review['frameworks'] as $f) {
             if (!isset($assigned[(int) $f['id']])) {
@@ -404,7 +528,7 @@ final class Review
             $out[(int) $f['id']] = [];
             foreach (DB::all("SELECT c.id, c.ref, c.title FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
                 WHERE c.framework_id = ? AND COALESCE(s.status, '') NOT IN ('met', 'na') ORDER BY c.sort, c.id", [$review['client_id'], $f['id']]) as $c) {
-                if (!isset($found[(int) $c['id']])) {
+                if (!isset($found[(int) $c['id']]) && (!$only || isset($only[(int) $c['id']]))) {
                     $out[(int) $f['id']][] = $c;
                 }
             }

@@ -17,6 +17,14 @@ More in [Screenshots](docs/SCREENSHOTS.md): clients, the roadmap, the budget, se
 
 ## What's new
 
+- **Better AI (2.59.0):** AI works in the background, a finding leads to its fix, and Align's requests suit today's models.
+  - **In the background:** reading, checking, drafting and updating start within seconds, and you can leave the page. The **AI** button at the top shows what's running and what's done, with **Stop** and **Try again**; what waits for you goes on **To do**. A restart goes on where it was, and what you ticked and uploaded is kept.
+  - **From a finding to a fix:** after **Apply** you stay on the review, which shows what's next. Each gap, Not met or Partial has **Fix it**: write or update the policy that covers it, add it to the roadmap, or add a task. After you publish, **Check these controls again** looks only at the ones the document covers.
+  - **Easier to check:** filters, a status you can change in the row, **Undo this review**, and earlier reviews in a list. **Update with AI** opens on what really changed, word by word, and keeps links and formatting; any saved text of a document can be compared. Each document is read by itself, so a long one can't crowd out the others.
+  - **Fewer cut-off answers:** room to think and a set thinking level for each job, answers read as they're written instead of a 3-minute limit, one more try with more room, and an exact format where the model supports it. A busy provider is tried again by itself, and a declined, too large or too long request says so.
+  - **Setup:** **Load models** lists the models your key can use, the test checks a real answer, and Ollama has a setting for how much it can read (a document that doesn't fit is refused, not read in part). **Your provider, model and limit don't change.**
+  - **Costs and privacy:** a request that failed after the provider may have charged for it now counts toward the monthly limit, and **What AI is sent** is on every AI page before the button. Reading each document by itself and more room to think can use more tokens; the estimate is shown first.
+  - A business review's AI summary shows its date, and is off by default once it's older than the last review or 90 days.
 - **Simpler documents (2.58.0):** one way to start a document, one next step until it's signed, and a page that shows what every client's documents still need.
   - **Add document** asks one question: from a template, an uploaded file or a blank page. Each missing required document has one **Start** button. If the client already has it, Align says so and offers to open it. A document that's already there, or the client's own signed PDF, can count as a required one, whatever it's called.
   - **One main button** at the top of a document is always the next thing to do: fill the blanks, publish, send for signature, countersign or mark reviewed. The side has three tabs: **To finish**, **Sign & share** and **Info**. On a phone, a button shows how many blanks are left and opens them.
@@ -385,7 +393,7 @@ Either one makes a safety copy, installs the newest release signed with the MSP 
 | Health check | `sudo align check` |
 | Send queued email / due digests now | `sudo align mail:run --force` (runs every minute on its own) |
 | Test email (any email connection) | `sudo align mail:test --to=you@example.com` |
-| Sync timer status / logs | `systemctl list-timers 'msp-align*'` · `journalctl -u msp-align-sync` · `journalctl -u msp-align-psa` · `journalctl -u msp-align-mail` |
+| Sync timer status / logs | `systemctl list-timers 'msp-align*'` · `journalctl -u msp-align-sync` · `journalctl -u msp-align-ai` · `journalctl -u msp-align-psa` · `journalctl -u msp-align-mail` |
 | App errors | `/var/log/apache2/msp-align-error.log` |
 | Download a backup | Settings → Updates & backups → Download backup (not kept on the server) |
 | Restore a backup | Settings → Updates & backups → Restore, or `sudo msp-align-restore FILE [--db-only\|--uploads-only]` |

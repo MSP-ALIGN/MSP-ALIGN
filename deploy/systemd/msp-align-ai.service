@@ -1,0 +1,20 @@
+[Unit]
+Description=MSP Align - AI work in the background
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+ExecStart=/usr/bin/php /opt/msp-align/bin/align ai:run
+TimeoutStartSec=4h
+Nice=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+# the uploaded files wait in the data folder until a review is done with them
+ProtectSystem=full
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

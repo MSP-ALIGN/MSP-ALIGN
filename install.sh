@@ -922,7 +922,7 @@ if [[ -f /etc/systemd/system/mountaineer-align-backup.timer ]]; then
 fi
 install -m 644 "$APP_DIR"/deploy/systemd/*.service "$APP_DIR"/deploy/systemd/*.timer "$APP_DIR"/deploy/systemd/*.path /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable -q --now msp-align-sync.timer msp-align-psa.timer msp-align-mail.timer \
+systemctl enable -q --now msp-align-sync.timer msp-align-psa.timer msp-align-mail.timer msp-align-ai.timer \
   msp-align-nightly.timer msp-align-update-check.timer msp-align-agent.path
 # First update check, in the background (waits for a running update to finish first)
 systemctl start --no-block msp-align-update-check.service 2>/dev/null || true

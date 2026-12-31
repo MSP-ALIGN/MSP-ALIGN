@@ -16,6 +16,7 @@ $canRestore = !$isFile ? $doc['kind'] !== 'file' : $doc['kind'] === 'file' && $v
   </div>
   <div class="btn-group btn-group-sm">
     <a class="btn btn-default" href="/documents/<?= (int) $doc['id'] ?>"><i class="fas fa-arrow-left me-1"></i>Back to current</a>
+    <?php if (!$isFile && $doc['kind'] !== 'file'): /* 2.59.0 */ ?><a class="btn btn-default" href="/documents/<?= (int) $doc['id'] ?>/compare?from=<?= (int) $v['id'] ?>"><i class="fas fa-code-compare me-1"></i>What changed since</a><?php endif; ?>
     <?php if (Auth::can('tech') && $canRestore): ?>
       <form method="post" action="/documents/<?= (int) $doc['id'] ?>/versions/<?= (int) $v['id'] ?>/restore" class="d-inline"><?= csrf_field() ?>
         <button class="btn btn-primary btn-sm rounded-0" data-confirm="<?= $isFile || $doc['status'] === 'draft' ? 'Replace the current document with this version? The current content is kept in the history.' : 'Put this text back into the draft? The current draft is kept in the history, and nothing the client sees changes until you publish.' ?>"><i class="fas fa-rotate-left me-1"></i>Restore this version</button></form>

@@ -31,10 +31,11 @@ final class Apply
 {
     /**
      * Applies the ticked row ids of review $review (Review::load, every batch finished). $keepFiles: keep the
-     * uploaded PDF, Word, Excel and CSV files as client documents (and link them as evidence). Returns lines for
+     * uploaded PDF, Word, Excel and CSV files as client documents (and link them as evidence). $status (2.59.0): row id => the status a
+     * person chose instead of AI's (untrusted: only real ones count). Returns lines for
      * people describing what happened, or null when the review was already applied or discarded.
      */
-    public static function run(array $review, array $ticked, bool $keepFiles): ?array
+    public static function run(array $review, array $ticked, bool $keepFiles, array $status = []): ?array
     {
         $cid = (int) $review['client_id'];
         if (!DB::run("UPDATE ai_reviews SET status = 'applied', done_by = ?, done_at = NOW() WHERE id = ? AND status = 'review'", [Auth::id(), $review['id']])->rowCount()) {
@@ -43,8 +44,17 @@ final class Apply
         $client = DB::one('SELECT id, name FROM clients WHERE id = ?', [$cid]);
         $ticked = array_flip(array_filter($ticked, 'is_string'));
         $rows = array_values(array_filter(Review::rows($review), fn($r) => isset($ticked[$r['id']])));
+        foreach ($rows as &$r) {
+            $s = $status[$r['id']] ?? null;
+            if (is_string($s) && in_array($s, ['met', 'partial', 'not_met', 'na'], true) && $s !== $r['status']) {
+                $r['reason'] = 'AI suggested ' . Compliance::STATUSES[$r['status']][0] . '; ' . (Auth::user()['name'] ?? 'a person') . ' chose ' . Compliance::STATUSES[$s][0] . '. ' . $r['reason'];
+                $r['status'] = $s;
+            }
+        }
+        unset($r);
         $out = [];
         $applied = 0;
+        $made = []; // control => its entry in the history, for undo()
         // Each change on its own: one that fails is reported and the rest still go ahead
         $try = function (callable $fn, string $what) use (&$out): mixed {
             try {
@@ -94,7 +104,10 @@ final class Apply
                 $n = 0;
                 foreach ($list as $r) {
                     $done = $try(fn() => self::one($cid, $r, $review, $kept, $clientDocs, $date), 'Saving ' . trim($r['ref'] . ' ' . $r['title']));
-                    $n += $done ? 1 : 0;
+                    $n += $done !== null && $done !== false ? 1 : 0;
+                    if (is_int($done) && $done > 0) {
+                        $made[$r['control_id']] = $done;
+                    }
                 }
                 $applied += $n;
                 Audit::log('compliance.save', "{$client['name']} / {$fw['name']}: $n control(s) (from AI review)");
@@ -103,7 +116,7 @@ final class Apply
         } finally {
             Uploads::forget($review['files'], Review::dir());
             $out = array_values(array_filter($out));
-            DB::update('ai_reviews', ['summary' => mb_substr(implode("\n", $out ?: ['Nothing was ticked, so nothing changed.']), 0, 60000)], ['id' => $review['id']]);
+            DB::update('ai_reviews', ['summary' => mb_substr(implode("\n", $out ?: ['Nothing was ticked, so nothing changed.']), 0, 60000), 'applied' => json_encode($made ?: new \stdClass())], ['id' => $review['id']]);
             Audit::log('ai.compliance_apply', $client['name'] . ': review #' . $review['id'] . " — $applied answer" . ($applied === 1 ? '' : 's') . ' applied');
         }
         return $out ?: ['Nothing was ticked, so nothing changed.'];
@@ -112,9 +125,10 @@ final class Apply
     /**
      * Saves one row's answer (an upsert, as the checklist saves): the status, the note added under the existing notes,
      * the quotes as evidence (added under existing evidence), and the source document when it is the client's.
-     * $kept: source number => document id of uploads kept just now. Returns true.
+     * $kept: source number => document id of uploads kept just now. Returns the
+     * history entry (0: nothing changed), or false.
      */
-    private static function one(int $cid, array $r, array $review, array $kept, array $clientDocs, string $date): bool
+    private static function one(int $cid, array $r, array $review, array $kept, array $clientDocs, string $date): int|false
     {
         if (!isset(Compliance::STATUSES[$r['status']])) {
             return false;
@@ -133,7 +147,7 @@ final class Apply
         }
         $src = $review['sources'][$r['source'] - 1] ?? [];
         $doc = ($src['kind'] ?? '') === 'document' ? (int) $src['document_id'] : (int) ($kept[$r['source']] ?? 0);
-        \Align\Compliance\Answers::write($cid, (int) $r['control_id'], [
+        $entry = \Align\Compliance\Answers::write($cid, (int) $r['control_id'], [
             'status' => $r['status'],
             'notes' => self::join($notes, "\n\n", $note, 5000),
             'evidence' => self::join($evidence, "\n", implode("\n", array_unique($quotes)), 2000) ?: null,
@@ -141,7 +155,37 @@ final class Apply
         if (isset($clientDocs[$doc]) && !empty($old['document_id']) && (int) $old['document_id'] !== $doc) {
             \Align\Compliance\Proofs::add($cid, (int) $r['control_id'], $doc, source: 'ai'); // 2.57.0 beside the proof that was there
         }
-        return true;
+        return (int) $entry;
+    }
+
+    /**
+     * 2.59.0 Takes the answers applied review $review saved back to what they were. One somebody changed since is left alone.
+     * Returns [how many were undone, how many had changed, how many couldn't be put back (Undo can be tried again for those)]. Proof added beside earlier proof, kept files and an added framework stay.
+     */
+    public static function undo(array $review): array
+    {
+        $made = json_decode((string) ($review['applied'] ?? ''), true) ?: [];
+        // Claimed first, so pressing it twice undoes once
+        if ($review['status'] !== 'applied' || !$made || !DB::run("UPDATE ai_reviews SET applied = NULL WHERE id = ? AND applied IS NOT NULL", [$review['id']])->rowCount()) {
+            return [0, 0, 0];
+        }
+        $n = 0;
+        $failed = [];
+        foreach ($made as $control => $entry) {
+            try {
+                $n += \Align\Compliance\Answers::undo((int) $review['client_id'], (int) $control, (int) $entry) ? 1 : 0;
+            } catch (\Throwable $e) {
+                error_log('[msp-align] undoing AI review ' . $review['id'] . ': ' . $e->getMessage());
+                $failed[$control] = $entry;
+            }
+        }
+        if ($failed) { // these can be tried again
+            DB::run('UPDATE ai_reviews SET applied = ? WHERE id = ?', [json_encode($failed), $review['id']]);
+        }
+        $left = count($made) - $n - count($failed);
+        DB::run("UPDATE ai_reviews SET summary = CONCAT(COALESCE(summary, ''), ?) WHERE id = ?", ["\nUndone: $n " . ($n === 1 ? 'answer is' : 'answers are') . ' back to what ' . ($n === 1 ? 'it was' : 'they were') . ($left ? "; $left changed since, so left alone" : '') . ($failed ? '; ' . count($failed) . ' couldn\'t be put back, so Undo is still there' : '') . '.', $review['id']]);
+        Audit::log('ai.compliance_undo', $review['client_name'] . ': review #' . $review['id'] . " — $n undone, $left left");
+        return [$n, $left, count($failed)];
     }
 
     /**

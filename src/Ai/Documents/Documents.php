@@ -42,17 +42,33 @@ final class Documents
     }
 
     /**
-     * Checks and stores the posted files ($_FILES entry with multiple files), reads them and asks AI. Returns the new
-     * review's id. Throws \InvalidArgumentException (a sentence for people) or Ai\AiException; nothing is kept then.
+     * Checks and stores the posted files ($_FILES entry with multiple files) and makes the review, not read yet (2.59.0: job() reads
+     * it). Returns its id. Throws \InvalidArgumentException (a sentence for people); nothing is kept then.
      */
     public static function create(array $client, array $upload): int
     {
         $stored = self::store($upload);
         try {
+            $u = Auth::user();
+            return DB::insert('ai_documents', ['client_id' => (int) $client['id'], 'status' => 'reading', 'files' => json_encode($stored, JSON_UNESCAPED_UNICODE), 'result' => '{}',
+                'created_by' => $u['id'] ?? null, 'created_name' => (string) ($u['name'] ?? '')]);
+        } catch (\Throwable $e) {
+            self::forget($stored);
+            throw $e;
+        }
+    }
+
+    /** 2.59.0 Reads the files of $params['doc_id'] with AI, in the background (Jobs), and makes it ready to look over. */
+    public static function job(array $client, array $params, callable $say): array
+    {
+        $d = self::load((int) $params['doc_id'], (int) $client['id']) ?? throw new \Align\Ai\AiException('That was deleted.');
+        if ($d['status'] === 'reading') {
+            $say('Reading ' . (count($d['files']) === 1 ? $d['files'][0]['name'] : count($d['files']) . ' files'));
             $parts = [];
             $notes = [];
-            foreach ($stored as $f) {
-                foreach (Reader::read(self::dir() . '/' . $f['stored'], $f['name']) as $p) {
+            foreach ($d['files'] as $f) {
+                $path = self::path((string) $f['stored']) ?? throw new \InvalidArgumentException('An uploaded file is missing. Upload it again.');
+                foreach (Reader::read($path, $f['name']) as $p) {
                     $parts[] = $p;
                     if ($p['note'] !== null) {
                         $notes[] = $p['note'];
@@ -61,15 +77,21 @@ final class Documents
             }
             $result = Extract::run($parts, (string) $client['name']);
             if (!$result['vendors'] && !$result['lines']) {
-                throw new \InvalidArgumentException('AI found no vendor or products in ' . (count($stored) === 1 ? 'that file' : 'those files') . ', so there is nothing to review.');
+                throw new \InvalidArgumentException('AI found no vendor or products in ' . (count($d['files']) === 1 ? 'that file' : 'those files') . ', so there is nothing to review.');
             }
-            $u = Auth::user();
-            return DB::insert('ai_documents', ['client_id' => (int) $client['id'], 'files' => json_encode($stored, JSON_UNESCAPED_UNICODE),
-                'result' => json_encode($result, JSON_UNESCAPED_UNICODE), 'notes' => $notes ? json_encode(array_values(array_unique($notes)), JSON_UNESCAPED_UNICODE) : null,
-                'created_by' => $u['id'] ?? null, 'created_name' => (string) ($u['name'] ?? '')]);
-        } catch (\Throwable $e) {
-            self::forget($stored);
-            throw $e;
+            DB::run("UPDATE ai_documents SET status = 'review', result = ?, notes = ? WHERE id = ? AND status = 'reading'", [json_encode($result, JSON_UNESCAPED_UNICODE),
+                $notes ? json_encode(array_values(array_unique($notes)), JSON_UNESCAPED_UNICODE) : null, $d['id']]);
+        }
+        return ['url' => "/clients/{$client['id']}/ai-documents/{$d['id']}?from=" . (($params['from'] ?? '') === 'vendors' ? 'vendors' : 'licenses'), 'message' => 'Ready to look over.'];
+    }
+
+    /** Nothing is kept of a document that couldn't be read in the page (Jobs). */
+    public static function dropJob(int $clientId, array $params): void
+    {
+        $d = self::load((int) ($params['doc_id'] ?? 0), $clientId);
+        if ($d && $d['status'] === 'reading') {
+            self::forget($d['files']);
+            DB::run("DELETE FROM ai_documents WHERE id = ? AND status = 'reading'", [$d['id']]);
         }
     }
 
@@ -177,13 +199,13 @@ final class Documents
     /** A client's reviews still waiting, newest first. */
     public static function waiting(int $clientId): array
     {
-        return DB::all("SELECT id, created_name, created_at, files FROM ai_documents WHERE client_id = ? AND status = 'review' ORDER BY id DESC LIMIT 20", [$clientId]);
+        return DB::all("SELECT id, status, created_name, created_at, files FROM ai_documents WHERE client_id = ? AND status IN ('review','reading') ORDER BY id DESC LIMIT 20", [$clientId]);
     }
 
     /** Discards a waiting review and deletes its files. False when it wasn't waiting (applied or discarded meanwhile). */
     public static function discard(array $doc): bool
     {
-        $n = DB::run("UPDATE ai_documents SET status = 'discarded', done_by = ?, done_at = NOW() WHERE id = ? AND status = 'review'", [Auth::id(), $doc['id']])->rowCount();
+        $n = DB::run("UPDATE ai_documents SET status = 'discarded', done_by = ?, done_at = NOW() WHERE id = ? AND status IN ('review','reading')", [Auth::id(), $doc['id']])->rowCount();
         if ($n) {
             self::forget($doc['files']);
         }
@@ -196,15 +218,15 @@ final class Documents
      */
     public static function cleanup(): void
     {
-        foreach (DB::all("SELECT id, files FROM ai_documents WHERE status = 'review' AND created_at < NOW() - INTERVAL " . self::KEEP_DAYS . ' DAY') as $r) {
-            DB::run("UPDATE ai_documents SET status = 'discarded', done_at = NOW(), summary = 'Discarded after " . self::KEEP_DAYS . " days without a review.' WHERE id = ? AND status = 'review'", [$r['id']]);
+        foreach (DB::all("SELECT id, files FROM ai_documents WHERE status IN ('review','reading') AND created_at < NOW() - INTERVAL " . self::KEEP_DAYS . ' DAY') as $r) {
+            DB::run("UPDATE ai_documents SET status = 'discarded', done_at = NOW(), summary = 'Discarded after " . self::KEEP_DAYS . " days without a review.' WHERE id = ? AND status IN ('review','reading')", [$r['id']]);
             self::forget(json_decode((string) $r['files'], true) ?: []);
         }
         if (!is_dir(self::dir())) {
             return;
         }
         $keep = [];
-        foreach (DB::all("SELECT files FROM ai_documents WHERE status = 'review'") as $r) {
+        foreach (DB::all("SELECT files FROM ai_documents WHERE status IN ('review','reading')") as $r) {
             foreach (json_decode((string) $r['files'], true) ?: [] as $f) {
                 $keep[(string) ($f['stored'] ?? '')] = true;
             }

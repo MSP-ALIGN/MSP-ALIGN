@@ -71,7 +71,7 @@ try:
     ok("Connected to Claude (Anthropic) (claude-sonnet-5-5)" in flash(r.text) and "15 tokens" in flash(r.text), "Test works before switching on: " + flash(r.text)[:120])
     c = calls()[-1]
     ok(c["path"] == "/v1/messages" and c["auth"] == "x-api-key" and c["key"] == "key-claude" and c["version"] == "2023-06-01"
-       and c["body"]["model"] == "claude-sonnet-5-5" and c["body"]["max_tokens"] == 16 and c["body"]["system"] and c["body"]["messages"][0]["role"] == "user",
+       and c["body"]["model"] == "claude-sonnet-5-5" and c["body"]["max_tokens"] == 4500 and c["body"]["stream"] and c["body"]["output_config"]["effort"] == "low" and c["body"]["output_config"]["format"]["type"] == "json_schema" and c["body"]["system"] and c["body"]["messages"][0]["role"] == "user",
        "Claude: Messages API, x-api-key and anthropic-version, model, max_tokens, system")
     u = usage()
     ok(len(u) == 1 and u[0]["status"] == "ok" and u[0]["feature"] == "test" and u[0]["input_tokens"] == 12 and u[0]["output_tokens"] == 3 and u[0]["user_name"] == "Alex Admin"
@@ -80,7 +80,7 @@ try:
     t = page()
     ok("On" in t and "Claude (Anthropic), claude-sonnet-5-5" in t and "Alex Admin" in t and "Connection test" in t and "15 of 1,000,000 tokens" in t, "switched on; the usage shows the test")
     r = json.loads(ask())
-    ok(r.get("text") == "OK" and r["input"] == 12 and r["output"] == 3, "now AI answers in Align: " + str(r))
+    ok("OK" in (r.get("text") or "") and r["input"] == 12 and r["output"] == 3, "now AI answers in Align: " + str(r))
 
     # ======== the key stays with its provider
     for prov, auth, path in [("openai", "authorization", "/v1/chat/completions"), ("grok", "authorization", "/v1/chat/completions"), ("gemini", "x-goog-api-key", None)]:
@@ -93,11 +93,11 @@ try:
         c = calls()[-1]
         ok("Connected to" in flash(r.text) and c["provider"] == prov and c["auth"] == auth and c["key"] == f"key-{prov}", f"{prov}: its own key in its own header: " + flash(r.text)[:80])
         if prov == "openai":
-            ok(c["path"] == path and c["body"]["max_completion_tokens"] == 16 and c["body"]["messages"][0]["role"] == "system", "OpenAI: Chat Completions with max_completion_tokens")
+            ok(c["path"] == path and c["body"]["max_completion_tokens"] == 4500 and c["body"]["reasoning_effort"] == "low" and c["body"]["response_format"]["json_schema"]["strict"] and c["body"]["messages"][0]["role"] == "system", "OpenAI: Chat Completions with max_completion_tokens")
         elif prov == "grok":
-            ok(c["path"] == path and c["body"]["max_tokens"] == 16, "Grok: xAI's Chat Completions with max_tokens")
+            ok(c["path"] == path and c["body"]["max_tokens"] == 4500 and c["body"]["stream_options"]["include_usage"], "Grok: xAI's Chat Completions with max_tokens")
         else:
-            ok(c["path"] == "/v1beta/models/gemini-model-x:generateContent" and c["body"]["generationConfig"]["maxOutputTokens"] == 16 and c["body"]["systemInstruction"]["parts"][0]["text"],
+            ok(c["path"] == "/v1beta/models/gemini-model-x:streamGenerateContent" and c["body"]["generationConfig"]["maxOutputTokens"] == 4500 and c["body"]["generationConfig"]["thinkingConfig"] and c["body"]["generationConfig"]["responseJsonSchema"] and c["body"]["systemInstruction"]["parts"][0]["text"],
                "Gemini: generateContent with the model in the path, the key in a header (not the address)")
     mock(output=3)
     # Ollama: an address; the saved Gemini key isn't sent there
@@ -108,8 +108,8 @@ try:
     setting("ai_api_base", M + "/ai")
     r = test()
     c = calls()[-1]
-    ok("Connected to Ollama (self-hosted)" in flash(r.text) and c["provider"] == "ollama" and c["key"] == "" and c["body"]["stream"] is False and c["body"]["options"]["num_predict"] == 16,
-       "Ollama: /api/chat, not streamed, no key sent: " + flash(r.text)[:80])
+    ok("Connected to Ollama (self-hosted)" in flash(r.text) and c["provider"] == "ollama" and c["key"] == "" and c["body"]["stream"] is True and c["body"]["options"]["num_predict"] == 4500,
+       "Ollama: /api/chat, no key sent: " + flash(r.text)[:80])
 
     # ======== plain http:// to Ollama on a private network only (a real install's rules)
     def chk(url, private=True):
@@ -124,7 +124,7 @@ try:
     # a real request over http:// to Ollama on this machine (loopback, allowed by allow_local_integrations here)
     setting("ai_provider", "ollama"); setting("ai_model", "llama-local"); setting("ai_ollama_url", M + "/ai/ollama"); q("delete from settings where name in ('ai_api_key', 'ai_api_key_for')")
     r = json.loads(php("try { echo json_encode(Align\\Ai\\Ai::ask('test', 'sys', 'hello', 16, true)); } catch (Align\\Ai\\AiException $e) { echo json_encode(['error' => $e->getMessage()]); }", NENV).stdout)
-    ok(r.get("text") == "OK" and calls()[-1]["provider"] == "ollama", "Ollama over plain http:// on this machine works: " + str(r)[:80])
+    ok("OK" in (r.get("text") or "") and calls()[-1]["provider"] == "ollama", "Ollama over plain http:// on this machine works: " + str(r)[:80])
     setting("ai_ollama_url", "http://8.8.8.8:11434")
     n = len(calls())
     r = json.loads(php("try { echo json_encode(Align\\Ai\\Ai::ask('test', 'sys', 'hello', 16, true)); } catch (Align\\Ai\\AiException $e) { echo json_encode(['error' => $e->getMessage()]); }", NENV).stdout)
@@ -148,24 +148,24 @@ try:
 
     # ======== the monthly limit: a hard stop for everyone
     q("delete from ai_usage")
-    save(ai_monthly_tokens="1000")
-    q("insert into ai_usage (month, user_name, feature, provider, status, input_tokens, output_tokens, finished_at) values (%s, 'Earlier', 'test', 'claude', 'ok', 700, 90, now())", MONTH)
+    save(ai_monthly_tokens="100000") # (2.59.0: a request reserves room for thinking too)
+    q("insert into ai_usage (month, user_name, feature, provider, status, input_tokens, output_tokens, finished_at) values (%s, 'Earlier', 'test', 'claude', 'ok', 79900, 90, now())", MONTH)
     before = len(mails("AI has used 80% of this month's limit"))
     r = json.loads(ask())
-    ok(r.get("text") == "OK" and used() == 805, "790 + 15 tokens: allowed, now 805 of 1,000: %s, %s" % (r, used()))
+    ok("OK" in (r.get("text") or "") and used() == 80005, "79,990 + 15 tokens: allowed, now 80,005 of 100,000: %s, %s" % (r, used()))
     ok(len(mails("AI has used 80% of this month's limit")) == before + 1, "admins are emailed at 80%")
     json.loads(ask())
     ok(len(mails("AI has used 80% of this month's limit")) == before + 1, "only once a month")
     # a request whose reservation (text / 3 + the most the answer may use) doesn't fit is refused before it's sent
     n = len(calls())
-    r = json.loads(php("try { Align\\Ai\\Ai::ask('test', 'sys', str_repeat('x', 600), 16); } catch (Align\\Ai\\AiException $e) { echo json_encode(['error' => $e->getMessage(), 'limit' => $e->limit]); }").stdout)
-    ok(r["limit"] and "more than the 180 left" in r["error"] and len(calls()) == n, "a request that could go past the limit isn't sent: " + r["error"][:100])
+    r = json.loads(php("try { Align\\Ai\\Ai::ask('test', 'sys', str_repeat('x', 30000), 16); } catch (Align\\Ai\\AiException $e) { echo json_encode(['error' => $e->getMessage(), 'limit' => $e->limit]); }").stdout)
+    ok(r["limit"] and "more than the 19,980 left" in r["error"] and len(calls()) == n, "a request that could go past the limit isn't sent: " + r["error"][:100])
     # a request still running holds its reservation; one that never finished (30+ minutes) doesn't
     q("insert into ai_usage (month, user_name, feature, provider, status, reserved) values (%s, 'Busy', 'test', 'claude', 'pending', 150)", MONTH)
     q("insert into ai_usage (month, user_name, feature, provider, status, reserved, created_at) values (%s, 'Stuck', 'test', 'claude', 'pending', 5000, now() - interval 2 hour)", MONTH)
-    ok(used() == 820 + 150 + 5000, "a running request's reserved tokens count, and so does one that never finished (it may have been billed): %s" % used())
+    ok(used() == 80020 + 150 + 5000, "a running request's reserved tokens count, and so does one that never finished (it may have been billed): %s" % used())
     q("delete from ai_usage where status = 'pending'")
-    q("update ai_usage set input_tokens = 900, output_tokens = 100 where user_name = 'Earlier'")
+    q("update ai_usage set input_tokens = 90000, output_tokens = 10000 where user_name = 'Earlier'")
     before = len(mails("AI has reached this month's limit"))
     r = json.loads(ask())
     ok(r["limit"] and "has been used. AI is off for everyone until the 1st" in r["error"] and len(calls()) == n, "limit used up: AI stops for everyone: " + r["error"][:90])
@@ -173,13 +173,13 @@ try:
     json.loads(ask())
     ok(len(mails("AI has reached this month's limit")) == before + 1, "once")
     r = test()
-    ok("This month's AI limit (1,000 tokens) has been used" in flash(r.text), "the connection test stops too")
+    ok("This month's AI limit (100,000 tokens) has been used" in flash(r.text), "the connection test stops too")
     t = page()
     ok("Limit reached" in t and "bg-danger" in t, "the page shows the limit reached")
     tech_r = tech.get(B + "/")
     ok(tech_r.status_code == 200, "nothing else in Align stops")
-    save(ai_monthly_tokens="5000")
-    ok(json.loads(ask()).get("text") == "OK", "an admin raises the limit: AI works again")
+    save(ai_monthly_tokens="500000")
+    ok("OK" in (json.loads(ask()).get("text") or ""), "an admin raises the limit: AI works again")
     save(ai_monthly_tokens="0")
     before = len(mails("AI has reached this month's limit"))
     r = json.loads(ask())

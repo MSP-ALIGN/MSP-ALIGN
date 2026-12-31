@@ -28,13 +28,15 @@ $hidden = fn() => ($tpl ? '<input type="hidden" name="template" value="' . (int)
       <span class="badge text-bg-light ms-1" data-answered><?= $answered ?> of <?= $total ?> answered</span></h1>
     <div class="card-tools d-flex">
       <?php if ($canEdit && $aiUsable && $answered < $total): /* AI suggests only empty fields; suggestions wait to be confirmed */ ?>
-        <form method="post" action="/clients/<?= $cid ?>/document-answers/suggest" class="me-2"><?= csrf_field() ?><?= $hidden() ?>
-          <button class="btn btn-sm btn-default" data-suggest><i class="fas fa-wand-magic-sparkles me-1"></i>Suggest answers with AI</button></form>
+        <form method="post" action="/clients/<?= $cid ?>/document-answers/suggest" class="me-2" data-ai-upload><?= csrf_field() ?><?= $hidden() ?>
+          <span class="small text-muted d-none me-1" data-ai-wait><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Asking AI…</span>
+          <button class="btn btn-sm btn-default" data-ai-submit data-suggest><i class="fas fa-wand-magic-sparkles me-1"></i>Suggest answers with AI</button></form>
       <?php endif; ?>
       <a class="btn btn-sm btn-default" href="<?= $doc ? '/documents/' . (int) $doc['id'] : "/clients/$cid/documents" ?>"><i class="fas fa-arrow-left me-1"></i><?= $doc ? 'Back to the document' : 'Documents' ?></a>
     </div>
   </div>
   <div class="card-body">
+    <?php if ($canEdit && $aiUsable && $answered < $total): ?><?= \Align\View::fetch('ai_jobs/_sent', ['kind' => 'answers']) ?><?php endif; ?>
     <?php if ($rebuild): ?>
       <p class="mb-2">Answer the questions below, then <b>Save and rebuild</b> rebuilds the draft of “<?= e($rebuild['title']) ?>” from the template “<?= e($tpl['name']) ?>” with these answers. The text before stays in its history (Restore puts it back)<?= $rebuild['status'] === 'active' ? ', and the client sees the published version until you publish' : '' ?>.</p>
     <?php elseif ($tpl): ?>

@@ -1345,3 +1345,22 @@ table[data-panel-list] tr.is-open > * { --bs-table-bg-state: rgba(var(--align-br
   .app-content > .container-fluid:has(> .settings-nav) > h1, .app-content > .container-fluid:has(> .settings-nav) > .alert:has(~ .settings-nav) { grid-column: 1 / -1; } /* the layout's messages; the page's own stay beside the list */
   .app-content > .container-fluid > .settings-nav { grid-column: 1; grid-row: span 60; position: sticky; top: calc(var(--lte-app-header-height, 3.5rem) + .75rem); align-self: start; max-height: calc(100vh - 5.5rem); overflow-y: auto; }
 }
+
+/* 2.59.0 the AI menu */
+.ai-menu { width: min(340px, 92vw); }
+.ai-menu .dropdown-item { white-space: normal; }
+.ai-fix { position: relative; }
+.ai-fix > summary { list-style: none; }
+.ai-fix > summary::-webkit-details-marker { display: none; }
+.ai-fix-menu { max-width: 300px; padding: .25rem 0; margin-top: .25rem; } /* in the flow: a table that scrolls would cut off one that floats */
+.ai-fix-menu .dropdown-item { white-space: normal; font-size: .85rem; padding: .35rem .75rem; }
+.ai-fix-menu .dropdown-item:hover { background: var(--bs-tertiary-bg); }
+/* 2.59.0 What changed in a document */
+.cmp { margin: 0 0 .5rem; }
+.cmp-li { padding-left: 1.25rem; }
+.cmp-changed, .cmp-added, .cmp-removed { border-left: 3px solid var(--bs-info); padding-left: .75rem; }
+.cmp-added { border-color: var(--bs-success); }
+.cmp-removed { border-color: var(--bs-danger); }
+.cmp-gap { font-size: .8rem; color: var(--bs-secondary-color); text-align: center; border-top: 1px dashed var(--bs-border-color); padding-top: .25rem; }
+.cmp-body ins { background: rgba(25, 135, 84, .18); text-decoration: none; border-radius: 2px; }
+.cmp-body del { background: rgba(220, 53, 69, .16); border-radius: 2px; }

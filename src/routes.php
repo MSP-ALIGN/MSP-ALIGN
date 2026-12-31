@@ -86,10 +86,18 @@ $r->post('/clients/{id}/ai-documents', [\Align\Controllers\AiDocumentController:
 $r->get('/clients/{id}/ai-documents/{doc}', [\Align\Controllers\AiDocumentController::class, 'show']);
 $r->post('/clients/{id}/ai-documents/{doc}', [\Align\Controllers\AiDocumentController::class, 'update']);
 // 2.30.0 AI compliance review: the client's documents checked against its frameworks (the step URL is called by the review page)
+$J = \Align\Controllers\AiJobController::class; // 2.59.0 AI work in the background
+$r->get('/ai/jobs', [$J, 'index']);
+$r->get('/ai/jobs/summary', [$J, 'summary']);
+$r->get('/ai/jobs/{id}', [$J, 'show']);
+$r->post('/ai/jobs/{id}', [$J, 'update']);
+$r->get('/ai/jobs/{id}/status', [$J, 'status']);
 $r->get('/clients/{id}/ai-reviews', [\Align\Controllers\AiReviewController::class, 'index']);
 $r->post('/clients/{id}/ai-reviews', [\Align\Controllers\AiReviewController::class, 'start']);
 $r->get('/clients/{id}/ai-reviews/{rid}', [\Align\Controllers\AiReviewController::class, 'show']);
 $r->post('/clients/{id}/ai-reviews/{rid}', [\Align\Controllers\AiReviewController::class, 'update']);
+$r->post('/clients/{id}/ai-reviews/{rid}/fix', [\Align\Controllers\AiReviewController::class, 'fix']); // 2.59.0
+$r->post('/clients/{id}/ai-reviews/recheck', [\Align\Controllers\AiReviewController::class, 'recheck']);
 $r->post('/clients/{id}/ai-reviews/{rid}/step', [\Align\Controllers\AiReviewController::class, 'step']);
 // 2.30.0 AI drafting: a template drafted from a review's facts; a client document updated (always as a new draft)
 $r->post('/clients/{id}/ai-reviews/{rid}/draft', [\Align\Controllers\AiDraftController::class, 'fromReview']);
@@ -315,6 +323,7 @@ $r->post('/documents/{id}/acknowledgments/{rid}/evidence', [$DA, 'evidence']);
 $r->get('/documents/{id}/acknowledgments/{rid}/record', [$DA, 'record']);
 $r->post('/documents/{id}/acknowledgments/{rid}/record', [$DA, 'recordSave']);
 $r->get('/documents/{id}/acknowledgments/{rid}/pdf', [$DA, 'pdf']);
+$r->get('/documents/{id}/compare', [DocumentController::class, 'compare']); // 2.59.0
 $r->get('/documents/{id}/versions/{vid}', [DocumentController::class, 'version']);
 $r->post('/documents/{id}/versions/{vid}/restore', [DocumentController::class, 'restore']);
 $r->get('/clients/{id}/documents', [DocumentController::class, 'clientIndex']);
@@ -440,6 +449,7 @@ $r->post('/clients/{id}/m365/own', [$M, 'saveOwn']);
 $r->post('/clients/{id}/m365/dupes', [$M, 'dupes']);
 $r->get('/m365/consent', [$M, 'consent']); // public: Microsoft sends the client's admin back here
 $r->get('/integrations/{key:str}', [$I, 'show']);
+$r->post('/integrations/ai/models', [$I, 'aiModels']); // 2.59.0
 $r->post('/integrations/{key:str}', [$I, 'save']);
 $r->post('/integrations/{key:str}/test', [$I, 'test']);
 // The OAuth redirect URI registered in Entra / Google Cloud stays at /settings/email/callback

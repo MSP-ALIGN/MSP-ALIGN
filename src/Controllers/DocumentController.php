@@ -190,6 +190,7 @@ final class DocumentController
         $doc = self::find($id);
         $client = $doc['client_id'] ? ClientController::load((int) $doc['client_id']) : null;
         Audit::access('document', "#$id {$doc['title']}" . ($client ? " ({$client['name']})" : ''));
+        \Align\Ai\Jobs::seen("/documents/$id"); // 2.59.0
         $file = $doc['kind'] === 'file'; // 2.20.0: an uploaded file has its own page (no editor)
         if (!$file) {
             DB::upsert('document_presence', ['document_id' => $id, 'user_id' => $u['id'], 'last_seen' => date('Y-m-d H:i:s'), 'editing' => 0], ['document_id', 'user_id']);
@@ -422,6 +423,22 @@ final class DocumentController
             'pending' => \Align\Docs\Publishing::pending($doc), 'label' => \Align\Docs\Publishing::label($doc)]); // 2.47.0
     }
 
+    /** 2.59.0 What changed between a saved version and the draft now (?from=<version id>). Any signed-in staff user; audited as a view. */
+    public static function compare(int $id): void
+    {
+        Auth::require();
+        $doc = self::find($id);
+        $v = DB::one('SELECT id, body_html, note, saved_at, file_name FROM document_versions WHERE id = ? AND document_id = ?', [(int) query('from'), $id]);
+        if (!$v || $doc['kind'] === 'file' || !empty($v['file_name'])) {
+            redirect("/documents/$id");
+        }
+        $client = $doc['client_id'] ? ClientController::load((int) $doc['client_id']) : null;
+        Audit::access('document', "#$id {$doc['title']} (what changed)" . ($client ? " ({$client['name']})" : ''));
+        \Align\Ai\Jobs::seen("/documents/$id/compare?from=" . (int) $v['id']);
+        View::render('documents/compare', ['title' => $doc['title'] . ' · What changed', 'nav' => $client ? 'clients' : 'documents', 'client' => $client, 'clientNav' => 'documents',
+            'doc' => $doc, 'v' => $v, 'c' => \Align\Docs\Compare::html((string) $v['body_html'], (string) $doc['body_html']), 'canEdit' => Auth::can('tech')]);
+    }
+
     /** One saved version, read-only. Any signed-in staff user; $vid must belong to $id. The view is audited. */
     public static function version(int $id, int $vid): void
     {
@@ -471,7 +488,7 @@ final class DocumentController
                     return 'That version has no file to put back (it may be missing from the server).';
                 }
                 // 2.20.0: an uploaded file's version puts that file back (every file stays in the history)
-                DB::run('UPDATE documents SET title = ?, file_name = ?, file_orig = ?, file_type = ?, file_size = ?, file_hash = ?, version = version + 1, updated_by = ?, updated_at = NOW() WHERE id = ?', [
+                DB::run('UPDATE documents SET title = ?, file_name = ?, file_orig = ?, file_type = ?, file_size = ?, file_hash = ?, pages = NULL, version = version + 1, updated_by = ?, updated_at = NOW() WHERE id = ?', [
                     $v['title'], $v['file_name'], $v['file_orig'], $v['file_type'], $v['file_size'], $v['file_hash'], Auth::id(), $id,
                 ]);
                 Documents::snapshot(Documents::load($id), 'restore', 'Restored version ' . $v['version'] . ' (' . $v['file_orig'] . ')');
@@ -625,7 +642,7 @@ final class DocumentController
                     return false; // deleted meanwhile
                 }
                 $sets = implode(', ', array_map(fn($k) => "`$k` = ?", array_keys($f)));
-                DB::run("UPDATE documents SET $sets, version = version + 1, updated_by = ?, updated_at = NOW() WHERE id = ?", [...array_values($f), Auth::id(), $id]);
+                DB::run("UPDATE documents SET $sets, pages = NULL, version = version + 1, updated_by = ?, updated_at = NOW() WHERE id = ?", [...array_values($f), Auth::id(), $id]);
                 Documents::snapshot(Documents::load($id), 'upload', mb_substr(post('note'), 0, 200) ?: 'Replaced with ' . $f['file_orig']);
                 return true;
             });

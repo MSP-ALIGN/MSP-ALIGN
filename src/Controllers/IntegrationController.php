@@ -138,4 +138,17 @@ final class IntegrationController
         }
         redirect(setup_return('/integrations/' . $key));
     }
+
+    /** 2.59.0 The models the saved AI key can use, as JSON {models: [{id, name}]} or {error}. Admins only. */
+    public static function aiModels(): void
+    {
+        Auth::requireRole('admin');
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        try {
+            echo json_encode(['models' => (new \Align\Integrations\Connectors\Ai())->models()], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+        } catch (\Throwable $e) {
+            echo json_encode(['error' => safe_error($e)], JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+    }
 }

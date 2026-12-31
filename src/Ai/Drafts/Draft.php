@@ -51,6 +51,9 @@ final class Draft
     /** Fewest characters of text a usable draft has. */
     private const MIN_TEXT = 200;
 
+    /** 2.59.0 Most tokens a written document may use (room for thinking comes on top). */
+    private const MOST = 50_000;
+
     /** 2.38.1 AI's "What changed" heading and list at the very top of a page (anchored; one lazy part, no nesting). */
     private const WHAT_CHANGED = '#^\s*<h2[^>]*>\s*What changed\s*</h2>\s*<(ul|ol)\b[^>]*>(.*?)</\1>#is';
 
@@ -84,7 +87,7 @@ You update a security or compliance document an IT service provider keeps for it
 - Change what is out of date or contradicted by the facts or Align's details, and say so in the "What changed" list.
 - Add points the facts show the document is missing as clearly marked additions: start the paragraph or list item with <strong>[Added]</strong>.
 - Start the document with <h2>What changed</h2> and a short list (at most 10 items) of what you changed and added, then the document itself.
-- The document's headings come marked with # signs (# for a title, ## for a section): write them as h1, h2, h3 and h4.
+- Keep the document's HTML: its links, bold and italic words, and its numbered and bulleted lists. A document that comes as plain text may mark headings with # signs: write them as h1, h2, h3 and h4.
 TXT;
 
     /**
@@ -195,8 +198,9 @@ TXT;
             if (preg_match(self::WHAT_CHANGED, $body) && self::fromAi($doc)) {
                 $body = preg_replace(self::WHAT_CHANGED, '', $body) ?? $body;
             }
-            $html = preg_replace_callback('#<(/?)h([1-6])\b[^>]*>#i', fn($m) => $m[1] === '/' ? '</p>' : '<p>' . str_repeat('#', min(4, (int) $m[2])) . ' ', $body) ?? '';
-            $parts[] = ['type' => 'page', 'text' => mb_substr(Eml::htmlToText($html), 0, Reader::MAX_TEXT), 'bytes' => null, 'pages' => 0];
+            // 2.59.0 as HTML, so links, bold and numbered lists come back as they were (before, only its words were sent)
+            $html = trim(preg_replace('/\s(?:class|style|data-list|contenteditable|spellcheck)="[^"]*"/i', '', $body) ?? $body);
+            $parts[] = ['type' => 'page', 'text' => $html, 'plain' => Eml::htmlToText($html), 'bytes' => null, 'pages' => 0];
         } else {
             $path = Files::path((string) $doc['file_name']);
             if ($path === null || !in_array($doc['file_type'], Review::READ_TYPES, true)) {
@@ -222,7 +226,7 @@ TXT;
                 continue;
             }
             $len += strlen((string) $p['text']);
-            $plain .= (string) $p['text'] . "\n";
+            $plain .= (string) ($p['plain'] ?? $p['text']) . "\n";
             $text .= "The client's document:\n<<<DOCUMENT $n $boundary: $name>>>\n" . str_replace($boundary, '', (string) $p['text']) . "\n<<<END DOCUMENT $n $boundary>>>\n\n";
         }
         if ($text === '') {
@@ -234,7 +238,7 @@ TXT;
 
     /**
      * Sends one request (feature 'drafts') and returns AI's answer text. The answer may be as long as the document:
-     * about a token per 3 characters of $size, plus room for additions, at least 16,000 and at most 32,000 tokens.
+     * about a token per 3 characters of $size, plus room for additions, at least 16,000 and at most MOST tokens.
      * 2.30.0 An answer cut off at that limit is refused (AiException): half a document is never saved.
      */
     private static function ask(string $system, string $user, array $pdfs, int $size): string
@@ -242,10 +246,13 @@ TXT;
         if (mb_strlen($user) > self::MAX_TEXT) {
             throw new \InvalidArgumentException('The document and facts together have more text than AI can work with at once.');
         }
-        $max = min(32_000, max(16_000, (int) ceil($size / 3) + 4000));
+        if ($size / 3.5 > self::MOST) { // 2.59.0 said before it's sent and paid for
+            throw new \InvalidArgumentException('This document is too long for AI to write in one go (about ' . number_format($size) . ' characters; the most is ' . number_format((int) (self::MOST * 3.5)) . '). Split it into two documents first.');
+        }
+        $max = min(self::MOST, max(16_000, (int) ceil($size / 3) + 4000));
         $r = Ai::ask('drafts', $system . "\n\n" . self::RULES, $user, $max, false, $pdfs);
         if ($r['truncated']) {
-            throw new AiException('The document is too long for one AI answer: it was cut off, so nothing was saved. Try a shorter template or document, or a model that can write longer answers.');
+            throw new AiException('The document is too long for one AI answer: it was cut off, so nothing was saved. Try a shorter template or document.');
         }
         return $r['text'];
     }

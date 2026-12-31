@@ -45,7 +45,8 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
       if ($aiReview || $aiUpdate): /* 2.58.0 */ ?>
         <div class="btn-group btn-group-sm"><button class="btn btn-default dropdown-toggle" data-bs-toggle="dropdown" data-doc-ai><i class="fas fa-wand-magic-sparkles me-1"></i>AI</button>
           <div class="dropdown-menu dropdown-menu-end">
-            <?php if ($aiReview): ?><a class="dropdown-item" href="/clients/<?= (int) $client['id'] ?>/ai-reviews?doc=<?= $id ?>"><i class="fas fa-fw fa-clipboard-check me-2"></i>Review with AI</a><?php endif; ?>
+            <?php if ($aiReview): ?><a class="dropdown-item" href="/clients/<?= (int) $client['id'] ?>/ai-reviews?doc=<?= $id ?>"><i class="fas fa-fw fa-clipboard-check me-2"></i>Review with AI</a>
+              <a class="dropdown-item" href="/documents/<?= $id ?>?published=1" data-ai-recheck><i class="fas fa-fw fa-rotate me-2"></i>Check the controls it covers again</a><?php endif; ?>
             <?php if ($aiUpdate): ?><a class="dropdown-item" href="/clients/<?= (int) $client['id'] ?>/ai-drafts/<?= $id ?>"><i class="fas fa-fw fa-file-pen me-2"></i>Update with AI</a><?php endif; ?>
           </div></div>
       <?php endif; ?>
@@ -86,6 +87,9 @@ foreach ($signedBody !== null ? ($signatures ?? []) : [] as $sr) {
     <button type="button" class="btn btn-sm btn-default ms-2" id="doc-keep-mine">Keep mine</button>
   </div>
   <div class="alert alert-danger d-none" id="doc-error" role="alert"></div>
+  <?php if (query('published') === '1' && $aiReview && !$pending && \Align\Ai\Drafts\Templates::controls($doc)): /* 2.59.0 just published: does it change the answers? */ ?>
+    <form method="post" action="/clients/<?= (int) $client['id'] ?>/ai-reviews/recheck" class="alert alert-info d-flex flex-wrap align-items-center gap-2"><?= csrf_field() ?><input type="hidden" name="doc_id" value="<?= $id ?>"><span class="me-auto"><i class="fas fa-wand-magic-sparkles me-1"></i>AI can check the controls this document covers again, against its published text.<?= \Align\View::fetch('ai_jobs/_sent', ['kind' => 'review']) ?></span><button class="btn btn-sm btn-primary">Check these controls again</button></form>
+  <?php endif; ?>
   <?php if ($pending): /* 2.47.0 */ ?>
     <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2" data-pending-banner>
       <i class="fas fa-pen-ruler"></i>

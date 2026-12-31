@@ -13,6 +13,7 @@ $cid = (int) $client['id'];
 <h1 class="h4 mb-3"><i class="fas fa-fw fa-clipboard-check text-secondary me-1"></i>Compliance</h1>
 <?php if (Auth::can('tech') && \Align\Ai\Ai::usable('compliance')): /* 2.30.0 */ ?>
   <div class="d-flex justify-content-end mb-2"><a class="btn btn-sm btn-default" href="/clients/<?= $cid ?>/ai-reviews"><i class="fas fa-wand-magic-sparkles me-1"></i>Review documents with AI</a></div>
+  <?php $aiPast = \Align\Ai\Compliance\Review::past($cid, 3); if ($aiPast): /* 2.59.0 */ ?><p class="small text-muted text-end mb-2" data-ai-past>AI reviews: <?php foreach ($aiPast as $i => $w): ?><?= $i ? ' · ' : '' ?><a href="/clients/<?= $cid ?>/ai-reviews/<?= (int) $w['id'] ?>"><?= e(fmt_date($w['done_at'])) ?></a><?php endforeach; ?></p><?php endif; ?>
 <?php endif; ?>
 <?php if (!empty($waitingAnswers)): /* 2.40.0 */ ?>
   <div class="alert alert-warning py-2"><i class="fas fa-inbox me-1"></i><?= (int) $waitingAnswers ?> <?= $waitingAnswers === 1 ? 'answer' : 'answers' ?> from the client <?= $waitingAnswers === 1 ? 'is' : 'are' ?> waiting for you: open the framework's guided setup, step 5.</div>

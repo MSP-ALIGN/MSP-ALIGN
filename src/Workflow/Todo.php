@@ -167,6 +167,16 @@ final class Todo
         } catch (\Throwable) {
             // before the 2.44.0 migration has run
         }
+        try { // 2.59.0 what AI finished and nobody looked at yet, for whoever started it
+            foreach (\Align\Ai\Jobs::waiting() as $w) {
+                [$title, $detail, $icon] = ['draft' => ['AI wrote "' . $w['title'] . '"', 'Check every part, then publish it.', 'fa-file-pen'], 'review' => ['AI compliance review to look over', 'Choose which suggested answers to save. It is discarded after 14 days.', 'fa-clipboard-check'],
+                    'document' => ['A document AI read, to look over', 'Choose which vendors and licenses to save. It is discarded after 14 days.', 'fa-file-invoice']][$w['what']];
+                $out[] = ['key' => "ai-{$w['what']}-" . (int) $w['id'], 'category' => ['draft' => 'documents', 'review' => 'compliance', 'document' => 'licensing'][$w['what']], 'icon' => $icon, 'tone' => 'info', 'title' => $title, 'client' => $w['client_name'], 'client_id' => (int) $w['client_id'],
+                    'owner_id' => $w['user_id'] !== null ? (int) $w['user_id'] : null, 'detail' => $detail, 'link' => (string) $w['url'], 'action' => 'Open', 'count' => 1];
+            }
+        } catch (\Throwable) {
+            // before the 2.59.0 migration has run
+        }
         try { // 2.58.0 documents to review, and signatures that need us; each goes to the document's owner
             $w = $docWork ?? \Align\Docs\Status::work();
             foreach ($w['reviews'] as $key => $docs) {

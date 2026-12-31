@@ -61,7 +61,7 @@ final class DocumentAddController
             'unanswered' => count(array_filter($keys, fn($k) => (string) ($shown[$k] ?? '') === '')),
             'docs' => $client && $tpl ? Documents::forClient($id) : [],
             'ai' => $client && \Align\Ai\Ai::usable('drafts'),
-            'review' => $client ? Related::reviewFor($id) : 0,
+            'review' => $client ? ((int) query('review') && \Align\Ai\Compliance\Review::load((int) query('review'), $id) ? (int) query('review') : Related::reviewFor($id)) : 0, // 2.59.0 the review a gap was found in
         ]);
     }
 
