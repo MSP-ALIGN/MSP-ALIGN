@@ -16,10 +16,10 @@ $unassigned = array_filter($clients, fn($c) => empty($assigned[$c['id']]));
       $vals = [];
       foreach ($scores as $cid => $fws) {
           if (isset($fws[$fw['id']])) {
-              $vals[] = $fws[$fw['id']]['score'];
+              $vals[] = $fws[$fw['id']];
           }
       }
-      $avg = $vals ? (int) round(array_sum($vals) / count($vals)) : null;
+      $avg = \Align\Compliance\Compliance::average($vals);
       ?>
     <div class="col-lg-3 col-md-6">
       <div class="info-box">
@@ -53,7 +53,7 @@ $unassigned = array_filter($clients, fn($c) => empty($assigned[$c['id']]));
               <?php if ($a && $s): ?>
                 <a href="/clients/<?= (int) $c['id'] ?>/compliance/<?= (int) $fw['id'] ?>" class="d-block text-dark">
                   <div class="progress progress-xs mb-1"><div class="progress-bar bg-<?= $s['tone'] ?>" style="width: <?= $s['score'] ?>%"></div></div>
-                  <span class="small"><b><?= $s['score'] ?>%</b> · <?= $s['assessed'] ?>% assessed</span>
+                  <span class="small"><b><?= e($s['label']) ?></b> · <?= $s['assessed'] ?>% assessed</span>
                   <?php if ($a['next_review'] && $a['next_review'] < date('Y-m-d')): ?><span class="badge text-bg-warning ms-1">review due</span><?php endif; ?>
                 </a>
               <?php else: ?><span class="text-muted">—</span><?php endif; ?>

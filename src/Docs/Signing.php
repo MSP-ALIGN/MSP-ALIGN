@@ -202,6 +202,38 @@ final class Signing
     }
 
     /**
+     * 2.56.0 Marks the requests whose PDF didn't use the document's own approval block (block_missed), for migration 114:
+     * written documents sent since 2.38.1 whose signed text, found by its fingerprint in the document or its history, has a
+     * block the editor had split into paragraphs (SignBlock::split). The database compares the fingerprints, so only the matching text is read.
+     */
+    public static function markMissedBlocks(): void
+    {
+        $rows = DB::all("SELECT r.id, r.document_id, r.doc_content_hash FROM doc_sign_requests r JOIN documents d ON d.id = r.document_id
+            WHERE r.kind = 'signature' AND r.status IN ('sent', 'countersign', 'completed') AND r.sign_slots IS NOT NULL AND d.kind = 'page' ORDER BY r.id");
+        foreach ($rows as $r) {
+            $names = array_column(self::signers((int) $r['id']), 'name');
+            $h = DB::value("SELECT COALESCE(published_html, body_html) FROM documents WHERE id = ? AND SHA2(CONCAT('page|', COALESCE(published_html, body_html)), 256) = ?", [$r['document_id'], $r['doc_content_hash']])
+                ?: DB::value("SELECT body_html FROM document_versions WHERE document_id = ? AND SHA2(CONCAT('page|', body_html), 256) = ? LIMIT 1", [$r['document_id'], $r['doc_content_hash']]);
+            if ($h && SignBlock::split((string) $h, $names)) {
+                DB::run('UPDATE doc_sign_requests SET block_missed = 1 WHERE id = ?', [$r['id']]);
+            }
+        }
+    }
+
+    /**
+     * 2.56.0 The requests to look at (block_missed), for the Documents page: only a document's newest signature request that
+     * counts (sending it again takes it off the list). [id, document_id, title, client_name, status, completed].
+     */
+    public static function missedBlocks(): array
+    {
+        return DB::all("SELECT r.id, r.document_id, d.title, c.name AS client_name, r.status FROM doc_sign_requests r JOIN documents d ON d.id = r.document_id
+            JOIN clients c ON c.id = d.client_id
+            WHERE r.block_missed = 1 AND r.status IN ('sent', 'countersign', 'completed') AND d.status <> 'archived' AND c.is_archived = 0
+              AND NOT EXISTS (SELECT 1 FROM doc_sign_requests n WHERE n.document_id = r.document_id AND n.kind = 'signature' AND n.id > r.id AND n.status IN ('sent', 'countersign', 'completed'))
+            ORDER BY c.name, d.title");
+    }
+
+    /**
      * Why a document can't be sent for signature, or null. Plain text for the person. (2.34.0) $what names the
      * action in the sentences ("sent for signature", or "sent to acknowledge" for Docs\Acknowledging); it's always a
      * fixed phrase from code.

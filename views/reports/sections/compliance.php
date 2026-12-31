@@ -12,7 +12,7 @@ $st = ['not_met' => ['Not met', 'bad'], 'partial' => ['Partial', 'warn']];
     <tbody>
     <?php foreach ($c['frameworks'] as $f): $s = $f['score']; ?>
       <tr><td class="name"><?= e($f['name']) ?></td>
-        <td class="num"><span class="score-ring" style="color:<?= $s['score'] >= 80 ? 'var(--ok)' : ($s['score'] >= 50 ? 'var(--warn)' : 'var(--bad)') ?>"><?= (int) $s['score'] ?>%</span></td>
+        <td class="num"><span class="score-ring" style="color:<?= !$s['counts'] ? 'inherit' : ($s['score'] >= 80 ? 'var(--ok)' : ($s['score'] >= 50 ? 'var(--warn)' : 'var(--bad)')) ?>"><?= e($s['label']) ?></span></td>
         <td><?= Ui::hbar([[$s['met'], 'b-ok'], [$s['partial'], 'b-warn'], [$s['not_met'], 'b-bad'], [$s['not_assessed'], 'b-muted']], (float) max(1, $s['applicable'])) ?></td>
         <td class="num"><?= (int) $s['met'] ?></td><td class="num"><?= (int) $s['partial'] ?></td><td class="num"><?= (int) $s['not_met'] ?></td><td class="num"><?= (int) $s['assessed'] ?>%</td></tr>
     <?php endforeach; ?>

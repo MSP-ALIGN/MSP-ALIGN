@@ -26,7 +26,7 @@ final class Spec
             'vcio' => ['object', 'Staff user who is vCIO for the client: id, name.'], 'meeting_cadence' => ['string', 'How often you meet.'], 'in_planning' => ['boolean', 'false = taken out of planning.'],
             'created_at' => ['date-time', ''], 'updated_at' => ['date-time', ''], 'url' => ['string', 'Link to the client in the web app.']]],
         'ClientDetail' => ['A client plus a health summary.', ['(all Client fields)' => ['object', ''],
-            'summary' => ['object', 'devices {total, healthy, past_end_of_life, unsupported_os, out_of_warranty}, projects {active, awaiting_decision}, next_meeting, backups {health, jobs, failed_jobs, ...}, compliance {frameworks, average_score}, alignment {score, band, reviewed_at, gaps} (2.3.0), service_levels_90d. Only the sections the key can read.']]],
+            'summary' => ['object', 'devices {total, healthy, past_end_of_life, unsupported_os, out_of_warranty}, projects {active, awaiting_decision}, next_meeting, backups {health, jobs, failed_jobs, ...}, compliance {frameworks, average_score (2.56.0: of the frameworks started, null when none is)}, alignment {score, band, reviewed_at, gaps} (2.3.0), service_levels_90d. Only the sections the key can read.']]],
         'Contact' => ['A client contact.', [
             'id' => ['integer', ''], 'client_id' => ['integer', ''], 'name' => ['string', ''], 'title' => ['string', ''], 'department' => ['string', ''], 'email' => ['string', ''],
             'phone' => ['string', ''], 'extension' => ['string', ''], 'mobile' => ['string', ''], 'location' => ['string', ''],
@@ -127,7 +127,7 @@ final class Spec
         'Framework' => ['A compliance framework.', ['id' => ['integer', ''], 'slug' => ['string', ''], 'name' => ['string', ''], 'description' => ['string', ''], 'built_in' => ['boolean', ''], 'controls' => ['integer', '']]],
         'Assessment' => ['A framework assigned to a client, with its score.', [
             'client_id' => ['integer', ''], 'framework_id' => ['integer', ''], 'framework' => ['string', ''], 'slug' => ['string', ''], 'assigned_at' => ['date-time', ''], 'last_reviewed' => ['date', ''], 'next_review' => ['date', ''],
-            'score' => ['object', 'percent (partial counts half), met, partial, not_met, not_assessed, applicable, assessed_percent.'], 'url' => ['string', '']]],
+            'score' => ['object', 'percent (partial counts half), met, partial, not_met, not_assessed, applicable, assessed_percent, started (2.56.0: false until something is assessed; percent is 0 then and the client\'s average leaves it out).'], 'url' => ['string', '']]],
         'Control' => ['A control and the client\'s status for it.', [
             'id' => ['integer', ''], 'ref' => ['string', ''], 'section' => ['string', ''], 'title' => ['string', ''], 'guidance' => ['string', 'What "met" looks like and the evidence to collect.'],
             'automatic_check' => ['string', 'Check Align runs from its own data, if any.'], 'crosswalk_tags' => ['string[]', ''], 'status' => ['string', ''], 'notes' => ['string', ''],

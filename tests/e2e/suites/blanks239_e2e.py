@@ -24,8 +24,8 @@ def tpl(slug): return q("select * from document_templates where slug = %s", slug
 def body(d): return q("select body_html from documents where id = %s", d)[0]["body_html"]
 def ver(d): return q("select version from documents where id = %s", d)[0]["version"]
 def blanks(h):
-    """Blanks in a body, counted like Docs\\Blanks (text only, not a plain number)."""
-    t = H.unescape(re.sub(r"<[^>]+>", "\n", h))
+    """Blanks in a body, counted like Docs\\Blanks (text only, not a plain number; (2.56.0) not the approval block's own lines)."""
+    t = re.sub(r"(?m)^([^:\n]*(?:Approved|Official)[^:\n]*: )\[name, title\](\s*Signature: _+\s*Date(?: approved)?: )\[[^\]]*\](.*?\s*Next review date[^:\n]*: )\[[^\]]*\]", r"\1\2\3", H.unescape(re.sub(r"<[^>]+>", "\n", h))).replace("[bracketed]", "")
     return len([b for b in re.findall(r"\[[^\[\]\r\n]{1,120}\]", t) if not re.fullmatch(r"\[\d+\]", b)])
 def text(h): return H.unescape(re.sub(r"<[^>]+>", "", h))
 def legacy_doc(slug):

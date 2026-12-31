@@ -98,13 +98,13 @@ final class ComplianceReport
         if (trim((string) ($d['fw']['description'] ?? '')) !== '') {
             $h .= '<p>' . e((string) $d['fw']['description']) . '</p>';
         }
-        $h .= '<h2>Summary</h2><p><strong>Score: ' . (int) $s['score'] . '%</strong> (' . (int) $s['assessed'] . '% assessed)</p><ul>';
+        $h .= '<h2>Summary</h2><p><strong>Score: ' . e($s['label']) . '</strong> (' . (int) $s['assessed'] . '% assessed)</p><ul>';
         foreach (['met', 'partial', 'not_met', 'na', 'not_assessed'] as $k) {
             $h .= '<li>' . e($st($k)) . ': ' . (int) $s[$k] . '</li>';
         }
         $h .= '</ul>';
         foreach ($d['sectionScores'] as $name => $sc) {
-            $h .= '<p>' . e((string) $name) . ': ' . (int) $sc['score'] . '% (' . (int) $sc['met'] . ' of ' . (int) $sc['applicable'] . ' met)</p>';
+            $h .= '<p>' . e((string) $name) . ': ' . e($sc['label']) . ' (' . (int) $sc['met'] . ' of ' . (int) $sc['applicable'] . ' met)</p>';
         }
         $line = function (array $c): string {
             $bits = [];

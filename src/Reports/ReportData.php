@@ -290,7 +290,7 @@ final class ReportData
             FROM client_control_status s JOIN compliance_controls c ON c.id = s.control_id JOIN compliance_frameworks f ON f.id = c.framework_id
             JOIN client_frameworks cf ON cf.framework_id = f.id AND cf.client_id = s.client_id
             WHERE s.client_id = ? AND s.status IN ('not_met','partial') ORDER BY s.due_date IS NULL, s.due_date, f.name, c.sort, c.id LIMIT 25", [$clientId]);
-        $avg = $fws ? (int) round(array_sum(array_map(fn($f) => $f['score']['score'], $fws)) / count($fws)) : null;
+        $avg = Compliance::average(array_column($fws, 'score'));
         return ['frameworks' => $fws, 'open' => $open, 'avg' => $avg];
     }
 
@@ -429,10 +429,18 @@ final class ReportData
             $out[] = ['tone' => 'info', 'title' => $n . ' project' . ($n == 1 ? '' : 's') . ' waiting for a decision', 'text' => implode(', ', array_slice(array_column($r['pending'], 'title'), 0, 3)) . ($n > 3 ? '…' : '') . $m($sum) . '.'];
         }
         if ($comp && $comp['frameworks']) {
-            $low = array_filter($comp['frameworks'], fn($f) => $f['score']['score'] < 80);
-            $out[] = $low
-                ? ['tone' => 'warn', 'title' => 'Compliance: ' . $comp['avg'] . '% average across ' . count($comp['frameworks']) . ' framework' . (count($comp['frameworks']) == 1 ? '' : 's'), 'text' => count($comp['open']) . ' open item' . (count($comp['open']) == 1 ? '' : 's') . ' to close; ' . implode(', ', array_column($low, 'name')) . ' below 80%.']
-                : ['tone' => 'ok', 'title' => 'Compliance in good shape (' . $comp['avg'] . '% average)', 'text' => 'Keep reviews and evidence current.'];
+            $low = array_filter($comp['frameworks'], fn($f) => $f['score']['counts'] && $f['score']['score'] < 80);
+            $on = array_filter($comp['frameworks'], fn($f) => $f['score']['counts']); // 2.56.0 started ones only
+            $wait = array_column(array_filter($comp['frameworks'], fn($f) => $f['score']['assessed'] === 0), 'name');
+            $more = $wait ? ' Not started yet: ' . implode(', ', $wait) . '.' : '';
+            if (!$on) {
+                $out[] = $wait ? ['tone' => 'info', 'title' => 'Compliance not assessed yet', 'text' => trim($more)] : null;
+            } else {
+                $out[] = $low
+                ? ['tone' => 'warn', 'title' => 'Compliance: ' . $comp['avg'] . '% average across ' . count($on) . ' framework' . (count($on) == 1 ? '' : 's'), 'text' => count($comp['open']) . ' open item' . (count($comp['open']) == 1 ? '' : 's') . ' to close; ' . implode(', ', array_column($low, 'name')) . ' below 80%.' . $more]
+                : ['tone' => 'ok', 'title' => 'Compliance in good shape (' . $comp['avg'] . '% average)', 'text' => 'Keep reviews and evidence current.' . $more];
+            }
+            $out = array_values(array_filter($out));
         }
         if ($al && $al['score']['score'] !== null) {
             // 2.3.0: the alignment score, its change since the review before and how many gaps already have a plan

@@ -486,6 +486,28 @@ document.addEventListener('DOMContentLoaded', () => {
     form.addEventListener('input', mark);
     form.addEventListener('change', mark);
     form.addEventListener('click', (e) => { if (e.target.closest('label, input, select, button[data-xw-use]')) mark(e); });
+    // (2.56.0) data-post-fields: only the fields that really changed are posted, with the row's "seen" fingerprint, so saving never
+    // writes back an old value over what somebody else saved meanwhile
+    const changed = (el) => {
+      if (el.type === 'radio' || el.type === 'checkbox') return el.checked !== el.defaultChecked;
+      if (el.tagName === 'SELECT') {
+        const was = Array.from(el.options).findIndex((o) => o.defaultSelected);
+        return el.selectedIndex !== Math.max(0, was);
+      }
+      // (a one-line box drops line breaks, so its value differs from what the page holds without anyone touching it)
+      return el.value !== (el.tagName === 'TEXTAREA' ? el.defaultValue : el.defaultValue.replace(/[\r\n]/g, ''));
+    };
+    if (form.hasAttribute('data-post-fields')) {
+      form.addEventListener('formdata', (e) => { // (what is sent, not the fields: cancelling the question leaves them as they are)
+        form.querySelectorAll('[data-row]').forEach((row) => {
+          const names = new Set();
+          const els = Array.from(row.querySelectorAll('input, select, textarea')).filter((el) => el.name);
+          els.forEach((el) => { if (!el.hasAttribute('data-seen') && changed(el)) names.add(el.name); });
+          els.forEach((el) => { if (el.hasAttribute('data-seen') ? !names.size : !names.has(el.name)) e.formData.delete(el.name); });
+        });
+      });
+      return;
+    }
     form.addEventListener('submit', () => {
       form.querySelectorAll('[data-row]:not([data-dirty])').forEach((row) => {
         row.querySelectorAll('input, select, textarea').forEach((el) => { el.disabled = true; });
@@ -2123,7 +2145,7 @@ document.addEventListener('change', (ev) => {
     Array.from((files && files.files) || []).forEach((f) => { docs += Math.min(133000, Math.ceil(f.size / 4)); });
     const facts = Math.min(12000, Math.max(500, Math.round(docs * 0.1))); // 2.30.0 at most 150 facts
     const steps = Math.ceil(groups / batch);
-    const total = docs || groups ? docs + 24000 + 1000 + steps * (facts + Math.min(groups, batch) * 60 + 12000 + 800) : 0;
+    const total = docs || groups ? docs + 24000 + 1000 + steps * (facts + Math.min(groups, batch) * 90 + 12000 + 900) : 0; // 2.56.0 each control on its own
     box.querySelector('[data-ai-estimate-tokens]').textContent = total.toLocaleString();
     box.querySelector('[data-ai-estimate-over]').classList.toggle('d-none', total <= remaining);
   };

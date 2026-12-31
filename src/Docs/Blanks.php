@@ -10,6 +10,8 @@ namespace Align\Docs;
  * "[location]" is found first), except a plain number like "[1]", which is a citation. The editor's panel
  * (public/assets/docs.js, BLANK) uses the same rule on the editor's text, so the counts agree.
  *
+ * 2.56.0 The approval block's lines (approval()) aren't counted: signing fills them in.
+ *
  * Only text is read: tags and attribute values are never blanks. Also walks a body's text with what comes before and
  * after each piece in its paragraph (texts()), which Docs\Facts uses to fill blanks by their label.
  *
@@ -22,6 +24,9 @@ final class Blanks
     /** One blank (same rule as BLANK in docs.js). */
     public const PATTERN = '/\[[^\[\]\r\n]{1,120}\]/u';
 
+    /** 2.56.0 The word in the templates' own instruction ("Replace every [bracketed] item"): not a blank. */
+    private const PROMPT = '/^\[(bracketed|brackets?)\]$/i';
+
     /** The elements a label and its blank must share: the blank's nearest one of these. */
     private const BLOCKS = ['p', 'li', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'pre', 'td', 'th', 'div'];
 
@@ -32,16 +37,64 @@ final class Blanks
             return 0;
         }
         $text = html_entity_decode(strip_tags(preg_replace('/<(br|\/p|\/li|\/h\d|\/td|\/th|\/blockquote|\/pre|\/div)\b[^>]*>/i', "\n", $html) ?? $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        return self::countText($text);
+        return self::countText($text, fn() => SignBlock::find($html) !== null);
     }
 
-    /** How many blanks plain $text has. */
-    public static function countText(string $text): int
+    /** How many blanks plain $text has; $block (2.56.0) says whether signing will find its approval block. */
+    public static function countText(string $text, ?callable $block = null): int
     {
-        if (!preg_match_all(self::PATTERN, $text, $m)) {
+        if (!preg_match_all(self::PATTERN, $text, $m, PREG_OFFSET_CAPTURE)) {
             return 0;
         }
-        return count(array_filter($m[0], fn($b) => !preg_match('/^\[\d+\]$/', $b)));
+        $signed = self::approval($text);
+        if ($signed && $block && !$block()) {
+            $signed = [];
+        }
+        return count(array_filter($m[0], fn($b) => !preg_match('/^\[\d+\]$/', $b[0]) && !preg_match(self::PROMPT, $b[0])
+            && !array_any($signed, fn($r) => $b[1] >= $r[0] && $b[1] < $r[1])));
+    }
+
+    /**
+     * 2.56.0 The lines of plain $text that signing fills in, as [start, end] offsets: the last approval block's name line
+     * ("Approved by: [name, title]", still blank), its date and its next review date, when the block's lines after the name
+     * hold a blank "Signature:". They aren't blanks for anyone to fill. The same rule as approval() in docs.js; count()
+     * also asks SignBlock::find, so nothing is left out that signing wouldn't fill.
+     */
+    public static function approval(string $text): array
+    {
+        $lines = [];
+        $at = 0;
+        foreach (preg_split('/(\n|\s+[·—]\s+(?=[^:\n\[\]]{1,60}:))/u', $text, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [] as $i => $part) {
+            $t = preg_replace('/^[\s\x{FEFF}]+|[\s\x{FEFF}]+$/u', '', $part) ?? '';
+            if ($i % 2 === 0 && $t !== '') {
+                $lines[] = [$at, $at + strlen($part), $t];
+            }
+            $at += strlen($part);
+        }
+        for ($i = count($lines) - 1; $i >= 0; $i--) {
+            if (!preg_match('/^([^:]{1,60}):\s*(\[[^\]]{0,120}\]|_{3,}|)$/u', $lines[$i][2], $m)
+                || in_array(mb_strtolower(trim($m[1])), SignBlock::NOT_APPROVER, true)
+                || !preg_match('/\b(' . SignBlock::APPROVER . ')\b/iu', $m[1])) {
+                continue;
+            }
+            $out = ['name' => [$lines[$i][0], $lines[$i][1]]];
+            $signed = false;
+            for ($j = $i + 1; $j < min(count($lines), $i + 12) && preg_match(SignBlock::LINE, $lines[$j][2]); $j++) {
+                if (preg_match('/^signature\s*:\s*(.*)$/iu', $lines[$j][2], $k)) {
+                    if ($signed || !preg_match('/^(\[[^\]]*\]|_{3,}|)$/u', $k[1])) {
+                        break;
+                    }
+                    $signed = true;
+                } elseif (preg_match('/^(date|next review|re-review)\b/i', $lines[$j][2], $k)) {
+                    // one date and one review date: the block has no more, a later "Date:" is someone else's
+                    $out[strtolower($k[1]) === 'date' ? 'date' : 'review'] ??= [$lines[$j][0], $lines[$j][1]];
+                }
+            }
+            if ($signed) {
+                return array_values($out);
+            }
+        }
+        return [];
     }
 
     /**

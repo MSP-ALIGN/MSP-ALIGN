@@ -70,7 +70,7 @@ final class Apply
             $lsets = [];
             foreach ($rows as $r) {
                 if ($r['kind'] === 'license_set') {
-                    $lsets[$r['license_id']][$r['field']] = $r['set'];
+                    $lsets[$r['license_id']] = ($r['also'] ?? []) + [$r['field'] => $r['set']] + ($lsets[$r['license_id']] ?? []); // 2.56.0 a price with its billing
                 }
             }
             foreach ($lsets as $lid => $fields) {

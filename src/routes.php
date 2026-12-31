@@ -284,6 +284,7 @@ $r->post('/documents/{id}/signatures/{rid}/remind', [$DS, 'remind']);
 $r->post('/documents/{id}/signatures/{rid}/cancel', [$DS, 'cancel']);
 $r->post('/documents/{id}/signatures/{rid}/countersign', [$DS, 'countersign']);
 $r->post('/documents/{id}/signatures/{rid}/again', [$DS, 'again']);
+$r->post('/documents/{id}/signatures/{rid}/block-ok', [$DS, 'blockOk']); // 2.56.0
 $r->post('/documents/{id}/signatures/{rid}/signers/{sid}/link', [$DS, 'linkFor']); // (2.34.0) a link for one signer, not emailed
 $r->get('/documents/{id}/signatures/{rid}/pdf', [$DS, 'pdf']);
 // 2.34.0 ask staff to acknowledge a client document (techs and admins; the record and the PDF for any staff role)

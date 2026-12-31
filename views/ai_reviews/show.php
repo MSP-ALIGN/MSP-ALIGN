@@ -57,7 +57,7 @@ $hasUploads = (bool) $review['files'];
 <?php else: ?>
 <form method="post" action="/clients/<?= $cid ?>/ai-reviews/<?= $rid ?>" data-unsaved>
   <?= csrf_field() ?>
-  <p class="small text-muted">Tick the answers to save. Controls that aren't assessed yet start ticked; replacing an answer Align already has starts unticked. Check each suggestion against the document's words under it. The reason is added to the control's notes, and the words become its evidence.</p>
+  <p class="small text-muted">Tick the answers to save. A control that isn't assessed yet starts ticked when the words AI quoted were found in the document; everything else starts unticked and says why. A written policy counts as Partial at most, unless the control asks for the document itself. The reason is added to the control's notes, and the words become its evidence.</p>
   <?php foreach ($review['frameworks'] as $f): $fid = (int) $f['id']; $list = array_values(array_filter($rows, fn($x) => $x['framework_id'] === $fid)); ?>
     <div class="card mb-3">
       <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-clipboard-check me-2"></i><?= e($f['name']) ?></h3>
@@ -80,7 +80,9 @@ $hasUploads = (bool) $review['files'];
                 <?php if ($row['flag'] !== null): ?> <span class="badge text-bg-warning ms-1"><?= e($row['flag']) ?></span><?php endif; ?>
                 <?php if ($row['reason'] !== ''): ?><div class="small mt-1"><?= e($row['reason']) ?></div><?php endif; ?>
                 <?php foreach ($row['facts'] as $fact): ?>
-                  <div class="small text-muted fst-italic mt-1">“<?= e($fact['quote'] ?? $fact['text']) ?>” <span class="fst-normal">— <?= e($fact['source_title']) ?><?= $fact['date'] ? ', ' . e(fmt_date($fact['date'])) : '' ?></span></div>
+                  <div class="small text-muted fst-italic mt-1"><?php $found = $fact['found'] ?? null; if ($fact['quote'] !== null && $found !== false): ?>“<?= e($fact['quote']) ?>”<?php else: ?><span class="fst-normal">AI's summary: <?= e($fact['text']) ?></span><?php endif; ?>
+                    <?php if ($found === true): ?><span class="fst-normal text-success" title="These words are in the document"><i class="fas fa-check"></i> Found</span><?php elseif ($found === false): ?><span class="fst-normal text-danger" data-not-found><i class="fas fa-xmark"></i> AI quoted words that aren't in the document</span><?php elseif ($fact['quote'] !== null): ?><span class="fst-normal text-warning-emphasis"><i class="fas fa-question"></i> Couldn't be checked (no text to search, like a scan)</span><?php endif; ?>
+                    <span class="fst-normal">— <?= e($fact['source_title']) ?><?= $fact['date'] ? ', ' . e(fmt_date($fact['date'])) : '' ?></span></div>
                 <?php endforeach; ?></td>
               <td class="small align-top"><?= $badge($row['current']) ?>
                 <?php if (trim((string) $row['current_notes']) !== ''): ?><div class="text-muted mt-1"><?= e(mb_strimwidth(trim((string) $row['current_notes']), 0, 120, '…')) ?></div><?php endif; ?></td>
@@ -96,9 +98,9 @@ $hasUploads = (bool) $review['files'];
 
   <?php if ($gaps): ?>
     <div class="card mb-3">
-      <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-circle-exclamation me-2"></i>Gaps</h3></div>
+      <div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-circle-exclamation me-2"></i>AI found nothing about these</h3></div>
       <div class="card-body small">
-        <p class="text-muted mb-2">Controls of assigned frameworks the documents say nothing about. A policy or procedure may be missing for these.</p>
+        <p class="text-muted mb-2">Controls AI found nothing about in these documents (not counting those already Met or Not applicable). A policy or procedure may be missing, or AI may have missed it.</p>
         <?php foreach ($review['frameworks'] as $f): if (!isset($gaps[(int) $f['id']])) continue; $g = $gaps[(int) $f['id']]; ?>
           <details class="mb-2"><summary><b><?= e($f['name']) ?></b>: <?= count($g) ?> control<?= count($g) === 1 ? '' : 's' ?> with nothing found</summary>
             <ul class="mb-0 mt-1"><?php foreach ($g as $c): ?><li><span class="text-muted"><?= e($c['ref']) ?></span> <?= e($c['title']) ?></li><?php endforeach; ?></ul>

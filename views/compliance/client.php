@@ -31,7 +31,7 @@ $cid = (int) $client['id'];
         </div>
         <div class="card-body">
           <div class="d-flex align-items-center mb-2">
-            <div class="score-ring me-3 text-<?= $s['tone'] ?>"><b><?= $s['score'] ?>%</b></div>
+            <div class="score-ring me-3 text-<?= $s['tone'] ?>"><b<?= $s['counts'] ? '' : ' class="small"' ?>><?= $s['counts'] ? $s['score'] . '%' : '–' ?></b></div>
             <div class="flex-grow-1">
               <div class="progress mb-1">
                 <?php foreach (['met' => 'success', 'partial' => 'warning', 'not_met' => 'danger', 'na' => 'light', 'not_assessed' => 'secondary'] as $k => $bg): if (!$s[$k]) continue; ?>

@@ -85,6 +85,7 @@ final class DocumentController
             'docs' => self::list(implode(' AND ', $where), $params),
             'clients' => DB::all('SELECT id, name FROM clients WHERE is_archived = 0 AND planning_excluded = 0 ORDER BY name'),
             'templates' => DB::all('SELECT id, name, category, description FROM document_templates ORDER BY is_builtin DESC, name'),
+            'missed' => Auth::can('tech') ? \Align\Docs\Signing::missedBlocks() : [], // 2.56.0
             'scope' => $scope,
             'category' => query('category'),
             'status' => query('status'),
@@ -708,19 +709,32 @@ final class DocumentController
         ]);
     }
 
-    /** New template, blank or copied from a document (whose body is already clean). Admins only. */
+    /**
+     * New template, blank or copied from a document (whose body is already clean). Admins only. 2.56.0: from a client's document,
+     * its published text with the client taken out (Docs\Generalize); the template then opens to be checked.
+     */
     public static function templateCreate(): void
     {
         Auth::requireRole('admin');
         $from = (int) post('from_document');
         $doc = $from ? Documents::load($from) : null;
+        $body = $doc ? \Align\Docs\Publishing::live($doc) : '<h1>Title</h1><p>Prepared for {{client_name}} by {{company_name}}.</p>';
+        $n = 0;
+        if ($doc && $doc['client_id']) {
+            [$body, $n] = \Align\Docs\Generalize::html($body, (int) $doc['client_id']);
+            $body = \Align\Docs\Html::clean($body);
+        }
         $id = DB::insert('document_templates', [
-            'name' => mb_substr(post('name'), 0, 190) ?: ($doc ? $doc['title'] : 'New template'),
+            'name' => mb_substr(post('name'), 0, 190) ?: ($doc ? mb_substr(\Align\Docs\Generalize::title((string) $doc['title'], (string) $doc['client_name']), 0, 190) : 'New template'),
             'category' => isset(Documents::CATEGORIES[post('category')]) ? post('category') : ($doc['category'] ?? 'policy'),
             'description' => mb_substr(post('description'), 0, 1000) ?: null,
-            'body_html' => $doc ? $doc['body_html'] : '<h1>Title</h1><p>Prepared for {{client_name}} by {{company_name}}.</p>',
+            'body_html' => $body,
         ]);
         Audit::log('template.create', (string) $id);
+        if ($doc && $doc['client_id']) {
+            flash('warning', 'Template made from ' . $doc['client_name'] . "'s published text, with $n client " . ($n === 1 ? 'detail' : 'details') . ' replaced by placeholders. Read it through before using it: anything else about this client (sites, systems, people) is still in it.'
+                . (\Align\Docs\Generalize::finds((string) $doc['client_name']) ? '' : ' Its name is too short to search for, so it was left as it is.'));
+        }
         redirect("/documents/templates/$id");
     }
 

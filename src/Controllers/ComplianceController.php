@@ -165,7 +165,7 @@ final class ComplianceController
             redirect("/clients/$id/compliance");
         }
         $controls = DB::all('SELECT c.*, COALESCE(s.status, \'not_assessed\') AS status, s.notes, s.evidence, s.document_id, s.owner, s.due_date, dd.title AS doc_title,
-                s.updated_at AS s_updated, u.name AS updated_by_name
+                s.recheck, s.updated_at AS s_updated, u.name AS updated_by_name
             FROM compliance_controls c
             LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
             LEFT JOIN users u ON u.id = s.updated_by
@@ -186,6 +186,7 @@ final class ComplianceController
             'score' => Compliance::score($id, $fw),
             'indicators' => Compliance::forClient($id, (new Lifecycle())->devices($id)), // 2.6.1: Microsoft 365 checks too
             'filter' => query('filter'),
+            'conflicts' => self::conflicts($id, $fw, $controls), // 2.56.0
             'docs' => \Align\Docs\Documents::forClient($id),
             'crosswalk' => self::withAlignment($id, Compliance::crosswalk($id, $fw, $controls), $controls),
             'related' => \Align\Docs\Related::status($id, \Align\Docs\Related::forFramework((string) $f['slug'])), // 2.38.1
@@ -199,12 +200,16 @@ final class ComplianceController
      */
     private static function withAlignment(int $clientId, array $xw, array $controls): array
     {
+        $refs = array_column($controls, 'ref', 'id');
         foreach (\Align\Alignment\Alignment::forCrosswalk($clientId, $controls) as $cid => $ms) {
             usort($ms, fn($a, $b) => $b['score'] <=> $a['score']);
             $x = $xw[$cid] ?? ['matches' => [], 'answered' => 0, 'suggest' => null];
             $x['matches'] = array_merge($ms, $x['matches']);
             $x['answered'] += count($ms);
-            if ($x['suggest'] === null && $ms[0]['score'] >= 3) {
+            // 2.56.0 as Compliance::crosswalk: more than one shared tag, never Not applicable, never a control asked on its own, and
+            // never where the frameworks' own answers disagree
+            if ($x['suggest'] === null && !array_any($x['matches'], fn($m) => $m['answered'] && !in_array($m, $ms, true)) && $ms[0]['score'] >= 4 && $ms[0]['status'] !== 'na'
+                && !\Align\Compliance\Setup::alone($refs[$cid] ?? '')) {
                 $top = array_filter($ms, fn($m) => $m['score'] === $ms[0]['score']);
                 if (count(array_unique(array_column($top, 'status'))) === 1) {
                     $x['suggest'] = $ms[0];
@@ -219,7 +224,9 @@ final class ComplianceController
      * Saves the checklist (tech). The form posts only the rows that changed (app.js, data-post-changed), as
      * c[control id][field]. Untrusted: control ids must be the framework's, statuses one of STATUSES, dates real
      * dates, a document the client's own (else none), text cut to the column sizes. Only rows whose values really
-     * changed are written, so "Updated by" stays true. The framework must be assigned to the client, as on the
+     * changed are written, so "Updated by" stays true. 2.56.0: only the fields that changed are posted, with a
+     * fingerprint of the answer the page showed (seen, Compliance::mark): when somebody saved the control since and a posted field differs from what it holds
+     * now, theirs is kept and the page shows both (conflicts()). ok = 1 confirms an answer that was asked about (Recheck). The framework must be assigned to the client, as on the
      * checklist page (2.2.1: answers could be written for a framework the client doesn't have).
      */
     public static function save(int $id, int $fw): void
@@ -234,18 +241,16 @@ final class ComplianceController
         $valid = array_column(DB::all('SELECT id FROM compliance_controls WHERE framework_id = ?', [$fw]), 'id', 'id');
         $clientDocs = array_column(DB::all('SELECT id FROM documents WHERE client_id = ?', [$id]), 'id', 'id');
         $posted = is_array($_POST['c'] ?? null) ? $_POST['c'] : [];
-        $existing = [];
-        foreach (DB::all('SELECT * FROM client_control_status WHERE client_id = ?', [$id]) as $r) {
-            $existing[$r['control_id']] = $r;
-        }
         $changed = 0;
-        DB::transaction(function () use ($posted, $valid, $existing, $id, $clientDocs, &$changed) {
+        $held = [];
+        DB::transaction(function () use ($posted, $valid, $id, $clientDocs, &$changed, &$held) {
+            $existing = array_column(DB::all('SELECT * FROM client_control_status WHERE client_id = ? FOR UPDATE', [$id]), null, 'control_id');
             foreach ($posted as $cid => $row) {
                 $cid = (int) $cid;
                 if (!isset($valid[$cid]) || !is_array($row)) {
                     continue;
                 }
-                $row = array_map(fn($v) => is_scalar($v) ? (string) $v : '', $row); // ignore malformed (array) input
+                $row = array_map(fn($v) => is_scalar($v) ? str_replace("\r\n", "\n", (string) $v) : '', $row); // ignore malformed (array) input; (2.56.0) line breaks as stored
                 $status = isset(Compliance::STATUSES[$row['status'] ?? '']) ? $row['status'] : 'not_assessed';
                 $due = self::date($row['due_date'] ?? '');
                 $new = [
@@ -261,15 +266,23 @@ final class ComplianceController
                 // numbers ("10" == "1e1"), so such a change to notes or owner counted as unchanged and wasn't saved.
                 // Database values come back as strings or ints.
                 $text = fn(mixed $v) => $v === null ? null : (string) $v;
-                if (!array_any($new, fn($v, $k) => $text($old[$k] ?? null) !== $text($v))) {
+                $new = array_intersect_key($new, $row); // 2.56.0 only what was posted
+                $diff = array_filter($new, fn($v, $k) => $text($old[$k] ?? null) !== $text($v), ARRAY_FILTER_USE_BOTH);
+                if ($diff && isset($row['seen']) && $row['seen'] !== Compliance::mark($old)) {
+                    $held[$cid] = $diff;
                     continue;
                 }
+                $ok = ($row['ok'] ?? '') === '1' && ($old['recheck'] ?? null) !== null;
+                if (!$diff && !$ok) {
+                    continue;
+                }
+                $new = $diff + (isset($diff['status']) || $ok ? ['recheck' => null] : []);
                 DB::upsert('client_control_status', $new + ['client_id' => $id, 'control_id' => $cid, 'updated_by' => Auth::id()], ['client_id', 'control_id']);
                 $changed++;
             }
         });
         $review = [];
-        if ($next = self::date(post('next_review'))) {
+        if (($next = self::date(post('next_review'))) && $next !== ($_POST['next_review_was'] ?? null)) { // 2.56.0 only when changed
             $review['next_review'] = $next;
         }
         if (isset($_POST['mark_reviewed'])) {
@@ -282,10 +295,35 @@ final class ComplianceController
         Audit::log('compliance.save', "{$client['name']} / {$f['name']}: $changed control(s)");
         if (self::truncated()) {
             flash('error', "Saved $changed change" . ($changed === 1 ? '' : 's') . ", but the form was too large for the server and some changes may be missing. Check the last controls you edited, or raise max_input_vars in PHP.");
-        } else {
+        } elseif ($changed || !$held) { // 2.56.0 not "Saved." when the only change was held back
             flash('success', $changed ? "Saved $changed change" . ($changed === 1 ? '' : 's') . '.' : 'Saved.');
         }
+        if ($held) { // 2.56.0 shown once on the page that opens now
+            $_SESSION['checklist_held'] = ['client' => $id, 'fw' => $fw, 'rows' => $held];
+            flash('warning', count($held) . (count($held) === 1 ? ' answer was' : ' answers were') . ' not saved: somebody else changed ' . (count($held) === 1 ? 'it' : 'them') . ' while you had the page open. Choose below.');
+        }
         redirect("/clients/$id/compliance/$fw" . (post('filter') ? '?filter=' . urlencode(post('filter')) : ''));
+    }
+
+    /**
+     * 2.56.0 The answers the last save held back because somebody else changed the control meanwhile, shown once: [[control
+     * (as the checklist's rows), 'mine' => the fields that weren't saved], …]. Theirs is what the control holds now.
+     */
+    private static function conflicts(int $id, int $fw, array $controls): array
+    {
+        $h = $_SESSION['checklist_held'] ?? null;
+        if (!is_array($h) || $h['client'] !== $id || $h['fw'] !== $fw) {
+            return [];
+        }
+        unset($_SESSION['checklist_held']);
+        $by = array_column($controls, null, 'id');
+        $out = [];
+        foreach ($h['rows'] as $cid => $mine) {
+            if (isset($by[$cid])) {
+                $out[] = ['control' => $by[$cid], 'mine' => $mine];
+            }
+        }
+        return $out;
     }
 
     /**

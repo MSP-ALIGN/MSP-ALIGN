@@ -36,7 +36,7 @@ final class Actions
     /** Most new items, decisions and characters of notes taken. */
     private const MAX_ITEMS = 10;
     private const MAX_DECISIONS = 20;
-    private const NOTES = 30_000;
+    private const NOTES = 50_000; // 2.56.0 all a meeting's notes hold (was 30,000, cut without saying so)
 
     /** Most tokens the answer may use. */
     private const MAX_OUTPUT = 4000;

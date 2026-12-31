@@ -63,7 +63,7 @@ $parts[] = 'Sign-off';
   <?= Ui::head('Summary', '01', $s['assessed'] . '% assessed') ?>
   <?php if ($fw['description']): ?><p class="lede"><?= e($fw['description']) ?></p><?php endif; ?>
   <div class="kpi-row comp-kpis">
-    <?= Ui::kpi($s['score'] . '%', 'Score', 'partial counts as half', $s['score'] >= 80 ? 'ok' : ($s['score'] >= 50 ? 'warn' : 'bad')) ?>
+    <?= Ui::kpi($s['label'], 'Score', 'partial counts as half', !$s['counts'] ? '' : ($s['score'] >= 80 ? 'ok' : ($s['score'] >= 50 ? 'warn' : 'bad'))) ?>
     <?= Ui::kpi((string) $s['met'], 'Met', '', 'ok') ?>
     <?= Ui::kpi((string) $s['partial'], 'Partial', '', $s['partial'] ? 'warn' : '') ?>
     <?= Ui::kpi((string) $s['not_met'], 'Not met', '', $s['not_met'] ? 'bad' : '') ?>

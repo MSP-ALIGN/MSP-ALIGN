@@ -39,6 +39,10 @@ final class Plan
     public static function rows(int $clientId, array $result): array
     {
         $rows = [];
+        // 2.56.0 A quote isn't an order, and another currency isn't this one: those lines start unticked and say so
+        $doc = array_filter([($result['document']['kind'] ?? '') === 'quote' ? 'From a quote, not an order' : null,
+            ($cur = $result['document']['currency'] ?? null) !== null && $cur !== \Align\Fmt::cfg()['currency'] ? "Priced in $cur" : null]);
+        $flags = fn(?string ...$more) => implode(' · ', array_filter([...$doc, ...$more])) ?: null;
         $canPush = Vendors::canPushClient($clientId);
         $vendors = Vendors::forClient($clientId);
         $vendorIds = []; // result vendor name key => client vendor id (existing), for matching licenses by vendor
@@ -83,30 +87,56 @@ final class Plan
                     continue;
                 }
                 $rows[] = ['id' => "l$j", 'kind' => 'license_new', 'what' => 'New license', 'current' => null, 'value' => $l['product'] . ' — ' . self::lineText($l),
-                    'quote' => $l['quote'], 'checked' => true, 'flag' => null, 'locked' => null, 'line' => $l];
+                    'quote' => $l['quote'], 'checked' => ($flag = $flags($l['unit_price'] !== null && $l['billing_cycle'] === null ? 'Billing not stated: check the price is per month' : null)) === null,
+                    'flag' => $flag, 'locked' => null, 'line' => $l];
                 continue;
             }
             $taken[(int) $lic['id']] = true;
+            // 2.56.0 A price means nothing without its billing period, so they are one row: applied together or not at all
+            $priced = self::priceRow($j, $l, $lic, $flags);
+            if ($priced !== null) {
+                $rows[] = $priced;
+            }
             foreach (self::LICENSE_FIELDS as $f => $label) {
+                if ($l['unit_price'] !== null && in_array($f, ['unit_price', 'billing_cycle'], true)) {
+                    continue;
+                }
                 $new = self::licenseValue($l, $f);
                 if ($new === null || self::sameLicense($f, $lic[$f], $new)) {
                     continue;
                 }
                 $locked = $f === 'seats' && $lic['source'] !== 'manual'
                     ? 'Seats come from ' . match ($lic['source']) { 'm365' => 'Microsoft 365', 'gws' => 'Google Workspace', default => psa_name() } . '.' : null;
-                $flag = null;
-                if ($f === 'unit_price' && $lic['unit_price'] !== null && (float) $lic['unit_price'] > 0 && $new > (float) $lic['unit_price']
-                    && ($l['billing_cycle'] === null || $l['billing_cycle'] === $lic['billing_cycle'])) {
-                    $flag = 'Price up ' . round(($new - (float) $lic['unit_price']) * 100 / (float) $lic['unit_price'], 1) . '%';
-                }
                 // Filling in what Align doesn't have starts ticked; replacing a value it has starts unticked (as for vendors)
                 $empty = $lic[$f] === null || $lic[$f] === '';
                 $rows[] = ['id' => "l$j:$f", 'kind' => 'license_set', 'what' => $lic['name'] . ': ' . $label, 'current' => self::show($f, $lic[$f]),
-                    'value' => self::show($f, $new), 'quote' => $l['quote'], 'checked' => $locked === null && $empty, 'flag' => $flag ?? ($empty ? null : 'Replaces what Align has'), 'locked' => $locked,
+                    'value' => self::show($f, $new), 'quote' => $l['quote'], 'checked' => $locked === null && $empty && !$doc, 'flag' => $flags($empty ? null : 'Replaces what Align has'), 'locked' => $locked,
                     'license_id' => (int) $lic['id'], 'field' => $f, 'set' => $new];
             }
         }
         return $rows;
+    }
+
+    /**
+     * 2.56.0 A license's price and billing period as one row ('also' holds the billing period), or null when the line has no
+     * price or Align has both already. Starts ticked only when Align has no price and the document says how it's billed.
+     */
+    private static function priceRow(int $j, array $l, array $lic, callable $flags): ?array
+    {
+        $price = $l['unit_price'];
+        $cycle = $l['billing_cycle'];
+        if ($price === null || (self::sameLicense('unit_price', $lic['unit_price'], $price) && ($cycle === null || $cycle === $lic['billing_cycle']))) {
+            return null;
+        }
+        $has = $lic['unit_price'] !== null && $lic['unit_price'] !== '';
+        $up = $has && (float) $lic['unit_price'] > 0 && $price > (float) $lic['unit_price'] && ($cycle === null || $cycle === $lic['billing_cycle'])
+            ? 'Price up ' . round(($price - (float) $lic['unit_price']) * 100 / (float) $lic['unit_price'], 1) . '%' : null;
+        $now = self::show('billing_cycle', $lic['billing_cycle']);
+        $flag = $flags($cycle === null ? "Billing not stated: Align has $now" : null, $up ?? ($has ? 'Replaces what Align has' : null));
+        return ['id' => "l$j:unit_price", 'kind' => 'license_set', 'what' => $lic['name'] . ': Price and billing', 'current' => $has ? self::show('unit_price', $lic['unit_price']) . ', ' . $now : null,
+            'value' => self::show('unit_price', $price) . ', ' . ($cycle === null ? $now . ' (kept)' : self::show('billing_cycle', $cycle)), 'quote' => $l['quote'],
+            'checked' => $flag === null, 'flag' => $flag, 'locked' => null, 'license_id' => (int) $lic['id'], 'field' => 'unit_price', 'set' => $price,
+            'also' => $cycle === null ? [] : ['billing_cycle' => $cycle]];
     }
 
     /** The client vendor (active first) whose name matches $name exactly (Vendors::key) or without company words, or null. */

@@ -78,12 +78,12 @@ final class Review
 
     /**
      * The frameworks the start page offers: those assigned to the client (assigned = true, ticked by default), then
-     * its unassigned active ones. Each with its number of groups (what one framework alone would send).
+     * its unassigned active ones. Each with its number of controls (each is checked on its own).
      */
     public static function frameworks(int $clientId): array
     {
         $rows = DB::all('SELECT f.id, f.name, (cf.client_id IS NOT NULL) AS assigned,
-                (SELECT COUNT(DISTINCT CASE WHEN c.tags IS NOT NULL AND c.tags <> \'\' THEN c.tags ELSE CONCAT(\'#\', c.id) END) FROM compliance_controls c WHERE c.framework_id = f.id) AS `groups`
+                (SELECT COUNT(*) FROM compliance_controls c WHERE c.framework_id = f.id) AS `groups`
             FROM compliance_frameworks f LEFT JOIN client_frameworks cf ON cf.framework_id = f.id AND cf.client_id = ?
             WHERE cf.client_id IS NOT NULL OR f.is_active = 1 ORDER BY assigned DESC, f.name', [$clientId]);
         foreach ($rows as &$r) {
@@ -139,6 +139,9 @@ final class Review
             foreach ($facts['sources'] as $n => $s) {
                 $sources[$n - 1] = array_merge($sources[$n - 1], $s); // AI's title and last review date
             }
+            if (count($facts['facts']) >= Facts::MAX_FACTS) { // 2.56.0 never cut without saying so
+                $sources[0]['note'] = trim((string) $sources[0]['note'] . ' AI listed the most facts it can in one review (' . Facts::MAX_FACTS . '), so it may have left some out. Review fewer documents at a time to be sure.');
+            }
             $groups = self::plan(array_keys($fws));
             $u = Auth::user();
             return DB::insert('ai_reviews', ['client_id' => $cid, 'frameworks' => self::enc(array_values($fws)), 'sources' => self::enc($sources),
@@ -167,12 +170,15 @@ final class Review
         };
         if ($docIds) {
             $in = implode(',', array_fill(0, count($docIds), '?'));
-            foreach (DB::all("SELECT id, title, kind, COALESCE(published_html, body_html) AS body_html, file_name, file_orig, file_type FROM documents WHERE client_id = ? AND status = 'active' AND id IN ($in) ORDER BY title", [$clientId, ...$docIds]) as $d) {
-                $src = ['kind' => 'document', 'document_id' => (int) $d['id'], 'file' => null, 'part' => null];
+            foreach (DB::all("SELECT id, title, kind, category, template_id, COALESCE(published_html, body_html) AS body_html, file_name, file_orig, file_type FROM documents WHERE client_id = ? AND status = 'active' AND id IN ($in) ORDER BY title", [$clientId, ...$docIds]) as $d) {
+                // 2.56.0 'policy': says what should happen (a policy or plan, or made from Align's template), so never proof that it does
+                $src = ['kind' => 'document', 'document_id' => (int) $d['id'], 'file' => null, 'part' => null,
+                    'policy' => $d['template_id'] !== null || in_array($d['category'], ['wisp', 'policy', 'procedure', 'plan'], true)];
                 if ($d['kind'] !== 'file') {
-                    $text = mb_substr(Eml::htmlToText((string) $d['body_html']), 0, Reader::MAX_TEXT);
+                    $full = Eml::htmlToText((string) $d['body_html']);
+                    $text = mb_substr($full, 0, Reader::MAX_TEXT);
                     $add(['name' => Reader::cleanName((string) $d['title']), 'type' => 'page', 'text' => $text, 'pages' => 0, 'bytes' => null,
-                        'note' => trim($text) === '' ? '"' . Reader::cleanName((string) $d['title']) . '" is empty.' : null], $src);
+                        'note' => trim($text) === '' ? '"' . Reader::cleanName((string) $d['title']) . '" is empty.' : (mb_strlen($full) > Reader::MAX_TEXT ? 'AI read only the first ' . number_format(Reader::MAX_TEXT) . ' characters of "' . Reader::cleanName((string) $d['title']) . '".' : null)], $src);
                     continue;
                 }
                 $path = Files::path($d['file_name']);
@@ -200,9 +206,9 @@ final class Review
     }
 
     /**
-     * The batch plan for frameworks $fwIds: one group per distinct non-empty tags string (the crosswalk) and one per
-     * untagged control, in framework and checklist order. Each: id (g1, g2…), controls (ids), and the first
-     * control's ref, title and guidance (cut to 300 characters) to show AI.
+     * The batch plan for frameworks $fwIds: one group per control (2.56.0; before, controls with the same tags shared the
+     * first one's answer), in framework and checklist order. Each: id (g1, g2…), controls (its id), ref, title and
+     * guidance (cut to 300 characters) to show AI, and policy: whether a written document can be the proof (policyOk).
      */
     public static function plan(array $fwIds): array
     {
@@ -212,20 +218,22 @@ final class Review
         $ids = array_map('intval', $fwIds);
         $in = implode(',', $ids);
         $groups = [];
-        $byKey = [];
         foreach (DB::all("SELECT id, framework_id, ref, title, guidance, tags FROM compliance_controls WHERE framework_id IN ($in)
             ORDER BY FIELD(framework_id, $in), sort, id") as $c) {
-            $tags = trim((string) $c['tags']);
-            $key = $tags !== '' ? "t:$tags" : 'c:' . $c['id'];
-            if (isset($byKey[$key])) {
-                $groups[$byKey[$key]]['controls'][] = (int) $c['id'];
-                continue;
-            }
-            $byKey[$key] = count($groups);
             $groups[] = ['id' => 'g' . (count($groups) + 1), 'controls' => [(int) $c['id']], 'ref' => (string) $c['ref'], 'title' => (string) $c['title'],
-                'guidance' => mb_substr(trim(preg_replace('/\s+/', ' ', (string) $c['guidance']) ?? ''), 0, 300)];
+                'guidance' => mb_substr(trim(preg_replace('/\s+/', ' ', (string) $c['guidance']) ?? ''), 0, 300), 'policy' => self::policyOk((string) $c['tags'], (string) $c['ref'])];
         }
         return $groups;
+    }
+
+    /**
+     * 2.56.0 Whether a control (by its main tag) asks for something written: a policy, plan, procedure, notice or contract. Then a
+     * document can show it's met; for any other control (also doing a risk assessment, a review or an audit, or separating
+     * duties) it shows at most that somebody wrote it down (Partial). $ref: the few with such a tag that ask for more.
+     */
+    public static function policyOk(string $tags, string $ref = ''): bool
+    {
+        return !in_array($ref, ['AC.L2-3.1.22', 'AC.L1-b.1.iv', 'A.8.14'], true) && preg_match('/^\s*(gov_policy|gov_privacy_notice|ir_plan|bc_plan|vendor_contracts)\b/', $tags) === 1;
     }
 
     /** How many matching steps a review has (batches of BATCH groups). */
@@ -316,7 +324,7 @@ final class Review
      * of the review's frameworks whose group AI answered: id ("c<control id>"), control_id, framework_id, ref,
      * title, current (status now), current_notes, status (suggested), reason, facts (each with its source's title),
      * source (the first cited fact's source number), checked (ticked by default: only when the control isn't
-     * assessed yet) and flag ("Replaces what Align has" otherwise). Ordered by framework, then checklist order.
+     * assessed yet and (2.56.0) a quote was found in the document) and flag (why it isn't). Ordered by framework, then checklist order.
      */
     public static function rows(array $review): array
     {
@@ -325,7 +333,9 @@ final class Review
             return [];
         }
         $groupOf = [];
+        $by = []; // group id => the group
         foreach ($review['groups'] as $g) {
+            $by[(string) $g['id']] = $g;
             foreach ($g['controls'] as $c) {
                 $groupOf[(int) $c] = (string) $g['id'];
             }
@@ -333,7 +343,7 @@ final class Review
         $facts = array_column($review['facts'], null, 'id');
         $in = implode(',', $fwIds);
         $rows = [];
-        foreach (DB::all("SELECT c.id, c.framework_id, c.ref, c.title, COALESCE(s.status, 'not_assessed') AS current, s.notes
+        foreach (DB::all("SELECT c.id, c.framework_id, c.ref, c.title, c.tags, COALESCE(s.status, 'not_assessed') AS current, s.notes
             FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
             WHERE c.framework_id IN ($in) ORDER BY FIELD(c.framework_id, $in), c.sort, c.id", [$review['client_id']]) as $c) {
             $m = $review['matches'][$groupOf[(int) $c['id']] ?? ''] ?? null;
@@ -351,9 +361,19 @@ final class Review
                 continue; // Matching::clean keeps only answers citing facts; checked again here
             }
             $fresh = $c['current'] === 'not_assessed';
+            // 2.56.0 A written policy isn't proof that a setting or practice is in place: Partial at most. Ticked by default only
+            // when words AI quoted are really in the document, and only for the control AI was asked about (a review started
+            // before 2.56.0 answered similar controls together)
+            $policy = $m['status'] === 'met' && !self::policyOk((string) $c['tags'], (string) $c['ref']) && !array_any($cited, fn($f) => ($f['kind'] ?? '') === 'done' && empty($review['sources'][$f['source'] - 1]['policy']));
+            $first = (int) ($by[$groupOf[(int) $c['id']]]['controls'][0] ?? 0);
+            $why = array_filter([$fresh ? null : 'Replaces what Align has', $first !== (int) $c['id'] ? 'Judged from ' . ($by[$groupOf[(int) $c['id']]]['ref'] ?? 'another control') . ', not this control' : null,
+                array_any($cited, fn($f) => ($f['found'] ?? null) === true) ? null : 'Quote not confirmed',
+                $m['status'] === 'met' && !$policy && !self::policyOk((string) $c['tags'], (string) $c['ref']) && ($review['sources'][$cited[0]['source'] - 1]['kind'] ?? '') === 'upload'
+                    ? 'From an uploaded file: check it\'s a record, not a policy' : null]);
             $rows[] = ['id' => 'c' . $c['id'], 'control_id' => (int) $c['id'], 'framework_id' => (int) $c['framework_id'], 'ref' => (string) $c['ref'], 'title' => (string) $c['title'],
-                'current' => $c['current'], 'current_notes' => $c['notes'], 'status' => $m['status'], 'reason' => (string) $m['reason'], 'facts' => $cited,
-                'source' => (int) $cited[0]['source'], 'checked' => $fresh, 'flag' => $fresh ? null : 'Replaces what Align has'];
+                'current' => $c['current'], 'current_notes' => $c['notes'], 'status' => $policy ? 'partial' : $m['status'],
+                'reason' => trim((string) $m['reason'] . ($policy ? ' Written down, but not shown to be in place: attach proof to mark it Met.' : '')), 'facts' => $cited,
+                'source' => (int) $cited[0]['source'], 'checked' => !$why, 'flag' => $why ? implode(' · ', $why) : null];
         }
         return $rows;
     }
@@ -370,7 +390,7 @@ final class Review
 
     /**
      * Controls of the review's frameworks assigned to the client now that AI found nothing for (no answer, or none
-     * that cited a fact), by framework id: [['ref', 'title']].
+     * that cited a fact), leaving out those already Met or Not applicable (2.56.0), by framework id: [['ref', 'title']].
      */
     public static function gaps(array $review): array
     {
@@ -382,7 +402,8 @@ final class Review
                 continue;
             }
             $out[(int) $f['id']] = [];
-            foreach (DB::all('SELECT id, ref, title FROM compliance_controls WHERE framework_id = ? ORDER BY sort, id', [$f['id']]) as $c) {
+            foreach (DB::all("SELECT c.id, c.ref, c.title FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
+                WHERE c.framework_id = ? AND COALESCE(s.status, '') NOT IN ('met', 'na') ORDER BY c.sort, c.id", [$review['client_id'], $f['id']]) as $c) {
                 if (!isset($found[(int) $c['id']])) {
                     $out[(int) $f['id']][] = $c;
                 }

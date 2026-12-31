@@ -71,7 +71,8 @@ TXT;
     {
         $t = str_replace(["\r\n", "\r"], "\n", mb_scrub($text));
         $t = preg_replace('/^\s*```[a-z]*\s*$/mi', '', $t) ?? '';
-        $t = strip_tags($t);
+        // 2.56.0 only real HTML tags: strip_tags() dropped everything after a "<", as in "must stay <$5k"
+        $t = preg_replace('#<!--.*?-->|</?(?:a|abbr|article|b|blockquote|body|br|button|code|div|em|font|footer|form|h[1-6]|head|header|hr|html|i|iframe|img|input|label|li|link|main|meta|object|ol|p|pre|s|script|section|small|span|strike|strong|style|sub|sup|svg|table|tbody|td|tfoot|th|thead|title|tr|u|ul|video)(?:\s[^<>]*)?/?>#is', '', $t) ?? '';
         $t = preg_replace('/[\x00-\x09\x0B-\x1F\x7F\x{2028}\x{2029}\x{202A}-\x{202E}\x{2066}-\x{2069}]+/u', ' ', $t) ?? '';
         $t = preg_replace('/\n{4,}/', "\n\n\n", $t) ?? '';
         return trim(mb_substr(trim($t), 0, $max));

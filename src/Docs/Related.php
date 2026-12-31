@@ -80,6 +80,7 @@ final class Related
             'retention-disposal' => '164.310(d)(2)(i)-(ii) disposal and media re-use',
             'hipaa-baa-checklist' => '164.308(b), 164.314(a) business associate contracts',
             'hipaa-breach-notification' => '164.400-414 breach notification',
+            'acceptable-use' => '164.308(a)(1)(ii)(C) sanctions; 164.310(b) workstation use', // 2.56.0
         ],
         'cmmc-l1' => [
             'cmmc-l1-affirmation' => 'Yearly self-assessment and affirmation (32 CFR 170.15, 170.22)',
@@ -94,7 +95,8 @@ final class Related
         ],
         'pci-dss-4' => [
             'information-security-policy' => 'Requirement 12.1',
-            'risk-assessment-report' => '12.3.1 targeted risk analyses (one per requirement that asks for it)',
+            'acceptable-use' => '12.2.1 acceptable use of end-user technologies', // 2.56.0
+            'risk-assessment-report' => 'A general risk report; 12.3.1 also needs a targeted risk analysis for each requirement that asks for one',
             'security-awareness-policy' => '12.6',
             'vendor-risk-policy' => '12.8 service providers',
             'retention-disposal' => '3.2.1 data retention and disposal; 9.4.6-9.4.7 media destruction',

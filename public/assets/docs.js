@@ -364,7 +364,42 @@ document.addEventListener('DOMContentLoaded', () => {
   const guide = $('doc-guide');
   const BLANK = /\[[^[\]\r\n]{1,120}\]/g;
   const INLINE = ['bold', 'italic', 'underline', 'strike', 'color', 'background', 'link', 'code', 'script', 'size', 'font'];
+  // (2.56.0) Not blanks for anyone to fill: the word in the templates' own instruction, and the last approval block's
+  // name, date and next review date, which signing fills in. The same rules as Docs\Blanks::PROMPT and approval().
+  const PROMPT = /^\[(bracketed|brackets?)\]$/i;
+  const APPROVER = /(^|[^\p{L}\p{N}_])(approv[\p{L}\p{N}_]*|official|owner|administrator|affirm[\p{L}\p{N}_]*|accepted|signed|authori[sz]ed|responsible|manager|officer)(?![\p{L}\p{N}_])/iu;
+  const NOT_APPROVER = ['name', 'prepared by', 'printed name', 'employee name'];
+  const LINE = /^(?:signature|date|next review|re-review|last test date|board approval|reviewed with|prepared with|title|version)\b[^:]{0,60}:|^[^:]{1,60}:\s*(?:\[[^\]]{0,120}\]|_{3,})$/iu;
+  /** The [start, end] offsets of the lines in text that signing fills in. plain(offset): an ordinary paragraph (not a list or heading). */
+  const approval = (text, plain) => {
+    const lines = [];
+    let at = 0;
+    text.split(/(\n|\s+[·—]\s+(?=[^:\n[\]]{1,60}:))/u).forEach((part, i) => {
+      if (i % 2 === 0 && part.trim()) lines.push([at, at + part.length, part.trim(), plain(at)]);
+      at += part.length;
+    });
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const name = /^([^:]{1,60}):\s*(\[[^\]]{0,120}\]|_{3,}|)$/u.exec(lines[i][2]);
+      if (!name || !lines[i][3] || NOT_APPROVER.includes(name[1].trim().toLowerCase()) || !APPROVER.test(name[1])) continue;
+      const out = [lines[i].slice(0, 2)];
+      let signed = false;
+      for (let j = i + 1; j < Math.min(lines.length, i + 12) && lines[j][3] && LINE.test(lines[j][2]); j++) {
+        const sig = /^signature\s*:\s*(.*)$/iu.exec(lines[j][2]);
+        const kind = /^(date|next review|re-review)\b/i.exec(lines[j][2]);
+        if (sig) {
+          if (signed || !/^(\[[^\]]*\]|_{3,}|)$/u.test(sig[1])) break;
+          signed = true;
+        } else if (kind) {
+          const k = kind[1].toLowerCase() === 'date' ? 1 : 2; // one date and one review date, as on the server
+          if (!out[k]) out[k] = lines[j].slice(0, 2);
+        }
+      }
+      if (signed) return out.filter(Boolean);
+    }
+    return [];
+  };
   let blanks = [];
+  let toSign = false; // an approval block is waiting to be signed
   /** The headings (h1-h3) and blanks in the editor now: {heads: [{index, level, text}], blanks: [{index, text, head, before}]}. */
   const scan = () => {
     const heads = [];
@@ -377,10 +412,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     const text = quill.getText();
     const found = [];
+    const signed = approval(text, (i) => { const f = quill.getFormat(i); return !f.list && !f.header && !f.blockquote && !f['code-block']; });
+    toSign = signed.length > 0;
     let m;
     BLANK.lastIndex = 0;
     while ((m = BLANK.exec(text)) !== null) {
-      if (/^\[\d+\]$/.test(m[0])) continue;
+      const pos = m.index;
+      if (/^\[\d+\]$/.test(m[0]) || PROMPT.test(m[0]) || signed.some((r) => pos >= r[0] && pos < r[1])) continue;
       const lineStart = text.lastIndexOf('\n', m.index - 1) + 1;
       let head = -1;
       heads.forEach((h, i) => { if (h.index <= m.index) head = i; });
@@ -471,6 +509,13 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       list.appendChild(row);
     });
+    if (toSign) { // (2.56.0)
+      const p = document.createElement('p');
+      p.className = 'small text-muted px-3 py-2 mb-0';
+      p.dataset.toSign = '';
+      p.textContent = 'The approval block (name, signature and dates) is filled in when the document is signed.';
+      list.appendChild(p);
+    }
     // The outline: each heading, indented by level, with the blanks left under it
     const out = $('doc-outline');
     out.replaceChildren();

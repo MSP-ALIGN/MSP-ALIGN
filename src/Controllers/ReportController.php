@@ -395,7 +395,7 @@ final class ReportController
         foreach ($clients as $c) {
             $devs = $byClient[(int) $c['id']] ?? [];
             $f = $lc->forecast($devs);
-            $fs = array_map(fn($s) => $s['score'], $scores[$c['id']] ?? []);
+            $fs = $scores[$c['id']] ?? [];
             $rows[] = $c + [
                 'summary' => Lifecycle::summarize($devs),
                 'healthy' => count(array_filter($devs, fn($d) => !in_array($d['status_tone'], ['bad', 'warn'], true))),
@@ -403,7 +403,7 @@ final class ReportController
                 'bad' => count(array_filter($devs, fn($d) => $d['status_tone'] === 'bad')),
                 'years' => Lifecycle::yearTotals($f),
                 'planned' => (float) ($planned[$c['id']] ?? 0),
-                'compliance' => $fs ? (int) round(array_sum($fs) / count($fs)) : null,
+                'compliance' => Compliance::average($fs),
                 'last_meeting' => $lastMet[$c['id']] ?? null,
             ];
         }

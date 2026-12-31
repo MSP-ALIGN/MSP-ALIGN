@@ -113,6 +113,13 @@ final class Todo
                     'detail' => implode(', ', array_map(fn($t) => $t['label'], array_slice($b['tasks'], 0, 4))) . ($n > 4 ? ', …' : '') . '. Mark each done with a note or document.',
                     'link' => '/clients/' . (int) $cid . '/compliance#compliance-tasks', 'action' => 'Open', 'count' => $over ?: $n]; // (what makes it this urgent)
             }
+            foreach (\Align\Compliance\Recheck::clients() as $w) { // 2.56.0 Met answers from before it to confirm
+                $n = (int) $w['n'];
+                $out[] = ['key' => "crecheck-{$w['client_id']}", 'category' => 'compliance', 'icon' => 'fa-clipboard-question', 'tone' => 'warning',
+                    'title' => $plural($n, 'compliance answer', 'compliance answers') . ' to re-check', 'client' => $w['client_name'], 'client_id' => (int) $w['client_id'],
+                    'detail' => 'Marked Met by an automatic check or an AI review that may not show it (' . $w['frameworks'] . '). Confirm or change each one.',
+                    'link' => '/clients/' . (int) $w['client_id'] . '/compliance/' . (int) $w['framework_id'] . '?filter=recheck', 'action' => 'Review', 'count' => $n];
+            }
             foreach (\Align\Compliance\ClientQuestions::waitingAll() as $w) {
                 $n = (int) $w['n'];
                 $out[] = ['key' => "canswer-{$w['client_id']}", 'category' => 'clients', 'icon' => 'fa-inbox', 'tone' => 'info',

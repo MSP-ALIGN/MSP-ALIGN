@@ -29,7 +29,7 @@ $badge = function (string $s) use ($st): string {
 ?>
 <div class="d-flex flex-wrap align-items-center mb-3 gap-2">
   <h1 class="h4 mb-0 me-auto"><i class="fas fa-route me-2 text-primary"></i><?= e($fw['name']) ?> setup</h1>
-  <span class="small text-muted me-2">Score <b class="text-<?= e($score['tone']) ?>"><?= (int) $score['score'] ?>%</b> · <?= (int) $score['assessed'] ?>% assessed</span>
+  <span class="small text-muted me-2">Score <b class="text-<?= e($score['tone']) ?>"><?= e($score['label']) ?></b> · <?= (int) $score['assessed'] ?>% assessed</span>
   <a class="btn btn-sm btn-default" href="/clients/<?= $id ?>/compliance/<?= $fid ?>"><i class="fas fa-list-check me-1"></i>Open the checklist</a>
 </div>
 <?php if (!empty($setup['finished_at'])): ?><div class="alert alert-success py-2 small"><i class="fas fa-flag-checkered me-1"></i>Setup finished <?= e(fmt_date($setup['finished_at'])) ?>. You can go back to any step to update answers.</div><?php endif; ?>
@@ -83,7 +83,7 @@ $badge = function (string $s) use ($st): string {
             <tbody>
             <?php foreach ($evidence as $c): $i = $c['indicator']; ?>
               <tr data-evidence="<?= (int) $c['id'] ?>"><td><b><?= e($c['ref']) ?></b> <span class="small"><?= e($c['title']) ?></span></td>
-                <td class="small"><?php if ($i && empty($i['unknown'])): ?><i class="fas fa-robot me-1 text-<?= !empty($i['ok']) ? 'success' : 'danger' ?>"></i><?= e(($i['label'] ?? '') . ': ' . ($i['text'] ?? '')) ?><?php else: ?><span class="text-muted"><i class="fas fa-plug me-1"></i><?= e($i['text'] ?? 'Not connected, so it can\'t be checked yet.') ?></span><?php endif; ?></td>
+                <td class="small"><?php if ($i && empty($i['unknown'])): ?><i class="fas fa-robot me-1 text-<?= !empty($i['ok']) ? 'success' : 'danger' ?>"></i><?= e(($i['label'] ?? '') . ': ' . ($i['text'] ?? '')) ?><?php if (!empty($i['supports'])): /* 2.56.0 */ ?> <span class="text-muted">· Supports this control; it doesn't show it's met</span><?php endif; ?><?php else: ?><span class="text-muted"><i class="fas fa-plug me-1"></i><?= e($i['text'] ?? 'Not connected, so it can\'t be checked yet.') ?></span><?php endif; ?></td>
                 <td><?= $badge((string) $c['status']) ?></td></tr>
             <?php endforeach; ?>
             </tbody></table></div>
@@ -120,6 +120,23 @@ $badge = function (string $s) use ($st): string {
     <a class="btn btn-primary" href="<?= e("$base?step=5") ?>">Continue <i class="fas fa-arrow-right ms-1"></i></a>
 
   <?php elseif ($step === 5): /* ---- Questions, one per topic */ ?>
+    <?php $raises = fn(array $cs) => '<ul class="list-unstyled small mb-0 mt-1">' . implode('', array_map(fn($c) => '<li class="mb-1">' . $badge($c['status']) . ' <b>' . e($c['ref']) . '</b> ' . e($c['title'])
+        . ($c['check'] ? ' <span class="text-' . ($c['check']['ok'] ? 'muted' : 'danger') . '"><i class="fas fa-robot mx-1"></i>' . e($c['check']['text']) . '</span>' : '') . '</li>', $cs)) . '</ul>'; ?>
+    <?php if ($canEdit && !empty($held)): /* 2.56.0 */ ?>
+      <form method="post" action="<?= e($act('replace')) ?>" class="card border-warning" id="setup-held">
+        <div class="card-header py-2"><h2 class="card-title h6 mt-1"><i class="fas fa-triangle-exclamation text-warning me-2"></i>These already have a different answer</h2></div>
+        <div class="card-body"><?= csrf_field() ?><input type="hidden" name="page" value="<?= (int) $page ?>">
+          <p class="small text-muted">Everything else was saved. Tick a topic only if you checked that the problem is fixed.</p>
+          <?php $byKey = array_column($groups, null, 'key'); foreach ($held as $key => $h): $to = Setup::ANSWERS[$h['a']]; ?>
+            <div class="border rounded p-2 mb-2" data-held="<?= e((string) $key) ?>">
+              <label class="fw-semibold"><input type="checkbox" class="form-check-input me-2" name="replace[]" value="<?= e((string) $key) ?>">Change <?= count($h['controls']) ?> to <?= e(Compliance::STATUSES[$to[1]][0]) ?><?= isset($byKey[$key]) ? ': ' . e($byKey[$key]['topic'][0]) : '' ?></label>
+              <?= $raises($h['controls']) ?>
+            </div>
+          <?php endforeach; ?>
+          <button class="btn btn-warning btn-sm">Replace the ticked ones</button> <button class="btn btn-default btn-sm" name="replace" value="">Keep the earlier answers</button>
+        </div>
+      </form>
+    <?php endif; ?>
     <div class="card card-dark"><div class="card-header py-2 d-flex align-items-center"><h2 class="card-title h5 mt-1 me-auto">5. Questions</h2>
       <span class="small"><?= (int) $answered ?> of <?= (int) $total ?> topics answered · page <?= (int) $page ?> of <?= (int) $pages ?></span></div>
       <form method="post" action="<?= e($act('answer')) ?>" class="card-body" id="setup-questions">
@@ -185,8 +202,10 @@ $badge = function (string $s) use ($st): string {
               <div class="small text-muted"><?= e($w['from_name']) ?> · <?= e(fmt_date($w['answered_at'])) ?></div>
               <div class="fw-semibold"><?= e($w['question']) ?></div>
               <div><b><?= e(ClientQuestions::ANSWERS[$w['answer']] ?? $w['answer']) ?></b><?= $w['answer_note'] ? ' · ' . e($w['answer_note']) : '' ?></div>
+              <?php if (!empty($w['raises'])): /* 2.56.0 */ ?><div class="small mt-1 text-warning-emphasis" data-raises><b>Align has a different answer for <?= count($w['raises']) ?>:</b><?= $raises($w['raises']) ?></div><?php endif; ?>
               <?php if ($canEdit): ?>
                 <form method="post" action="<?= e($act('review')) ?>" class="d-inline"><?= csrf_field() ?><input type="hidden" name="question_id" value="<?= (int) $w['id'] ?>"><input type="hidden" name="page" value="<?= (int) $page ?>"><input type="hidden" name="accept" value="1">
+                  <?php if (!empty($w['raises'])): ?><label class="small me-2"><input type="checkbox" class="form-check-input me-1" name="replace" value="1">Replace <?= count($w['raises']) === 1 ? 'it' : 'them' ?> too</label><?php endif; ?>
                   <button class="btn btn-xs btn-success mt-1"><?= $w['answer'] === 'unsure' ? 'Mark seen' : 'Accept' ?></button></form>
                 <form method="post" action="<?= e($act('review')) ?>" class="d-inline"><?= csrf_field() ?><input type="hidden" name="question_id" value="<?= (int) $w['id'] ?>"><input type="hidden" name="page" value="<?= (int) $page ?>">
                   <button class="btn btn-xs btn-default mt-1">Decline</button></form>

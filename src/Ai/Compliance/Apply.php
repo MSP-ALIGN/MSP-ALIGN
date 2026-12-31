@@ -125,7 +125,8 @@ final class Apply
         $evidence = trim((string) ($old['evidence'] ?? ''));
         $quotes = [];
         foreach ($r['facts'] as $f) {
-            $quote = '“' . ($f['quote'] ?? $f['text']) . '”';
+            // 2.56.0 quote marks only around words found in the document; anything else is AI's summary and says so
+            $quote = ($f['found'] ?? null) === true ? '“' . $f['quote'] . '”' : 'AI summary, not a quote: ' . $f['text'];
             if (!str_contains($evidence, $quote)) { // 2.30.0 the same words aren't added twice (an earlier review)
                 $quotes[] = $quote . ' (' . $f['source_title'] . ')';
             }
@@ -133,7 +134,7 @@ final class Apply
         $src = $review['sources'][$r['source'] - 1] ?? [];
         $doc = ($src['kind'] ?? '') === 'document' ? (int) $src['document_id'] : (int) ($kept[$r['source']] ?? 0);
         DB::upsert('client_control_status', [
-            'client_id' => $cid, 'control_id' => $r['control_id'], 'status' => $r['status'],
+            'client_id' => $cid, 'control_id' => $r['control_id'], 'status' => $r['status'], 'recheck' => null,
             'notes' => self::join($notes, "\n\n", $note, 5000),
             'evidence' => self::join($evidence, "\n", implode("\n", array_unique($quotes)), 2000) ?: null,
             'document_id' => isset($clientDocs[$doc]) ? $doc : (isset($clientDocs[(int) ($old['document_id'] ?? 0)]) ? (int) $old['document_id'] : null),

@@ -48,8 +48,8 @@ def checks(label, Q):
        f"{label}: CIS IG1 is v8.1, every safeguard has guidance and the Control's name ({ig1})")
     defender = Q("select count(*) n from compliance_controls c join compliance_frameworks f on f.id = c.framework_id where f.slug = 'm365-baseline' and c.guidance like '%%MS.DEFENDER%%'")[0]["n"]
     ok(defender == 0 and one("m365-baseline", "M365-ID-19") and one("m365-baseline", "M365-DEV-03").get("auto_check") is None, f"{label}: Microsoft 365 cites the Security Suite baseline ({defender} old IDs)")
-    ok(one("cmmc-l2", "RA.L2-3.11.1").get("title", "").endswith("transmission of CUI.") and "Phase 2 began Nov 10, 2026" in
-       Q("select description d from compliance_frameworks where slug = 'cmmc-l1'")[0]["d"], f"{label}: CMMC wording and dates corrected")
+    ok(one("cmmc-l2", "RA.L2-3.11.1").get("title", "").endswith("transmission of CUI.") and "check the program's status at dodcio.defense.gov/CMMC" in
+       Q("select description d from compliance_frameworks where slug = 'cmmc-l1'")[0]["d"], f"{label}: CMMC wording corrected ((2.56.0) the phase dates point to the program's status)")
     ok(one("ccpa-cpra", "1798.120(c)") and one("msp-baseline", "MSB-28") and one("cyber-insurance", "CI-20"), f"{label}: the CCPA, MSP baseline and insurance additions are there")
     # The adopted CCPA regulations number the audit components §7123(c)(1)-(18), in the draft's order; the Huntress and
     # training checks migration 063 linked by the draft refs stay on the same controls

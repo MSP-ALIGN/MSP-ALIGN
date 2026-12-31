@@ -140,6 +140,16 @@ final class DocumentSignatureController
         redirect("/documents/$id#signatures");
     }
 
+    /** POST: 2.56.0 takes a request off the Documents page's list of signed PDFs to look at (Signing::missedBlocks). */
+    public static function blockOk(int $id, int $rid): void
+    {
+        Auth::requireRole('tech');
+        $r = self::request($id, $rid);
+        \Align\DB::run('UPDATE doc_sign_requests SET block_missed = 0 WHERE id = ?', [$r['id']]);
+        \Align\Audit::log('document.sign_block_ok', "#$id request #{$r['id']}: signed PDF looked at");
+        redirect('/documents#missed-blocks');
+    }
+
     /**
      * POST: the staff countersignature once every signer has signed: needs the consent box and a valid signature, and
      * completes the request only from "countersign".

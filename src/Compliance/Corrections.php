@@ -100,6 +100,9 @@ final class Corrections
             self::settle("$release:$kind:$id:$field"); // (2.38.3 review) an admin typed the correction in themselves
             return 'already';
         }
+        if ($cur !== null && isset(self::later($release)[$cur])) {
+            return 'already'; // 2.56.0 a later release corrected it again: this one has nothing to say about it any more
+        }
         $table = $kind === 'framework' ? 'compliance_frameworks' : 'compliance_controls';
         if ($cur === $old) {
             DB::run("UPDATE $table SET $field = ? WHERE id = ?", [$new, $id]); // $field is whitelisted by the caller
@@ -107,6 +110,25 @@ final class Corrections
         }
         self::pending($release, $kind, $id, $fid, null, $ref, $field, $cur, $new, $why);
         return 'pending';
+    }
+
+    /** 2.56.0 The corrected texts of the releases after $release: text => true. */
+    private static function later(string $release): array
+    {
+        static $cache = [];
+        if (!isset($cache[$release])) {
+            $cache[$release] = [];
+            foreach (glob(APP_ROOT . '/db/corrections/*.php') ?: [] as $f) {
+                if (version_compare(basename($f, '.php'), $release, '>')) {
+                    foreach (require $f as $it) {
+                        foreach (($it['set'] ?? []) + ($it['framework'] ?? []) as [, $new]) {
+                            $cache[$release][(string) $new] = true;
+                        }
+                    }
+                }
+            }
+        }
+        return $cache[$release];
     }
 
     /** Adds a missing control after the control with ref $it['after'] (or at the end). */

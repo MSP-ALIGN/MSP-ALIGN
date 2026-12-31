@@ -86,7 +86,9 @@ IDs. Keep that kind of information out of notes, meeting notes and documents.
   review is applied or discarded (14 days at most). Documents go to the AI provider between random-boundary markers
   with the never-follow-instructions rule; so do the facts AI read in them when they are compared with the controls.
   AI's answers are taken only as fixed fields (statuses from a fixed list, cited facts that exist, sizes cut), an
-  answer that cites nothing is dropped, and nothing changes until a person ticks it. Only the rows Align offers can be
+  answer that cites nothing is dropped, and nothing changes until a person ticks it. (2.56.0) Words AI quotes are looked
+  up in the document's text; ones that aren't there are never shown or saved as a quote, and a written policy alone never
+  marks a technical control Met. Only the rows Align offers can be
   applied, with the checklist's own rules, and every change is audited, marked "from AI review". An answer the
   provider cut off at its length limit is refused, never half-used. The facts AI read are cleared when a review is
   discarded, and 90 days after it was applied (what was applied stays in the checklist).

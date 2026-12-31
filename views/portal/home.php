@@ -139,7 +139,7 @@ $vcio = $provider['vcio'] ?? null;
           <div class="card-tools"><a href="/portal/compliance" class="btn btn-tool">Details</a></div></div>
         <ul class="list-group list-group-flush small">
           <?php foreach ($frameworks as $fw): ?>
-            <li class="list-group-item py-2"><a href="/portal/compliance/<?= (int) $fw['id'] ?>" class="d-flex text-dark"><span class="me-auto"><?= e($fw['name']) ?></span><b class="text-<?= $fw['score']['tone'] ?>"><?= (int) $fw['score']['score'] ?>%</b></a>
+            <li class="list-group-item py-2"><a href="/portal/compliance/<?= (int) $fw['id'] ?>" class="d-flex text-dark"><span class="me-auto"><?= e($fw['name']) ?></span><b class="text-<?= $fw['score']['tone'] ?>"><?= e($fw['score']['label']) ?></b></a>
               <div class="progress progress-xxs mt-1"><div class="progress-bar bg-<?= $fw['score']['tone'] ?>" style="width:<?= (int) $fw['score']['score'] ?>%"></div></div></li>
           <?php endforeach; ?>
         </ul>

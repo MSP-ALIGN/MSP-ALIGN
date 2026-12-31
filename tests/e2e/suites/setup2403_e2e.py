@@ -97,6 +97,10 @@ try:
     ok(st_of(cs[0]["ref"]) == "na", "a note doesn't overwrite an item marked Not applicable by hand")
     f2 = dict(form); f2[f"a[{k}]"] = "yes"
     tech.post(B + f"/clients/{C}/compliance/{MSB}/setup/answer", data=f2)
+    ok(all(st_of(c["ref"]) == "partial" for c in cs[1:]), "(2.56.0) turning Partly into Yes waits for a yes")
+    ok(f'data-held="{k}"' in page(5) and "These already have a different answer" in page(5), "with what it would change")
+    tech.post(B + f"/clients/{C}/compliance/{MSB}/setup/replace", data={"_csrf": form["_csrf"], "page": "1", "replace[]": k})
+    ok('id="setup-held"' not in page(5), "then the question is gone")
     ok(all(st_of(c["ref"]) == "met" for c in cs[1:]) and st_of(cs[0]["ref"]) == "na", "changing the answer answers the other items; the Not applicable one stays")
 
     # ---- the Questions step ticks once nothing is Not assessed

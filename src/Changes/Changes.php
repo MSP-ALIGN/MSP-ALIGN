@@ -420,7 +420,8 @@ final class Changes
         $rows = [];
         foreach ($fws as $f) {
             $id = (int) $f['id'];
-            $now = Compliance::score($clientId, $id)['score'];
+            $sc = Compliance::score($clientId, $id);
+            $now = $sc['counts'] ? $sc['score'] : null; // 2.56.0 not started: no figure, never 0%
             $old = $then !== null && isset($then[(string) $id]) ? $then[(string) $id] : null; // the snapshot keys scores by framework id
             $rows[] = ['id' => $id, 'name' => $f['name'], 'now' => $now, 'then' => $old !== null ? (int) $old : null,
                 'change' => $old !== null && $now !== null ? (int) $now - (int) $old : null,

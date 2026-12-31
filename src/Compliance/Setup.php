@@ -89,6 +89,24 @@ final class Setup
         'cmmc-l2' => ['SC.L2-3.13.2', 'AC.L2-3.1.18'],
     ];
 
+    /**
+     * 2.56.0 Controls asked on their own, never answered by their topic's question or filled from a matching answer: they ask
+     * for more than the topic does ("Is sensitive data encrypted?" isn't FIPS-validated cryptography; a yearly risk
+     * assessment isn't PCI's targeted risk analysis or a CCPA one), or they state a fact about the client. Patterns for the
+     * ref, whatever the framework, so a copy of a built-in one follows too.
+     */
+    private const ALONE = [
+        'cmmc-l2' => '/^(CA\.L2-3\.12\.4|SC\.L2-3\.13\.1[01])$/',
+        'pci-dss-4' => '/^(3\.5\.1\.1|3\.6\.|3\.7\.|5\.2\.3\.1$|5\.3\.2\.1$|9\.5\.1\.2\.1$|10\.4\.2\.1$|11\.3\.2$|12\.3\.[12]$|12\.10\.4\.1$)/',
+        'ccpa-cpra' => '/^(1798\.140|§71(20|21|22|24|50|52|55|57)$|§72)/u',
+    ];
+
+    /** 2.56.0 Whether the control $ref is asked on its own (ALONE). */
+    public static function alone(string $ref): bool
+    {
+        return array_any(self::ALONE, fn($p) => preg_match($p, $ref) === 1);
+    }
+
     /** Answer choices on the Questions step => the status they set. */
     public const ANSWERS = [
         'yes' => ['Yes', 'met'],
@@ -220,14 +238,15 @@ final class Setup
         foreach (DB::all("SELECT c.id, c.ref, c.title, c.auto_check, COALESCE(s.status, 'not_assessed') AS status FROM compliance_controls c
             LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
             WHERE c.framework_id = ? AND c.auto_check IS NOT NULL AND c.auto_check <> '' ORDER BY c.sort, c.id", [$clientId, $fwId]) as $c) {
-            $out[] = $c + ['indicator' => $indicators[$c['auto_check']] ?? null];
+            $out[] = $c + ['indicator' => Compliance::indicatorFor($indicators, $c)]; // 2.56.0
         }
         return $out;
     }
 
     /**
      * Uses the automatic checks' results: each control still Not assessed whose check suggests Met or Not met gets
-     * that status, with a note saying where it came from. Returns how many were set.
+     * that status, with a note saying where it came from. (2.56.0) A check that only supports the control never sets Met.
+     * Returns how many were set.
      */
     public static function useEvidence(int $clientId, int $fwId, array $indicators): int
     {
@@ -237,7 +256,7 @@ final class Setup
             if ($c['status'] !== 'not_assessed' || !in_array($s, ['met', 'not_met'], true)) {
                 continue;
             }
-            DB::upsert('client_control_status', ['client_id' => $clientId, 'control_id' => $c['id'], 'status' => $s,
+            DB::upsert('client_control_status', ['client_id' => $clientId, 'control_id' => $c['id'], 'status' => $s, 'recheck' => null,
                 'notes' => mb_substr('From the automatic check: ' . ($c['indicator']['label'] ?? $c['auto_check']) . ' (' . ($c['indicator']['text'] ?? '') . ').', 0, 5000),
                 'updated_by' => Auth::id()], ['client_id', 'control_id']);
             $n++;
@@ -256,12 +275,13 @@ final class Setup
     {
         $topics = self::topics();
         $groups = [];
-        foreach (DB::all("SELECT c.id, c.ref, c.title, c.guidance, c.tags, COALESCE(s.status, 'not_assessed') AS status, s.notes
+        foreach (DB::all("SELECT c.id, c.ref, c.title, c.guidance, c.tags, c.auto_check, COALESCE(s.status, 'not_assessed') AS status, s.notes
             FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
             WHERE c.framework_id = ? ORDER BY c.sort, c.id", [$clientId, $fwId]) as $c) {
             $main = Compliance::tagList($c['tags'])[0] ?? null;
-            $key = $main !== null && isset($topics[$main]) ? $main : 'control-' . $c['id'];
-            $groups[$key] ??= ['key' => $key, 'topic' => $topics[$main] ?? [$c['ref'], $c['title'], '', ''], 'controls' => [], 'elsewhere' => []];
+            $own = $main === null || !isset($topics[$main]) || self::alone((string) $c['ref']); // 2.56.0 asked by itself
+            $key = $own ? 'control-' . $c['id'] : $main;
+            $groups[$key] ??= ['key' => $key, 'topic' => $own ? [$c['ref'], $c['title'], '', (string) $c['guidance']] : $topics[$main], 'controls' => [], 'elsewhere' => []];
             $groups[$key]['controls'][] = $c;
         }
         // The same topics in the client's other frameworks, answered
@@ -327,8 +347,10 @@ final class Setup
      * hand: change those on the checklist). A dated line with the answer and $note is added under each control's earlier note (the newest
      * 5000 characters are kept). Returns the controls changed.
      * The topic key must be one of groups()' keys (a tag, or control-<id> of this framework).
+     * 2.56.0 $replace false leaves out the controls whose Not met or Partial this answer would turn into something better
+     * (raises()): staff confirm those first.
      */
-    public static function answer(int $clientId, int $fwId, string $key, string $answer, string $note = ''): int
+    public static function answer(int $clientId, int $fwId, string $key, string $answer, string $note = '', bool $replace = true): int
     {
         if (!isset(self::ANSWERS[$answer])) {
             return 0;
@@ -351,10 +373,13 @@ final class Setup
             // topic is answered Not applicable: the topic's status leaves those items out, so its answer is about the rest
             $keepNa = $c['status'] === 'na' && $status !== 'na';
             $old = trim((string) $c['notes']);
+            if (!$replace && self::raises((string) $c['status'], $status)) {
+                continue;
+            }
             if ($keepNa || ($c['status'] === $status && ($note === '' || str_contains($old, $note)))) {
                 continue;
             }
-            $row = ['client_id' => $clientId, 'control_id' => $c['id'], 'status' => $status, 'updated_by' => Auth::id()];
+            $row = ['client_id' => $clientId, 'control_id' => $c['id'], 'status' => $status, 'recheck' => null, 'updated_by' => Auth::id()];
             // (2.40.0 review) Added as a dated line under any earlier note (a client's answer or an automatic check's
             // note is never lost); with no new note, a change of answer still says when and to what
             $line = date('Y-m-d') . ' ' . self::ANSWERS[$answer][0] . ($note !== '' ? ': ' . $note : '') . ' (guided setup)';
@@ -365,6 +390,31 @@ final class Setup
             $n++;
         }
         return $n;
+    }
+
+    /** 2.56.0 Whether changing $old to $new drops a problem somebody or a check recorded: Not met or Partial to better. */
+    private static function raises(string $old, string $new): bool
+    {
+        return in_array($old, ['not_met', 'partial'], true) && $new !== $old && in_array($new, ['met', 'na', ...($old === 'not_met' ? ['partial'] : [])], true);
+    }
+
+    /**
+     * 2.56.0 The controls a topic's $answer (ANSWERS) would raise from Not met or Partial: [[id, ref, title, status, check =>
+     * what its automatic check says now, or null], …]. Empty when nothing needs confirming. $indicators: Compliance::forClient().
+     */
+    public static function wouldRaise(int $clientId, int $fwId, string $key, string $answer, array $indicators): array
+    {
+        $new = self::ANSWERS[$answer][1] ?? null;
+        $group = $new === null ? null : array_find(self::groups($clientId, $fwId), fn($g) => $g['key'] === $key);
+        $out = [];
+        foreach ($group['controls'] ?? [] as $c) {
+            if (self::raises((string) $c['status'], $new)) {
+                $i = Compliance::indicatorFor($indicators, $c);
+                $out[] = ['id' => (int) $c['id'], 'ref' => (string) $c['ref'], 'title' => (string) $c['title'], 'status' => (string) $c['status'],
+                    'check' => $i && empty($i['unknown']) ? ['ok' => !empty($i['ok']), 'text' => ($i['label'] ?? '') . ': ' . ($i['text'] ?? '')] : null];
+            }
+        }
+        return $out;
     }
 
     /**

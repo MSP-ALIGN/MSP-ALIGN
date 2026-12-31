@@ -69,10 +69,11 @@ or card numbers. See [Security](SECURITY.md).
 **Does MSP Align use AI? What does it send?**
 Only if an admin sets it up under Integrations → AI (Claude, OpenAI, Grok, Gemini or your own Ollama server), and each
 feature has its own switch. A request is sent only when someone presses a button: the document they upload or pick
-(vendor invoices, policies), or a summary of the client's numbers for QBR and alignment write-ups, which leaves out
-contacts' names, email addresses, phone numbers, device names and serial numbers. Align keeps the token counts and who
-asked, never the text. Nothing changes until a person reviews and ticks it, AI's text is never shown in the client
-portal, a monthly token limit stops it for everyone, and it's always off on a test server. See [Security](SECURITY.md).
+(vendor invoices, policies), a meeting's notes, or a summary of the client's numbers for QBR and alignment write-ups,
+which leaves out contacts' names, email addresses, phone numbers, device names and serial numbers. Drafting a document
+also sends the client's details and answers for documents (its main contact, security lead, insurer and so on). Align keeps the token counts and who
+asked, never the text. Nothing changes until a person reviews and ticks it, clients see AI's text only in what your team
+saves or publishes for them (an agenda, a document), a monthly token limit stops it for everyone, and it's always off on a test server. See [Security](SECURITY.md).
 
 **How are updates kept safe?**
 Since 2.0, a server installs only releases signed with the project's release key, which is never stored on GitHub or a build machine, and refuses

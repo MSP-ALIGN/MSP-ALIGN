@@ -63,7 +63,7 @@ final class Compliance
             'last_reviewed' => $r['last_reviewed'],
             'next_review' => $r['next_review'],
             'score' => ['percent' => (int) $s['score'], 'met' => (int) $s['met'], 'partial' => (int) $s['partial'], 'not_met' => (int) $s['not_met'],
-                'not_assessed' => (int) $s['not_assessed'], 'applicable' => (int) $s['applicable'], 'assessed_percent' => (int) $s['assessed']],
+                'not_assessed' => (int) $s['not_assessed'], 'applicable' => (int) $s['applicable'], 'assessed_percent' => (int) $s['assessed'], 'started' => (int) $s['assessed'] > 0 || $s['counts']], // 2.56.0 started
             'url' => Out::url("/clients/$clientId/compliance/{$r['framework_id']}"),
         ];
     }
@@ -190,7 +190,7 @@ final class Compliance
         if (!array_any($new, fn($v, $k) => $text($old[$k] ?? null) !== $text($v))) {
             return false;
         }
-        DB::upsert('client_control_status', $new + ['client_id' => $clientId, 'control_id' => $controlId, 'updated_by' => null], ['client_id', 'control_id']);
+        DB::upsert('client_control_status', $new + ['client_id' => $clientId, 'control_id' => $controlId, 'updated_by' => null] + (array_key_exists('status', $in) ? ['recheck' => null] : []), ['client_id', 'control_id']);
         return true;
     }
 
