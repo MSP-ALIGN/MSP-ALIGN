@@ -285,7 +285,7 @@ fw = q("select id from compliance_frameworks where slug='m365-baseline'")[0]["id
 q("insert ignore into client_frameworks (client_id, framework_id) values (%s, %s)", C1, fw)
 t = st.get(B + f"/clients/{C1}/compliance/{fw}").text
 blk = t.split("M365-EXO-03")[1][:2500] if "M365-EXO-03" in t else ""
-ok("p=quarantine" in H.unescape(blk) and 'data-value="met"' in blk, "a linked compliance control shows the DMARC check and suggests Met")
+ok("p=quarantine" in H.unescape(blk) and "Supports this control" in blk and 'data-value="met"' not in blk, "a linked compliance control shows the DMARC check; (2.56.0) it only supports it, so it doesn't suggest Met")
 ok("gws_external_sharing" in st.get(B + f"/frameworks/{fw}").text and "email_dmarc" in st.get(B + f"/frameworks/{fw}").text, "the framework editor offers the new checks")
 ind = json.loads(phpo(f'echo json_encode(Align\\Alignment\\Alignment::indicators([], null, null, false, Align\\Health\\SecurityChecks::indicators({C1})));'))
 ok(ind["gws_admin_count"]["suggest"] == "aligned" and ind["gws_mfa_users"]["suggest"] == "misaligned" and ind["email_spf"]["suggest"] == "aligned", "alignment hints for the new checks")
