@@ -83,14 +83,14 @@ try:
     jobs = json.loads(r.stdout)
 except (ValueError, subprocess.TimeoutExpired) as e:
     listed, jobs = str(e), {}
-ok(set(jobs) == {"mail", "psa", "sync", "check", "nightly", "agent"}, "scheduler --list prints its jobs without running them: " + listed[:160])
+ok(set(jobs) == {"mail", "ai", "psa", "sync", "check", "nightly", "agent"}, "scheduler --list prints its jobs without running them: " + listed[:160])
 ok(jobs.get("agent", {}).get("timeout", 0) is None and jobs["agent"]["cmd"][0] == "php",
    "the agent job has no time limit (a restore stopped mid-import would skip putting the safety copy back)")
 for unit in sorted(f for f in os.listdir(ROOT + "/deploy/systemd") if f.endswith(".service") and f != "msp-align-agent.service"):
     u = open(ROOT + "/deploy/systemd/" + unit).read()
     cmd = re.search(r"^ExecStart=\S+ (\S+) (.+)$", u, re.M)
-    lim = re.search(r"^TimeoutStartSec=(\d+)(min|s)?$", u, re.M)
-    secs = (int(lim.group(1)) * (60 if lim.group(2) == "min" else 1)) if lim else None
+    lim = re.search(r"^TimeoutStartSec=(\d+)(h|min|s)?$", u, re.M)
+    secs = (int(lim.group(1)) * {"h": 3600, "min": 60}.get(lim.group(2), 1)) if lim else None
     want = [cmd.group(1)] + cmd.group(2).split() if cmd else []
     job = next((j for j in jobs.values() if j["cmd"][-len(want):] == want), None) if want else None
     ok(job is not None and job["timeout"] == secs and (secs is None or job["cmd"][:3] == ["timeout", "--kill-after=30", str(secs)]),

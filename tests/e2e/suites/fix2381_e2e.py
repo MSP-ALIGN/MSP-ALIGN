@@ -62,7 +62,7 @@ try:
     mock(queue=[answer("Remote Access Policy", 1)])
     r = update(D)
     d = doc(D)
-    ok(len(docs()) == 1 and r.url.endswith(f"/documents/{D}") and "AI updated the draft" in flash(r.text), "no new document; the draft opens: " + flash(r.text)[:60])
+    ok(len(docs()) == 1 and f"/documents/{D}/compare?from=" in r.url and "AI updated the draft" in flash(r.text), "no new document; what changed in the draft opens (2.59.0): " + flash(r.text)[:60])
     ok(d["version"] == v0 + 1 and "revision 1" in d["body_html"] and d["title"] == "Zz2381 Remote Access Policy" and d["status"] == "draft" and d["portal_shared"] == 0,
        "the body is the new version; title and status stay")
     vs = versions(D)
@@ -90,7 +90,7 @@ try:
     r = update(A)
     a = doc(A)
     ok(not [x for x in docs() if x["ai_source_id"] == A] and "revision 1" in a["body_html"] and a["published_html"] == abefore["published_html"] and a["status"] == "active"
-       and a["title"] == "Zz2381 Backup Policy" and r.url.endswith(f"/documents/{A}") and "AI updated the draft" in flash(r.text),
+       and a["title"] == "Zz2381 Backup Policy" and f"/documents/{A}/compare?from=" in r.url and "AI updated the draft" in flash(r.text),
        "the first update goes into the document's own draft: no copy, the published text unchanged")
     mock(queue=[answer("Backup Policy", 2)])
     update(A)
