@@ -374,6 +374,9 @@ final class Setup
                 continue;
             }
             if ($keepNa || ($c['status'] === $status && ($note === '' || str_contains($old, $note)))) {
+                if (!$keepNa) {
+                    Reviews::looked($clientId, (int) $c['id'], 'confirmed'); // 2.60.0 answered again as it was, in an open review
+                }
                 continue;
             }
             $row = ['status' => $status];

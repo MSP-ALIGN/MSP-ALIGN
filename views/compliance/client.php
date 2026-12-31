@@ -42,12 +42,18 @@ $cid = (int) $client['id'];
               <div class="small text-muted">
                 <span class="text-success"><?= $s['met'] ?> met</span> · <span class="text-warning"><?= $s['partial'] ?> partial</span> · <span class="text-danger"><?= $s['not_met'] ?> not met</span> · <?= $s['na'] ?> N/A · <?= $s['not_assessed'] ?> not assessed
                 <span class="float-end">
-                  <?= $fw['last_reviewed'] ? 'Reviewed ' . e(fmt_date($fw['last_reviewed'])) : 'Never reviewed' ?>
+                  <a class="text-reset" href="/clients/<?= $cid ?>/compliance/<?= (int) $fw['id'] ?>/reviews"><?= $fw['last_reviewed'] ? 'Reviewed ' . e(fmt_date($fw['last_reviewed'])) : 'Never reviewed' ?></a>
                   <?php if ($fw['next_review']): ?> · next <?= $fw['next_review'] < date('Y-m-d') ? '<span class="badge text-bg-warning">' . e(fmt_date($fw['next_review'])) . '</span>' : e(fmt_date($fw['next_review'])) ?><?php endif; ?>
                 </span>
               </div>
             </div>
           </div>
+          <?php $rv = $fw['review']; $soon = !$rv && $fw['next_review'] && $fw['next_review'] <= date('Y-m-d', strtotime('+' . \Align\Compliance\Reviews::SOON_DAYS . ' days')); if ($rv || $soon || $fw['drift']): /* 2.60.0 */ $u = "/clients/$cid/compliance/" . (int) $fw['id']; ?>
+            <div class="d-flex flex-wrap gap-2 small" data-fw-review="<?= (int) $fw['id'] ?>">
+              <?php if ($rv): ?><a class="badge text-bg-info text-decoration-none" href="<?= $u ?>/reviews"><?= e($rv['name']) ?>: <?= (int) $rv['done'] ?> of <?= (int) $rv['total'] ?></a><?php elseif ($soon): ?><a class="badge text-bg-warning text-decoration-none" href="<?= $u ?>/reviews">Start the <?= e(\Align\Compliance\Reviews::suggest($cid, (int) $fw['id'], $fw['next_review'])) ?></a><?php endif; ?>
+              <?php if ($fw['drift']['slipped'] ?? 0): ?><a class="badge text-bg-danger text-decoration-none" href="<?= $u ?>?filter=slipped"><?= (int) $fw['drift']['slipped'] ?> may have slipped</a><?php endif; ?>
+              <?php if ($fw['drift']['old'] ?? 0): ?><a class="badge text-bg-secondary text-decoration-none" href="<?= $u ?>?filter=oldproof"><?= (int) $fw['drift']['old'] ?> with old proof</a><?php endif; ?></div>
+          <?php endif; ?>
           <?php if ($fw['gaps']): ?>
             <h6 class="text-uppercase text-muted small mt-3">Open gaps</h6>
             <ul class="list-unstyled mb-0 small">
@@ -70,6 +76,9 @@ $cid = (int) $client['id'];
       </div>
     <?php endif; ?>
 
+    <?php $gone = array_filter($pastReviews ?? [], fn($r) => !in_array((int) $r['framework_id'], array_map(intval(...), array_column($assigned, 'id')), true)); if ($gone): /* 2.60.0 */ ?>
+      <div class="card card-body py-2 small" id="reviews-gone"><b>Finished reviews of frameworks this client no longer has</b><?php foreach ($gone as $r): ?><div><a href="/clients/<?= $cid ?>/compliance-reviews/<?= (int) $r['id'] ?>"><?= e($r['framework'] . ': ' . $r['name']) ?></a> <span class="text-muted"><?= e((string) $r['score_label']) ?>, <?= e(fmt_date($r['finished_at'])) ?></span></div><?php endforeach; ?></div>
+    <?php endif; ?>
     <?php if (Auth::can('tech') && $available): ?>
       <form method="post" action="/clients/<?= $cid ?>/compliance" class="d-flex flex-wrap align-items-center fit-select">
         <?= csrf_field() ?>

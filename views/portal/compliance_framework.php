@@ -27,3 +27,4 @@ $labels = ['met' => ['Met', 'success'], 'partial' => ['Partial', 'warning'], 'no
     </div>
   </div>
 <?php endforeach; ?>
+<?php if (!empty($reviews)): /* 2.60.0 */ ?><div class="card" id="fw-reviews"><div class="card-header py-2"><h3 class="card-title mt-1">Finished reviews</h3></div><ul class="list-group list-group-flush"><?php foreach ($reviews as $r): ?><li class="list-group-item py-2 d-flex"><a class="me-auto" href="/portal/compliance-reviews/<?= (int) $r['id'] ?>"><?= e($r['name']) ?></a><span class="small text-muted"><?= e((string) $r['score_label']) ?>, <?= e(fmt_date($r['finished_at'])) ?></span></li><?php endforeach; ?></ul></div><?php endif; ?>

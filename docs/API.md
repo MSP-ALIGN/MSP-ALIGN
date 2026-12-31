@@ -9,7 +9,8 @@ edit the key under Settings → API and tick Alignment.
 
 **Compliance (2.57.0)**: controls list their `proofs` (documents and links), and
 `GET /clients/{id}/compliance/{framework}/controls/{control}/history` lists who changed what. `document_id` stays as the
-main document.
+main document. (2.60.0) Controls have a `response` for the auditor, and `GET /clients/{id}/compliance/{framework}/reviews` lists the
+finished yearly reviews.
 
 **Vendors (2.10.0)** are read-only, with their own scope `vendors:read`: `GET /vendors` (each client's vendors as its
 Vendors page shows them; `client_id`, `category`, `include_retired`, `updated_since`), `GET /vendors/{id}` and

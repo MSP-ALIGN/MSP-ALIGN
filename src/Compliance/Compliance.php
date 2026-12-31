@@ -87,7 +87,7 @@ final class Compliance
      */
     public static function mark(array $row): string
     {
-        return substr(hash('sha256', json_encode(array_map(fn($k) => (string) ($row[$k] ?? ($k === 'status' ? 'not_assessed' : '')), ['status', 'notes', 'evidence', 'owner', 'due_date', 'document_id']))), 0, 16);
+        return substr(hash('sha256', json_encode(array_map(fn($k) => (string) ($row[$k] ?? ($k === 'status' ? 'not_assessed' : '')), ['status', 'notes', 'evidence', 'owner', 'due_date', 'document_id', ...(($row['response'] ?? '') !== '' && $row['response'] !== null ? ['response'] : [])]))), 0, 16);
     }
 
     /**

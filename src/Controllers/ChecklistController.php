@@ -124,13 +124,22 @@ final class ChecklistController
         [$client, $f] = self::load($id, $fw);
         $control = self::control($fw, $control);
         $in = [];
-        foreach (['status', 'notes', 'evidence', 'owner', 'due_date'] as $k) {
+        foreach (['status', 'notes', 'evidence', 'response', 'owner', 'due_date'] as $k) {
             if (isset($_POST[$k]) && is_string($_POST[$k])) {
                 $in[$k] = $k === 'due_date' ? self::date($_POST[$k]) : $_POST[$k];
             }
         }
         if (isset($in['status']) && !isset(Compliance::STATUSES[$in['status']])) {
             Panel::json(422, ['message' => 'Pick a status.']);
+        }
+        if (post('ok') === '1' && !$in) { // 2.60.0 "Still correct": refused when the answer isn't the one the person saw
+            if (is_string($_POST['base']['status'] ?? null) && $_POST['base']['status'] !== Answers::get($id, $control)['status']) {
+                Panel::json(409, self::rows($client, $f, [$control]) + ['message' => 'Somebody changed this answer meanwhile. Look at it again.']);
+            }
+            if (Answers::confirm($id, $control) !== null) {
+                self::audit($client, $f, $control, 'confirmed');
+            }
+            self::answer($client, $f, $control);
         }
         $from = in_array(post('from'), ['match', 'check'], true) ? post('from') : 'person';
         $now = Answers::get($id, $control);
@@ -172,6 +181,13 @@ final class ChecklistController
         Auth::requireRole('tech');
         [$client, $f] = self::load($id, $fw);
         $control = self::control($fw, $control);
+        if (post('action') === 'current') { // 2.60.0
+            if (\Align\Compliance\Drift::current($id, $control)) {
+                Answers::log($id, $control, ['current' => [null, 'yes']], 'person', null, Auth::id());
+                self::audit($client, $f, $control, 'proof still current');
+            }
+            self::answer($client, $f, $control, ['message' => 'Noted.']);
+        }
         $file = $_FILES['file'] ?? null;
         if (is_array($file) && !is_array($file['error'] ?? null) && (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             try {
@@ -243,7 +259,7 @@ final class ChecklistController
     }
 
     /**
-     * POST: the same status, owner or due date for ids[] (set[]: which of them), or action=fill: the matching answers. Controls
+     * POST: the same status, owner or due date for ids[] (set[]: which of them), or action=fill: the matching answers; action=ok confirms them in a review. Controls
      * a new status would raise from Not met or Partial come back in "raise" and stay as they are unless replace=1.
      */
     public static function bulk(int $id, int $fw): void
@@ -254,7 +270,22 @@ final class ChecklistController
         if (!$ids) {
             Panel::json(422, ['message' => 'Tick the controls first.']);
         }
+        if (post('action') === 'ok') { // 2.60.0 confirm several in a review; those that need a look are done one by one
+            $rows = Checklist::rows($id, $f, $ids, false);
+            $go = array_filter($rows, fn($c) => in_array('review', $c['is'], true) && !in_array('look', $c['is'], true));
+            DB::transaction(function () use ($go, $id) {
+                foreach ($go as $c) {
+                    Answers::confirm($id, (int) $c['id']);
+                }
+            });
+            if ($go) {
+                Audit::log('compliance.save', "{$client['name']} / {$f['name']}: " . count($go) . ' control(s) confirmed');
+            }
+            $left = count(array_filter($rows, fn($c) => in_array('look', $c['is'], true)));
+            Panel::json(200, self::rows($client, $f, $ids) + ['message' => ($go ? 'Confirmed ' . count($go) . '.' : 'Nothing to confirm.') . ($left ? " $left need a look first: open " . ($left === 1 ? 'it' : 'each') . ' and confirm or change it.' : '')]);
+        }
         $undo = $raise = [];
+        $same = 0;
         if (post('action') === 'fill') {
             $rows = array_filter(Checklist::rows($id, $f, $ids), fn($c) => $c['status'] === 'not_assessed' && ($c['xw']['suggest'] ?? null) !== null);
             DB::transaction(function () use ($rows, $id, &$undo) {
@@ -273,9 +304,13 @@ final class ChecklistController
             if (!$in) {
                 Panel::json(422, ['message' => 'Choose what to change.']);
             }
-            DB::transaction(function () use ($ids, $id, $in, &$undo, &$raise) {
+            $review = \Align\Compliance\Reviews::open($id, $fw) !== null;
+            DB::transaction(function () use ($ids, $id, $in, $review, &$undo, &$raise, &$same) {
                 Answers::lock($id);
                 foreach ($ids as $c) {
+                    if ($review && isset($in['status']) && Answers::get($id, $c, true)['status'] === $in['status']) { // 2.60.0 given the status it has: confirmed
+                        $same += Answers::confirm($id, $c) !== null ? 1 : 0;
+                    }
                     $hold = isset($in['status']) && post('replace') !== '1' && Answers::raises((string) Answers::get($id, $c, true)['status'], $in['status']);
                     if ($hold) {
                         $raise[] = $c;
@@ -285,12 +320,15 @@ final class ChecklistController
             });
         }
         $undo = array_filter($undo);
+        if ($same) {
+            Audit::log('compliance.save', "{$client['name']} / {$f['name']}: $same control(s) confirmed");
+        }
         if ($undo) {
             Audit::log('compliance.save', "{$client['name']} / {$f['name']}: " . count($undo) . ' control(s), ' . (post('action') === 'fill' ? 'matching answers' : implode(', ', array_keys($in)) . ' for several'));
         }
         $names = $raise ? array_map(fn($c) => trim($c['ref'] . ' ' . $c['title']) . ' (' . Compliance::STATUSES[$c['status']][0] . ')', Checklist::rows($id, $f, $raise, false)) : [];
         Panel::json(200, self::rows($client, $f, $ids) + ['undo' => $undo ?: null, 'raise' => $raise, 'raiseNames' => $names,
-            'message' => $undo ? 'Changed ' . count($undo) . (count($undo) === 1 ? ' control.' : ' controls.') : ($raise ? '' : 'Nothing to change.')]);
+            'message' => trim(($undo ? 'Changed ' . count($undo) . (count($undo) === 1 ? ' control.' : ' controls.') : ($raise || $same ? '' : 'Nothing to change.')) . ($same ? " Confirmed $same." : ''))]);
     }
 
     /** POST: "They stay as they are" for a finished project's controls: To do stops asking. */

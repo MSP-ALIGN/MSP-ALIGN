@@ -17,6 +17,10 @@ use Align\DB;
  */
 final class Proofs
 {
+    /** A proof (p) with what its document (d) says about its date and state. The file's date is when its newest version was uploaded (2.60.0). */
+    public const FIELDS = "p.*, d.title, d.status AS doc_status, d.kind AS doc_kind, d.category AS doc_category, d.portal_shared, d.published_at, d.published_version, d.review_due, d.file_hash, d.created_at AS doc_created,
+        (SELECT MAX(v.saved_at) FROM document_versions v WHERE v.document_id = d.id AND v.kind = 'upload') AS file_at";
+
     /** Most proofs one control can have. */
     public const MAX = 30;
 
@@ -24,7 +28,7 @@ final class Proofs
     public static function forClient(int $clientId, ?int $frameworkId = null, ?int $controlId = null): array
     {
         $out = [];
-        foreach (DB::all('SELECT p.*, d.title, d.status AS doc_status, d.kind AS doc_kind, d.portal_shared, u.name AS by_name FROM control_proofs p
+        foreach (DB::all('SELECT ' . self::FIELDS . ', u.name AS by_name FROM control_proofs p
             JOIN compliance_controls c ON c.id = p.control_id LEFT JOIN documents d ON d.id = p.document_id LEFT JOIN users u ON u.id = p.created_by
             WHERE p.client_id = ?' . ($frameworkId ? ' AND c.framework_id = ' . $frameworkId : '') . ($controlId ? ' AND p.control_id = ' . $controlId : '') . ' ORDER BY p.id', [$clientId]) as $p) {
             $out[(int) $p['control_id']][] = $p;

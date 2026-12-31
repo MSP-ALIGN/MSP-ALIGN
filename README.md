@@ -17,6 +17,14 @@ More in [Screenshots](docs/SCREENSHOTS.md): clients, the roadmap, the budget, se
 
 ## What's new
 
+- **Yearly reviews and audits (2.60.0):** a review you can finish, compare with last year's and hand to an auditor. **Your answers don't change with the update.**
+  - **Yearly reviews:** **Start the 2027 review** on a framework, with a date and who leads it. Your answers stay; you confirm each one (**Still correct**) or change it, starting with those that need a look. **Finish** keeps a copy of every answer, its proof list, the score, and who looked at it, which later changes don't touch. Compare it with another year or with now.
+  - **May have slipped:** every night, Met answers are held against Align's automatic checks. When one has failed two nights in a row, the control is marked and goes on To do. Each night needs a new reading, a tool that can't be read doesn't count, and no answer is changed for you.
+  - **Old proof:** a control whose newest proof is over a year old (or older than the framework asks for) says so. Add newer proof, or press **Still current**.
+  - **Audit package:** one ZIP per framework with the report, an index by control, the proof files, the policies with their signed copies, and the log of recurring tasks, from today's answers or a finished review. You see what's missing first. It's made in the background and deleted after 7 days; internal notes are left out unless you tick them.
+  - **Response for the auditor:** a new box on each control, printed in the report and the package.
+  - To do says when a review is due (60 days before), the Compliance page shows where each one stands, the business review shows what changed since the last one, and a client sees a finished review only when you share it (statuses and score).
+  - The API lists finished reviews and has the new response field. **Mark reviewed today** on the checklist made way for the review.
 - **Better AI (2.59.0):** AI works in the background, a finding leads to its fix, and Align's requests suit today's models.
   - **In the background:** reading, checking, drafting and updating start within seconds, and you can leave the page. The **AI** button at the top shows what's running and what's done, with **Stop** and **Try again**; what waits for you goes on **To do**. A restart goes on where it was, and what you ticked and uploaded is kept.
   - **From a finding to a fix:** after **Apply** you stay on the review, which shows what's next. Each gap, Not met or Partial has **Fix it**: write or update the policy that covers it, add it to the roadmap, or add a task. After you publish, **Check these controls again** looks only at the ones the document covers.

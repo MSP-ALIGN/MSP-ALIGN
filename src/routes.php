@@ -204,6 +204,14 @@ $r->get('/clients/{id}/compliance/{fw}/controls/{control}', [$CK, 'detail']);
 $r->post('/clients/{id}/compliance/{fw}/controls/{control}', [$CK, 'save']);
 $r->post('/clients/{id}/compliance/{fw}/controls/{control}/proof', [$CK, 'proof']);
 $r->post('/clients/{id}/compliance/{fw}/controls/{control}/proof/{pid}/remove', [$CK, 'proofRemove']);
+$RV = \Align\Controllers\ComplianceReviewController::class; // 2.60.0 yearly reviews and audit packages
+$r->get('/clients/{id}/compliance/{fw}/reviews', [$RV, 'index']);
+$r->post('/clients/{id}/compliance/{fw}/reviews', [$RV, 'update']);
+$r->get('/clients/{id}/compliance/{fw}/package', [$RV, 'package']);
+$r->post('/clients/{id}/compliance/{fw}/package', [$RV, 'make']);
+$r->get('/clients/{id}/compliance-reviews/{rid}', [$RV, 'show']);
+$r->post('/clients/{id}/compliance-reviews/{rid}', [$RV, 'share']);
+$r->get('/clients/{id}/compliance-packages/{pid}', [$RV, 'download']);
 $r->get('/clients/{id}/compliance/{fw}/setup', [\Align\Controllers\ComplianceSetupController::class, 'show']); // 2.40.0 guided setup
 $r->post('/clients/{id}/compliance/{fw}/setup/{action:str}', [\Align\Controllers\ComplianceSetupController::class, 'action']);
 $r->post('/clients/{id}/compliance-tasks/{tid}/done', [\Align\Controllers\ComplianceSetupController::class, 'taskDone']); // 2.40.0 recurring tasks
@@ -678,6 +686,7 @@ $r->post('/portal/closet/items/{id}', [PortalClosetController::class, 'closetUpd
 $r->get('/portal/devices', [PortalController::class, 'devices']);
 $r->get('/portal/compliance', [PortalController::class, 'compliance']);
 $r->get('/portal/compliance/{id}', [PortalController::class, 'complianceFramework']);
+$r->get('/portal/compliance-reviews/{id}', [PortalController::class, 'complianceReview']); // 2.60.0
 $r->get('/portal/compliance/{id}/report', [PortalController::class, 'complianceReport']); // 2.33.0
 $r->get('/portal/documents', [PortalController::class, 'documents']);
 $r->get('/portal/documents/{id}', [PortalController::class, 'document']);

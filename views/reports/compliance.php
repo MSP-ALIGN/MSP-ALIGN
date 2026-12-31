@@ -130,7 +130,7 @@ $parts[] = 'Sign-off';
           <td class="status"><?= $pill($c['status']) ?></td>
           <?php if ($notes): ?><td class="comp-text"><?= trim((string) $c['notes']) !== '' ? e((string) $c['notes']) : '<span class="muted">—</span>' ?></td><?php endif; ?>
           <td class="comp-text"><?php
-            $ev = $portal ? '' : trim((string) $c['evidence']);
+            $ev = $portal ? '' : trim(trim((string) ($c['response'] ?? '')) . "\n" . trim((string) $c['evidence'])); // 2.60.0 the response first
             if ($ev === '' && !$c['proofs']) echo '<span class="muted">—</span>';
             if ($ev !== '') echo e($ev);
             foreach ($c['proofs'] as $p) echo '<div class="' . ($ev !== '' ? 'sub ' : '') . 'comp-doc"><i class="fas ' . ($p['url'] !== null ? 'fa-link' : 'fa-file-lines') . ' me-1"></i>' . e($p['name']) . (!$portal && ($p['status'] ?? 'active') !== 'active' ? ' (' . e(mb_strtolower(\Align\Docs\Documents::STATUSES[$p['status']][0] ?? (string) $p['status'])) . ')' : '') /* (2.33.0) draft or archived */ . '</div>';

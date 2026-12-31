@@ -279,11 +279,12 @@ final class ReportData
     }
 
     /** Assigned frameworks with scores, the average, and up to 25 open items (only of assigned frameworks). */
-    public static function compliance(int $clientId): array
+    public static function compliance(int $clientId, bool $portal = false): array
     {
         $fws = DB::all('SELECT f.id, f.name, f.description FROM client_frameworks cf JOIN compliance_frameworks f ON f.id = cf.framework_id WHERE cf.client_id = ? ORDER BY f.name', [$clientId]);
         foreach ($fws as &$fw) {
             $fw['score'] = Compliance::score($clientId, (int) $fw['id']);
+            $fw['since'] = \Align\Compliance\Reviews::since($clientId, $fw, $portal); // 2.60.0 against the last finished review
         }
         unset($fw);
         $open = DB::all("SELECT c.ref, c.title, f.name AS framework, s.status, s.owner, s.due_date

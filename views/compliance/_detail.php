@@ -18,13 +18,16 @@ $linked = array_column($c['proofs'], 'document_id');
 /** Text with its web addresses as links (the text is escaped first). */
 $text = fn(string $t): string => preg_replace('~https?://[^\s<>"&]+(?:&amp;[^\s<>"&]+)*~i', '<a href="$0" target="_blank" rel="noopener noreferrer">$0</a>', e($t)) ?? e($t);
 $val = fn(string $f, mixed $v): string => $v === null || $v === '' ? '(empty)' : ($f === 'status' ? (Compliance::STATUSES[$v][0] ?? (string) $v) : ($f === 'due_date' ? fmt_date((string) $v) : mb_strimwidth((string) $v, 0, 400, '…')));
-$names = ['notes' => 'Notes', 'evidence' => 'Evidence', 'owner' => 'Owner', 'due_date' => 'Due date'];
+$names = ['notes' => 'Notes', 'evidence' => 'Evidence', 'response' => 'Response for the auditor', 'owner' => 'Owner', 'due_date' => 'Due date'];
 ?>
 <div class="ck-detail" data-ck-detail="<?= $k ?>">
   <div data-ck-part="top">
   <?php if ($c['guidance']): ?><p class="small text-muted mb-2"><?= e($c['guidance']) ?></p><?php endif; ?>
   <?php if (in_array('recheck', $c['is'], true)): ?>
     <div class="callout callout-warning py-2 small"><b>Please re-check.</b> <?= e(Recheck::WHY[$c['recheck']] ?? '') ?> <?php if ($canEdit): ?><button type="button" class="btn btn-xs btn-warning ms-1" data-ck-ok data-ck-js>Still correct</button><?php endif; ?></div>
+  <?php endif; ?>
+  <?php if ($c['slip']): /* 2.60.0 */ ?>
+    <div class="callout callout-danger py-2 small"><b>May have slipped.</b> <?= e($c['slip']['what']) ?>, since <?= e(fmt_date($c['slip']['first_on'])) ?>. Fix it and set its new status<?php if ($canEdit): ?>, or say it's fine: <button type="button" class="btn btn-xs btn-default ms-1" data-ck-ok data-ck-js>Still correct</button><?php else: ?>.<?php endif; ?></div>
   <?php endif; ?>
   <?php if ($ind && empty($ind['unknown'])): ?>
     <div class="small mb-2 <?= $ind['ok'] ? 'text-success' : 'text-danger' ?>"><i class="fas fa-robot me-1"></i><?= e($ind['text']) ?><?php if ($ind['supports'] && $ind['ok']): ?> <span class="text-muted">· Supports this control; it doesn't show it's met</span><?php endif; ?>
@@ -56,7 +59,7 @@ $names = ['notes' => 'Notes', 'evidence' => 'Evidence', 'owner' => 'Owner', 'due
             <a href="<?= $p['document_id'] !== null ? '/documents/' . (int) $p['document_id'] : e((string) $p['url']) ?>" target="_blank" rel="noopener noreferrer"><?= e(Proofs::name($p)) ?></a>
             <span class="text-muted"><?php if ($p['document_id'] !== null): ?><?= $p['doc_status'] !== 'active' ? '· ' . e(mb_strtolower(\Align\Docs\Documents::STATUSES[$p['doc_status']][0] ?? (string) $p['doc_status'])) . ' ' : '' ?><?= $p['portal_shared'] && $p['doc_status'] === 'active' ? '· shown to the client' : '' ?><?php endif; ?></span>
             <?php if ($canEdit): ?><button type="button" class="btn btn-link btn-sm p-0 ms-auto text-muted" data-ck-unproof="<?= (int) $p['id'] ?>" aria-label="Take <?= e(Proofs::name($p)) ?> off this control" title="Take off this control" data-ck-js><i class="fas fa-xmark" aria-hidden="true"></i></button><?php endif; ?></div>
-        <?php endforeach; ?></div>
+        <?php endforeach; ?><?php if ($c['old_proof']): /* 2.60.0 */ ?><div class="small text-warning-emphasis mb-1">The newest is from <?= e(fmt_date($c['old_proof'])) ?>. Add newer proof<?php if ($canEdit): ?>, or <button type="button" class="btn btn-xs btn-default" data-ck-current data-ck-js>Still current</button><?php endif; ?></div><?php endif; ?></div>
         <?php if ($canEdit): ?>
           <div class="ck-add" data-ck-js>
             <label class="btn btn-sm btn-default mb-0"><i class="fas fa-upload me-1"></i>Upload a file<input type="file" class="visually-hidden" data-ck-file accept=".pdf,.docx,.xlsx,.csv,.png,.jpg,.jpeg"></label>
@@ -69,6 +72,8 @@ $names = ['notes' => 'Notes', 'evidence' => 'Evidence', 'owner' => 'Owner', 'due
       </div>
       <label class="form-label small mb-1 mt-2" for="ck-ev-<?= $k ?>">Evidence in words <span class="text-muted">(where it is, who confirmed it)</span></label>
       <textarea class="form-control form-control-sm" id="ck-ev-<?= $k ?>" name="c[<?= $k ?>][evidence]" rows="2" maxlength="2000" data-ck-field="evidence"<?= $ro ?>><?= e($c['evidence']) ?></textarea>
+      <label class="form-label small mb-1 mt-2" for="ck-resp-<?= $k ?>">Response for the auditor <span class="text-muted">(goes in the report and the audit package)</span></label>
+      <textarea class="form-control form-control-sm" id="ck-resp-<?= $k ?>" name="c[<?= $k ?>][response]" rows="2" maxlength="5000" data-ck-field="response"<?= $ro ?>><?= e($c['response']) ?></textarea>
       <div data-ck-part="evidence"><?php if (preg_match('~https?://~i', (string) $c['evidence'])): ?><div class="small text-break mt-1" data-ck-evidence><?= nl2br($text((string) $c['evidence'])) ?></div><?php endif; ?></div>
     </div>
   </div>
@@ -83,6 +88,6 @@ $names = ['notes' => 'Notes', 'evidence' => 'Evidence', 'owner' => 'Owner', 'due
     <?php if (!$history): ?><p class="text-muted mb-0 mt-1">No changes recorded yet. History starts with version 2.57.0<?= $c['at'] && $c['status'] !== 'not_assessed' ? '; this answer was last changed ' . e(fmt_date($c['at'])) . ($c['by'] ? ' by ' . e($c['by']) : '') : '' ?>.</p><?php endif; ?>
     <ul class="list-unstyled mb-0 mt-1"><?php foreach ($history as $h): ?>
       <li class="ck-hist"><span class="text-muted"><?= e(fmt_datetime($h['at'])) ?> · <?= e($h['user_name'] ?? ($h['source'] === 'api' ? 'API' : 'Align')) ?><?= in_array($h['source'], ['person'], true) ? '' : ' · ' . e(Answers::SOURCES[$h['source']] ?? '') ?><?= $h['detail'] ? ' (' . e($h['detail']) . ')' : '' ?></span>
-        <?php foreach (array_diff_key($h['changes'], ['document_id' => 1]) as $f => [$was, $is]): ?><div><?php if ($f === 'status'): ?><b><?= e($val('status', $was)) ?> → <?= e($val('status', $is)) ?></b><?php elseif ($f === 'proof'): ?>Proof <?= $is !== null && $was !== null ? 'changed: ' . e((string) $was) . ' → ' . e((string) $is) : ($is !== null ? 'added: ' . e((string) $is) : 'taken off: ' . e((string) $was)) ?><?php elseif ($f === 'recheck'): ?>Confirmed<?php else: ?><?= e($names[$f] ?? $f) ?>: <span class="text-muted"><?= e($val($f, $was)) ?></span> → <?= e($val($f, $is)) ?><?php endif; ?></div><?php endforeach; ?></li>
+        <?php foreach (array_diff_key($h['changes'], ['document_id' => 1]) as $f => [$was, $is]): ?><div><?php if ($f === 'status'): ?><b><?= e($val('status', $was)) ?> → <?= e($val('status', $is)) ?></b><?php elseif ($f === 'proof'): ?>Proof <?= $is !== null && $was !== null ? 'changed: ' . e((string) $was) . ' → ' . e((string) $is) : ($is !== null ? 'added: ' . e((string) $is) : 'taken off: ' . e((string) $was)) ?><?php elseif ($f === 'recheck'): ?>Confirmed<?php elseif ($f === 'confirmed'): /* 2.60.0 */ ?>Still correct: <?= e($val('status', $is)) ?><?php elseif ($f === 'current'): ?>Proof is still current<?php else: ?><?= e($names[$f] ?? $f) ?>: <span class="text-muted"><?= e($val($f, $was)) ?></span> → <?= e($val($f, $is)) ?><?php endif; ?></div><?php endforeach; ?></li>
     <?php endforeach; ?></ul></details></div>
 </div>

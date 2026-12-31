@@ -27,7 +27,7 @@ final class AiJobController
     {
         $u = Auth::requireRole('tech');
         $all = query('all') === '1';
-        View::render('ai_jobs/index', ['title' => 'AI work', 'nav' => 'todo', 'jobs' => Jobs::list($all ? null : (int) $u['id']), 'all' => $all]);
+        View::render('ai_jobs/index', ['title' => 'Background work', 'nav' => 'todo', 'jobs' => Jobs::list($all ? null : (int) $u['id']), 'all' => $all]);
     }
 
     /** The top bar's numbers and newest jobs. */
@@ -90,7 +90,7 @@ final class AiJobController
         $j = Jobs::get($id);
         if (!$j) {
             http_response_code(404);
-            View::render('error', ['title' => 'Not found', 'message' => 'That AI work is no longer listed (finished work is kept 30 days).']);
+            View::render('error', ['title' => 'Not found', 'message' => 'That work is no longer listed (finished work is kept 30 days).']);
             exit;
         }
         return $j;

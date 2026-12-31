@@ -74,6 +74,13 @@ IDs. Keep that kind of information out of notes, meeting notes and documents.
   hard stop for everyone (tokens are reserved before each request goes out), with emails to admins at 80% and when
   it stops. Answers are treated as untrusted text. A self-hosted Ollama may use plain http:// only to an address
   on a private network (checked when saved and again on the address connected to); a public address needs https.
+- Yearly compliance reviews (2.60.0): a finished review is a copy with a SHA-256 fingerprint; the app has no way to change it, and says so when the
+  database was changed behind its back (somebody who can write to the database could also change the fingerprint: the audit package's
+  "Read me" has it too). The portal gets only statuses and the score of reviews staff shared.
+- Audit packages (2.60.0, techs and admins): a ZIP with a random name outside the web folder, made as the person who asked, served only through a
+  page that checks the role and the client, audited per download, and deleted after 7 days. Documents are read with the client's id, file
+  names in the ZIP are cleaned, CSV cells can't run as formulas, links are listed and never fetched, and internal notes are left out unless
+  ticked. It holds the client's proof files: send it to the auditor over something you trust.
 - AI work in the background (2.59.0): started only by a tech or admin, after the same checks as before, and done as that person
   by a worker process (`align ai:run`, as the web user); if their account was disabled or is no longer a tech or admin by
   then, it's refused. A job holds ids and choices, never a document's text, and every id is looked up again with the

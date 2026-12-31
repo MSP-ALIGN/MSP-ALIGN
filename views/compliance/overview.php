@@ -1,6 +1,6 @@
 <?php
 /**
- * Compliance across clients in planning. @var array $frameworks, $clients, $assigned, $scores (only clients in planning).
+ * Compliance across clients in planning. @var array $frameworks, $clients, $assigned, $scores, (2.60.0) $progress (Reviews::progress), $drift (Drift::clients) (only clients in planning).
  */
 $rows = array_filter($clients, fn($c) => !empty($assigned[$c['id']]));
 $unassigned = array_filter($clients, fn($c) => empty($assigned[$c['id']]));
@@ -54,8 +54,11 @@ $unassigned = array_filter($clients, fn($c) => empty($assigned[$c['id']]));
                 <a href="/clients/<?= (int) $c['id'] ?>/compliance/<?= (int) $fw['id'] ?>" class="d-block text-dark">
                   <div class="progress progress-xs mb-1"><div class="progress-bar bg-<?= $s['tone'] ?>" style="width: <?= $s['score'] ?>%"></div></div>
                   <span class="small"><b><?= e($s['label']) ?></b> · <?= $s['assessed'] ?>% assessed</span>
-                  <?php if ($a['next_review'] && $a['next_review'] < date('Y-m-d')): ?><span class="badge text-bg-warning ms-1">review due</span><?php endif; ?>
                 </a>
+                <?php $rv = $progress[$c['id']][$fw['id']] ?? null; $dr = $drift[$c['id']]['fws'][$fw['id']] ?? null; $u = '/clients/' . (int) $c['id'] . '/compliance/' . (int) $fw['id']; /* 2.60.0 */ ?>
+                <?php if ($rv): ?><a class="badge text-bg-info text-decoration-none" href="<?= $u ?>/reviews"><?= e(mb_strimwidth($rv['name'], 0, 20, '…')) ?> <?= (int) $rv['done'] ?>/<?= (int) $rv['total'] ?></a>
+                <?php elseif ($a['next_review'] && $a['next_review'] < date('Y-m-d')): ?><a class="badge text-bg-warning text-decoration-none" href="<?= $u ?>/reviews">review due</a><?php endif; ?>
+                <?php if ($dr['slipped'] ?? 0): ?><a class="badge text-bg-danger text-decoration-none" href="<?= $u ?>?filter=slipped"><?= (int) $dr['slipped'] ?> slipped</a><?php endif; ?>
               <?php else: ?><span class="text-muted">—</span><?php endif; ?>
             </td>
           <?php endforeach; ?>

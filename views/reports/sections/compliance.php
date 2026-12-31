@@ -19,6 +19,12 @@ $st = ['not_met' => ['Not met', 'bad'], 'partial' => ['Partial', 'warn']];
     </tbody>
   </table>
   <div class="legend"><span><i style="background:#3fb67a"></i>Met</span><span><i style="background:#f0b429"></i>Partial</span><span><i style="background:#e5534b"></i>Not met</span><span><i style="background:#c3cad3"></i>Not assessed</span><span class="muted">Score counts partial items as half.</span></div>
+  <?php $since = array_filter($c['frameworks'], fn($f) => !empty($f['since'])); if ($since): /* 2.60.0 */ ?>
+    <h3>Since the last review</h3>
+    <table class="rtable compact"><thead><tr><th>Framework</th><th>Review</th><th class="num">Then</th><th class="num">Now</th><th class="num">Better</th><th class="num">Worse</th></tr></thead><tbody>
+    <?php foreach ($since as $f): $x = $f['since']; ?><tr><td class="name"><?= e($f['name']) ?></td><td><?= e($x['name']) ?>, <?= e(fmt_date($x['date'])) ?></td><td class="num"><?= e((string) $x['then']['label']) ?></td><td class="num"><?= e((string) $x['now']['label']) ?></td><td class="num"><?= (int) $x['better'] ?></td><td class="num"><?= (int) $x['worse'] ?></td></tr><?php endforeach; ?>
+    </tbody></table>
+  <?php endif; ?>
   <?php if ($c['open']): ?>
     <h3>Open items</h3>
     <table class="rtable compact">

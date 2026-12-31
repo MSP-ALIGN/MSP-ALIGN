@@ -13,3 +13,4 @@
   <?php endforeach; ?>
   <?php if (!$frameworks): ?><div class="col"><div class="card"><?= \Align\View::fetch('partials/empty', ['icon' => 'fa-clipboard-check', 'text' => 'No compliance frameworks have been set up for your organization yet.']) ?></div></div><?php endif; ?>
 </div>
+<?php $gone = array_filter($reviews ?? [], fn($r) => !in_array((int) $r['framework_id'], array_map(intval(...), array_column($frameworks, 'id')), true)); if ($gone): /* 2.60.0 */ ?><div class="card card-body small"><b>Earlier reviews</b><?php foreach ($gone as $r): ?><div><a href="/portal/compliance-reviews/<?= (int) $r['id'] ?>"><?= e($r['framework'] . ': ' . $r['name']) ?></a></div><?php endforeach; ?></div><?php endif; ?>

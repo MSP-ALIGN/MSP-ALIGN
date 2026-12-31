@@ -95,6 +95,14 @@
   const counts = () => {
     const rows = $$('.ck-row');
     $$('[data-ck-filter]').forEach((a) => { const f = a.dataset.ckFilter; $('.ck-n', a).textContent = String(f === '' ? rows.length : rows.filter((r) => r.dataset.is.split(' ').includes(f)).length); });
+    const rv = document.getElementById('ck-review'); // 2.60.0 the open review's numbers
+    if (rv) {
+      const left = rows.filter((r) => r.dataset.is.split(' ').includes('review')).length, f = rv.querySelector('[data-ck-rvfinish]');
+      rv.querySelector('[data-ck-rvdone]').textContent = String(rows.length - left);
+      f.textContent = left ? 'About this review' : 'Finish the review';
+      f.classList.toggle('btn-primary', !left);
+      f.classList.toggle('btn-default', !!left);
+    }
     const b = document.getElementById('xw-fill-all');
     if (b) { const n = rows.filter((r) => r.dataset.ckFill === '1').length; b.hidden = !n; b.lastChild.textContent = 'Fill ' + n + ' from matching answers'; }
   };
@@ -251,7 +259,11 @@
   };
   const status = (id, to) => {
     const s = st(id);
-    if ((s.status ?? row(id).dataset.status) === to && !s.acts.length) return;
+    if ((s.status ?? row(id).dataset.status) === to && !s.acts.length) {
+      // 2.60.0 during a review, pressing the status it already has says it's still correct
+      if (s.status === null && !s.sending && to !== 'not_assessed' && row(id).dataset.is.split(' ').includes('review')) act(id, { ok: '1' });
+      return;
+    }
     if (s.current?.data.status) s.current.replaced = true; // on its way: this one comes after it
     drop(id, (a) => a.data.status && a !== s.current); // not sent yet: this one is newer
     if (s.status === null) s.base = row(id).dataset.status;
@@ -341,6 +353,8 @@
     const id = item(t) ? idOf(t) : null;
     if (t.matches('[data-ck-status]')) status(id, t.dataset.ckStatus);
     else if (t.matches('[data-ck-ok]')) { if (busy(t)) act(id, { ok: '1' }); }
+    else if (t.matches('[data-ck-current]')) proof(id, { action: 'current' }, t);
+    else if (t.matches('[data-ck-bok]')) { const ids = ticked(); await bulk({ action: 'ok', 'ids[]': ids }, t); untick(); }
     else if (t.matches('[data-ck-use]')) { if (!busy(t)) return; if (!st(id).sending) st(id).status = null; act(id, { status: t.dataset.status, from: t.dataset.from, detail: t.dataset.detail, fill: '1', ...(t.dataset.from === 'match' ? { notes: t.dataset.notes, evidence: t.dataset.evidence, document_id: t.dataset.doc } : {}) }); }
     else if (t.matches('[data-ck-link]')) { const f = $('[data-ck-linkform]', item(t)); f.classList.toggle('d-none'); if (!f.classList.contains('d-none')) $('[data-ck-url]', f).focus(); }
     else if (t.matches('[data-ck-addlink]')) {

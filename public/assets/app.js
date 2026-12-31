@@ -2046,7 +2046,7 @@ document.addEventListener('paste', (ev) => {
     if (!menu) return;
     badge.className = 'navbar-badge badge ' + (s.busy ? 'text-bg-info' : 'text-bg-success') + (s.busy || s.fresh ? '' : ' d-none');
     badge.textContent = String(s.busy || s.fresh);
-    menu.querySelector('a').setAttribute('aria-label', 'AI work' + (s.busy ? ', ' + s.busy + ' running' : '') + (s.fresh ? ', ' + s.fresh + ' new' : ''));
+    menu.querySelector('a').setAttribute('aria-label', 'Background work' + (s.busy ? ', ' + s.busy + ' running' : '') + (s.fresh ? ', ' + s.fresh + ' new' : ''));
     const icon = { queued: 'fa-hourglass-half text-muted', running: 'fa-spinner fa-spin text-info', done: 'fa-circle-check text-success', failed: 'fa-circle-exclamation text-danger', cancelled: 'fa-circle-stop text-muted' };
     menu.querySelector('[data-ai-list]').replaceChildren(...(s.jobs.length ? s.jobs.map((j) => {
       const a = document.createElement('a');
@@ -2059,10 +2059,10 @@ document.addEventListener('paste', (ev) => {
       sub.textContent = [j.client, j.text].filter(Boolean).join(' · ');
       a.append(i, j.title, sub);
       return a;
-    }) : [Object.assign(document.createElement('div'), { className: 'dropdown-item-text small text-muted', textContent: 'AI isn’t working on anything for you.' })]));
+    }) : [Object.assign(document.createElement('div'), { className: 'dropdown-item-text small text-muted', textContent: 'Nothing is running for you.' })]));
     if (last && s.fresh > last.fresh && !page) { // said once, on whichever page is open
       const j = s.jobs.find((x) => x.new);
-      if (j) toast((j.status === 'done' ? 'AI is done: ' : 'AI failed: ') + j.title, '/ai/jobs/' + j.id + (j.status === 'done' ? '?open=1' : ''));
+      if (j) toast((j.status === 'done' ? 'Done: ' : 'Failed: ') + j.title, '/ai/jobs/' + j.id + (j.status === 'done' ? '?open=1' : ''));
     }
     last = s;
   };

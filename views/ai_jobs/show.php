@@ -5,16 +5,16 @@ use Align\Ai\Jobs;
 $id = (int) $job['id'];
 $busy = in_array($job['status'], ['queued', 'running'], true);
 ?>
-<div class="small mb-1"><a href="/ai/jobs">AI work</a> /</div>
-<h1 class="h4 mb-1"><i class="fas fa-wand-magic-sparkles text-secondary me-2"></i><?= e($job['title']) ?></h1>
+<div class="small mb-1"><a href="/ai/jobs">Background work</a> /</div>
+<h1 class="h4 mb-1"><i class="fas <?= $job['kind'] === 'package' ? 'fa-box-archive' : 'fa-wand-magic-sparkles' ?> text-secondary me-2"></i><?= e($job['title']) ?></h1>
 <p class="small text-muted mb-3"><?= e(Jobs::KINDS[$job['kind']][0] ?? '') ?><?= $job['client_name'] ? ' · ' . e($job['client_name']) : '' ?> · started by <?= e($job['user_name'] ?: '—') ?> <?= e(rel_time($job['created_at'])) ?></p>
 <div class="card" style="max-width: 720px"<?= $busy ? ' data-ai-job="' . $id . '"' : '' ?>>
   <div class="card-body">
     <?php if ($busy): ?>
       <div class="d-flex align-items-center gap-2 mb-2"><span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span><b data-ai-job-text role="status"><?= e(Jobs::text($job)) ?></b></div>
       <?php if ($job['message'] && $job['status'] === 'queued'): ?><p class="small text-muted"><?= e($job['message']) ?></p><?php endif; ?>
-      <p class="mb-3">You can leave this page. The <b>AI</b> button at the top shows when it's done, and what needs a look goes on <a href="/todo">To do</a>.</p>
-      <?php if (!$alive && $job['status'] === 'queued'): ?><div class="alert alert-warning small py-2" data-ai-no-worker>Nothing runs AI work in the background on this server right now, so this waits. An admin can check the msp-align-ai timer.
+      <p class="mb-3">You can leave this page. The <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i> button at the top shows when it's done, and what needs a look goes on <a href="/todo">To do</a>.</p>
+      <?php if (!$alive && $job['status'] === 'queued'): ?><div class="alert alert-warning small py-2" data-ai-no-worker>Nothing runs work in the background on this server right now, so this waits. An admin can check the msp-align-ai timer.
         <form method="post" action="/ai/jobs/<?= $id ?>" class="mt-1" data-ai-upload><?= csrf_field() ?><input type="hidden" name="action" value="now"><button class="btn btn-sm btn-primary" data-ai-submit>Do it now in this page</button><span class="d-none ms-2" data-ai-wait>Working… keep this page open.</span></form></div><?php endif; ?>
       <form method="post" action="/ai/jobs/<?= $id ?>"><?= csrf_field() ?><button class="btn btn-sm btn-default" name="action" value="stop"><i class="fas fa-stop me-1"></i>Stop</button></form>
     <?php elseif ($job['status'] === 'done'): ?>

@@ -105,11 +105,14 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
             </div>
           </li>
         <?php endif; ?>
-        <?php if ($ready && Auth::can('tech') && \Align\Ai\Ai::enabled()): // 2.59.0 what AI is doing for me; app.js follows it while something runs
-          try { $aiSum = \Align\Ai\Jobs::summary((int) Auth::id()); } catch (\PDOException) { $aiSum = ['busy' => 0, 'fresh' => 0, 'jobs' => []]; } // (before migration 117) ?>
+        <?php $aiSum = null;
+        if ($ready && Auth::can('tech')) { // 2.59.0 what runs in the background for me; app.js follows it. 2.60.0 where AI is off, only once there is something
+          try { $aiSum = \Align\Ai\Jobs::summary((int) Auth::id()); } catch (\PDOException) { $aiSum = ['busy' => 0, 'fresh' => 0, 'jobs' => []]; } // (before migration 117)
+        }
+        if ($aiSum && ($aiSum['jobs'] || \Align\Ai\Ai::enabled())): ?>
           <li class="nav-item dropdown" id="ai-menu" data-ai-summary="<?= e(json_encode($aiSum, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)) ?>">
-            <a class="nav-link position-relative" data-bs-toggle="dropdown" href="/ai/jobs" role="button" aria-expanded="false" title="AI work" aria-label="AI work"><i class="fas fa-wand-magic-sparkles"></i><span class="navbar-badge badge d-none" data-ai-badge></span></a>
-            <div class="dropdown-menu dropdown-menu-end ai-menu"><div data-ai-list></div><div class="dropdown-divider"></div><a class="dropdown-item" href="/ai/jobs">All AI work</a></div>
+            <a class="nav-link position-relative" data-bs-toggle="dropdown" href="/ai/jobs" role="button" aria-expanded="false" title="Background work" aria-label="Background work"><i class="fas fa-wand-magic-sparkles"></i><span class="navbar-badge badge d-none" data-ai-badge></span></a>
+            <div class="dropdown-menu dropdown-menu-end ai-menu"><div data-ai-list></div><div class="dropdown-divider"></div><a class="dropdown-item" href="/ai/jobs">All background work</a></div>
           </li>
         <?php endif; ?>
         <?php if ($ready && ($fbOn = \Align\Feedback\Feedback::enabled())): // 2.27.0 Feedback: bug reports and feature requests; admins see how many are new (2.27.1: once turned on in Settings)

@@ -47,7 +47,7 @@ final class ComplianceReport
                 FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
                 WHERE c.framework_id = ? ORDER BY c.sort, c.id", [$clientId, $frameworkId])
             : DB::all("SELECT c.id, c.section, c.ref, c.title, c.guidance, COALESCE(s.status, 'not_assessed') AS status, s.owner, s.due_date,
-                    s.notes, s.evidence
+                    s.notes, s.evidence, s.response
                 FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
                 WHERE c.framework_id = ? ORDER BY c.sort, c.id", [$clientId, $frameworkId]);
         // 2.57.0 every proof: the portal's version names only published documents shared there

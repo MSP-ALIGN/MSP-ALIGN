@@ -30,6 +30,7 @@ final class Compliance
             'status' => ['string', ['enum' => array_keys(C::STATUSES), 'desc' => 'Assessment result.']],
             'notes' => ['string', ['max' => 5000]],
             'evidence' => ['string', ['max' => 2000, 'desc' => 'Where the evidence is (link, file name, ticket).']],
+            'response' => ['string', ['max' => 5000, 'desc' => 'Response for the auditor: printed in reports and audit packages (2.60.0).']],
             'owner' => ['string', ['max' => 190, 'desc' => 'Who is responsible.']],
             'due_date' => ['date'],
             'document_id' => ['int', ['min' => 1, 'desc' => 'Linked Align document (must belong to the client).']],
@@ -138,7 +139,7 @@ final class Compliance
         $fw = $framework;
         self::assigned($id, $fw);
         $status = Input::queryStr('status', array_keys(C::STATUSES));
-        $rows = DB::all('SELECT c.*, s.status, s.notes, s.evidence, s.owner, s.due_date, s.document_id, s.updated_at AS status_updated_at
+        $rows = DB::all('SELECT c.*, s.status, s.notes, s.evidence, s.response, s.owner, s.due_date, s.document_id, s.updated_at AS status_updated_at
             FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
             WHERE c.framework_id = ? ORDER BY c.sort, c.id', [$id, $fw]);
         $rows = array_filter($rows, fn($r) => $status === null || ($r['status'] ?? 'not_assessed') === $status);
@@ -158,6 +159,14 @@ final class Compliance
             Answers::history($id, $control, 1000)));
     }
 
+    /** 2.60.0 GET /clients/{id}/compliance/{framework}/reviews: the framework's finished yearly reviews, newest first. */
+    public static function reviews(int $id, int $framework): array
+    {
+        self::assigned($id, $framework);
+        return Out::slice(array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'finished_at' => Out::ts($r['finished_at']), 'finished_by' => $r['finished_name'], 'score_percent' => Out::int($r['score']),
+            'not_looked_at' => (int) $r['unchecked'], 'shared_in_portal' => (bool) $r['portal_shared'], 'url' => Out::url("/clients/$id/compliance-reviews/{$r['id']}")], \Align\Compliance\Reviews::finished($id, $framework)));
+    }
+
     /** The API form of a control with the client's answer (not_assessed when there is none). */
     public static function controlShape(array $r, array $proofs = []): array
     {
@@ -172,6 +181,7 @@ final class Compliance
             'status' => $r['status'] ?? 'not_assessed',
             'notes' => $r['notes'] ?? null,
             'evidence' => $r['evidence'] ?? null,
+            'response' => $r['response'] ?? null, // 2.60.0
             'owner' => $r['owner'] ?? null,
             'due_date' => $r['due_date'] ?? null,
             'document_id' => Out::int($r['document_id'] ?? null),
@@ -210,7 +220,7 @@ final class Compliance
         if (self::saveControl($id, $fw, $control, $in)) {
             \Align\Audit::log('compliance.save', "client #$id / {$r['name']}: 1 control (" . implode(', ', array_keys($in)) . ')');
         }
-        $row = DB::one('SELECT c.*, s.status, s.notes, s.evidence, s.owner, s.due_date, s.document_id, s.updated_at AS status_updated_at
+        $row = DB::one('SELECT c.*, s.status, s.notes, s.evidence, s.response, s.owner, s.due_date, s.document_id, s.updated_at AS status_updated_at
             FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ? WHERE c.id = ?', [$id, $control]);
         return Out::one(self::controlShape($row, Proofs::forClient($id, $fw, $control)[$control] ?? []));
     }

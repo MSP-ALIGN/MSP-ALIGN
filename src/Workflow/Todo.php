@@ -132,6 +132,24 @@ final class Todo
                     'detail' => implode(', ', array_map(fn($t) => $t['label'], array_slice($b['tasks'], 0, 4))) . ($n > 4 ? ', …' : '') . '. Mark each done with a note or document.',
                     'link' => '/clients/' . (int) $cid . '/compliance#compliance-tasks', 'action' => 'Open', 'count' => $over ?: $n]; // (what makes it this urgent)
             }
+            foreach (\Align\Compliance\Reviews::due() as $w) { // 2.60.0 a review to start, or to finish
+                $late = $w['due_date'] < date('Y-m-d');
+                $start = $w['state'] === 'start';
+                $out[] = ['key' => "creview-{$w['state']}-{$w['client_id']}-{$w['framework_id']}", 'category' => 'compliance', 'icon' => 'fa-calendar-check', 'tone' => $late ? 'warning' : 'info',
+                    'title' => $start ? 'Start the ' . \Align\Compliance\Reviews::suggest((int) $w['client_id'], (int) $w['framework_id'], $w['due_date']) . ': ' . $w['framework'] : 'Finish ' . $w['name'] . ': ' . $w['framework'], 'client' => $w['client_name'], 'client_id' => (int) $w['client_id'],
+                    'detail' => ($late ? 'Was due ' : 'Due ') . fmt_date($w['due_date']) . '. ' . ($start ? 'Confirm or change each answer; a copy is kept for next year and for audits.' : 'Look at the controls that are left, then finish it.'),
+                    'link' => '/clients/' . (int) $w['client_id'] . '/compliance/' . (int) $w['framework_id'] . '/reviews', 'action' => $start ? 'Start' : 'Open', 'count' => 1];
+            }
+            foreach (\Align\Compliance\Drift::clients() as $cid => $w) { // 2.60.0
+                foreach (['slipped' => ['fa-arrow-trend-down', 'danger', 'compliance answer may have slipped', 'compliance answers may have slipped', 'Marked Met, but an automatic check says otherwise two nights in a row.'],
+                    'old' => ['fa-hourglass-end', 'info', 'control with old proof', 'controls with old proof', 'Add newer proof, or say it\'s still current.']] as $k => [$icon, $tone, $one, $many, $why]) {
+                    if ($w[$k]) {
+                        $first = array_key_first(array_filter($w['fws'], fn($x) => $x[$k]));
+                        $out[] = ['key' => "cdrift-$k-$cid", 'category' => 'compliance', 'icon' => $icon, 'tone' => $tone, 'title' => $plural($w[$k], $one, $many), 'client' => $w['name'], 'client_id' => $cid, 'detail' => $why,
+                            'link' => "/clients/$cid/compliance/$first?filter=" . ($k === 'old' ? 'oldproof' : 'slipped'), 'action' => 'Review', 'count' => $w[$k]];
+                    }
+                }
+            }
             foreach (\Align\Compliance\Fixes::done() as $w) { // 2.57.0 a finished project whose controls still say Not met or Partial
                 $n = (int) $w['n'];
                 $out[] = ['key' => "cfixed-{$w['id']}-{$w['framework_id']}", 'category' => 'compliance', 'icon' => 'fa-clipboard-check', 'tone' => 'info',

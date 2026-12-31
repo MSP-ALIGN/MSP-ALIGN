@@ -32,6 +32,7 @@ final class Jobs
         'draft' => ['Draft', Drafts\Write::class],
         'update' => ['Document update', Drafts\Write::class],
         'document' => ['Read a document', Documents\Documents::class],
+        'package' => ['Audit package', \Align\Compliance\Package::class], // 2.60.0 no AI: the same worker makes it, also where AI is off
     ];
 
     /** Jobs worked on at the same time. */
@@ -213,7 +214,7 @@ final class Jobs
             if ($j['cancel']) {
                 throw new AiException('Stopped.', stopped: true);
             }
-            $r = $class::job($client, $j['params'] + ['kind' => $j['kind'], 'in_page' => (bool) $j['in_page']], $say);
+            $r = $class::job($client, $j['params'] + ['kind' => $j['kind'], 'in_page' => (bool) $j['in_page'], 'job_id' => $id], $say);
             DB::run("UPDATE ai_jobs SET status = 'done', message = ?, url = ?, progress = NULL, finished_at = NOW() WHERE id = ?", [$r['message'], $r['url'], $id]);
         } catch (\Throwable $e) {
             $known = $e instanceof AiException || $e instanceof \InvalidArgumentException;

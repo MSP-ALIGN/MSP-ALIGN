@@ -1650,7 +1650,7 @@ switch ($cmd) {
     case 'nightly':
         cleanup();
         auditCheckpoint();
-        foreach (['audit:verify', 'audit:prune'] as $c) {
+        foreach (['audit:verify', 'audit:prune', 'compliance:nightly'] as $c) { // (2.60.0 the last one)
             passthru(asUser('php ' . q(APP . '/bin/align') . ' ' . $c), $code);
             if ($code !== 0 && $c === 'audit:verify') {
                 fwrite(STDERR, "ALERT: audit log verification failed\n");

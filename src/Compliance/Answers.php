@@ -21,17 +21,20 @@ final class Answers
     /** Where a change came from: source => how the history names it. */
     public const SOURCES = [
         'person' => 'Checklist', 'bulk' => 'Several at once', 'match' => 'Matching answer', 'check' => 'Automatic check', 'setup' => 'Guided setup',
-        'scope' => 'Guided setup, scope', 'client' => 'Client\'s answer', 'ai' => 'AI review', 'api' => 'API', 'ack' => 'Staff acknowledgment', 'undo' => 'Undo',
+        'scope' => 'Guided setup, scope', 'client' => 'Client\'s answer', 'ai' => 'AI review', 'api' => 'API', 'ack' => 'Staff acknowledgment', 'undo' => 'Undo', 'review' => 'Review',
     ];
 
     /** An answer's fields => the most characters kept (null: not text). */
-    public const FIELDS = ['status' => null, 'notes' => 5000, 'evidence' => 2000, 'owner' => 190, 'due_date' => null, 'document_id' => null];
+    public const FIELDS = ['status' => null, 'notes' => 5000, 'evidence' => 2000, 'response' => 5000, 'owner' => 190, 'due_date' => null, 'document_id' => null];
+
+    /** Sources where a person looked at the control, so a new status counts in an open review (2.60.0, Reviews::looked). */
+    private const LOOKED = ['person', 'bulk', 'match', 'setup', 'client', 'ai'];
 
     /** A client's answer to a control as it is now; the defaults when never answered. $lock inside a transaction. */
     public static function get(int $clientId, int $controlId, bool $lock = false): array
     {
         return DB::one('SELECT * FROM client_control_status WHERE client_id = ? AND control_id = ?' . ($lock ? ' FOR UPDATE' : ''), [$clientId, $controlId])
-            ?? ['client_id' => $clientId, 'control_id' => $controlId, 'status' => 'not_assessed', 'notes' => null, 'evidence' => null, 'owner' => null, 'due_date' => null,
+            ?? ['client_id' => $clientId, 'control_id' => $controlId, 'status' => 'not_assessed', 'notes' => null, 'evidence' => null, 'response' => null, 'owner' => null, 'due_date' => null,
                 'document_id' => null, 'recheck' => null, 'updated_by' => null, 'updated_at' => null];
     }
 
@@ -72,6 +75,9 @@ final class Answers
                 return false;
             }
             $label = $old['recheck'] !== null && (isset($diff['status']) || !empty($o['confirm'])); // the re-check label goes
+            if (isset($new['status']) && !isset($diff['status']) && $new['status'] !== 'not_assessed' && in_array($source, self::LOOKED, true)) {
+                Reviews::looked($clientId, $controlId, 'confirmed'); // 2.60.0 the same status given again: somebody looked
+            }
             if (!$diff && !$label) {
                 return null;
             }
@@ -87,6 +93,10 @@ final class Answers
             if (isset($changes['document_id'])) { // named for people; the ids are for undo()
                 $changes['proof'] = array_map(fn($d) => $d === null ? null : (string) DB::value('SELECT title FROM documents WHERE id = ?', [$d]), $changes['document_id']);
             }
+            if (isset($diff['status'])) { // 2.60.0
+                Drift::forget($clientId, $controlId);
+                Reviews::looked($clientId, $controlId, in_array($source, self::LOOKED, true) && $diff['status'] !== 'not_assessed' ? 'changed' : null);
+            }
             if ($source === 'person' && !$label && ($h = self::continues($clientId, $controlId, $changes, $user))) {
                 return $h;
             }
@@ -100,7 +110,7 @@ final class Answers
      */
     private static function continues(int $clientId, int $controlId, array $changes, ?int $user): ?int
     {
-        if ($user === null || array_diff_key($changes, ['notes' => 1, 'evidence' => 1, 'owner' => 1])) {
+        if ($user === null || array_diff_key($changes, ['notes' => 1, 'evidence' => 1, 'response' => 1, 'owner' => 1])) {
             return null;
         }
         $h = DB::one('SELECT * FROM client_control_history WHERE client_id = ? AND control_id = ? ORDER BY id DESC LIMIT 1', [$clientId, $controlId]);
@@ -171,6 +181,25 @@ final class Answers
                 DB::run('UPDATE client_control_status SET recheck = ? WHERE client_id = ? AND control_id = ?', [$h['changes']['recheck'][0], $clientId, $controlId]);
             }
             return true;
+        });
+    }
+
+    /**
+     * 2.60.0 A person looked at a control and says its answer is still correct: takes off the re-check label and the "May have slipped"
+     * mark, and counts it in an open review. Returns the history entry's id, or null when there was nothing to confirm.
+     */
+    public static function confirm(int $clientId, int $controlId): ?int
+    {
+        return DB::transaction(function () use ($clientId, $controlId) {
+            self::lock($clientId);
+            $now = self::get($clientId, $controlId, true);
+            if ($now['status'] === 'not_assessed') {
+                return null; // no answer yet
+            }
+            $h = self::write($clientId, $controlId, [], 'person', ['confirm' => true]) ?: null;
+            $slip = Drift::ok($clientId, $controlId);
+            $review = Reviews::looked($clientId, $controlId, 'confirmed');
+            return $slip || $review !== null ? self::log($clientId, $controlId, ['confirmed' => [null, $now['status']]], $review !== null ? 'review' : 'person', $review, Auth::id()) : $h;
         });
     }
 

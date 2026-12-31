@@ -43,6 +43,7 @@ final class ComplianceController
             'frameworks' => $frameworks,
             'clients' => $clients,
             'assigned' => $assigned,
+            'progress' => \Align\Compliance\Reviews::progress(), 'drift' => \Align\Compliance\Drift::clients(), // 2.60.0
             // An archived client's scores used to pull the framework averages down (or up) (2.2.1)
             'scores' => array_intersect_key(Compliance::allScores(), array_column($clients, null, 'id')),
         ]);
@@ -86,8 +87,12 @@ final class ComplianceController
         Audit::access('compliance', "#$id {$client['name']}");
         $assigned = DB::all('SELECT f.*, cf.next_review, cf.last_reviewed FROM client_frameworks cf
             JOIN compliance_frameworks f ON f.id = cf.framework_id WHERE cf.client_id = ? ORDER BY f.name', [$id]);
+        $progress = \Align\Compliance\Reviews::progress($id)[$id] ?? [];
+        $drift = \Align\Compliance\Drift::clients($id)[$id] ?? [];
         foreach ($assigned as &$fw) {
             $fw['score'] = Compliance::score($id, (int) $fw['id']);
+            $fw['review'] = $progress[(int) $fw['id']] ?? null; // 2.60.0
+            $fw['drift'] = $drift['fws'][(int) $fw['id']] ?? null;
             $fw['gaps'] = DB::all("SELECT c.id, c.ref, c.title, s.status, s.owner, s.due_date FROM compliance_controls c
                 JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
                 WHERE c.framework_id = ? AND s.status IN ('not_met','partial') ORDER BY s.status = 'not_met' DESC, c.sort, c.id LIMIT 8", [$id, $fw['id']]);
@@ -105,6 +110,7 @@ final class ComplianceController
             'available' => $available,
             'indicators' => Compliance::indicators((new Lifecycle())->devices($id)),
             'tasks' => \Align\Compliance\Tasks::forClient($id, true), // 2.40.0 recurring compliance tasks (switched-off ones last)
+            'pastReviews' => \Align\Compliance\Reviews::finished($id),
             'waitingAnswers' => count(\Align\Compliance\ClientQuestions::waiting($id)),
             'docs' => Auth::can('tech') ? \Align\Docs\Documents::forClient($id) : [],
         ]);
@@ -175,6 +181,7 @@ final class ComplianceController
             'clientNav' => 'compliance',
             'fw' => $f,
             'link' => $link,
+            'review' => \Align\Compliance\Reviews::open($id, $fw), // 2.60.0
             'controls' => $controls,
             'score' => Compliance::score($id, $fw),
             'summary' => \Align\Compliance\Checklist::summary($id, $fw),
@@ -225,6 +232,9 @@ final class ComplianceController
                 }
                 $row = array_map(fn($v) => is_scalar($v) ? (string) $v : '', $row); // ignore malformed (array) input
                 $in = array_intersect_key($row, \Align\Compliance\Answers::FIELDS);
+                if (($in['status'] ?? null) === \Align\Compliance\Answers::get($id, $cid)['status']) {
+                    unset($in['status']); // 2.60.0 the form always sends it: saving a note isn't confirming the answer (its Still correct button is)
+                }
                 if (isset($in['due_date'])) {
                     $in['due_date'] = self::date($in['due_date']);
                 }
@@ -232,6 +242,9 @@ final class ComplianceController
                     $in['document_id'] = isset($clientDocs[(int) $in['document_id']]) ? (int) $in['document_id'] : null;
                 }
                 $h = \Align\Compliance\Answers::write($id, $cid, $in, 'person', ['confirm' => ($row['ok'] ?? '') === '1'] + (isset($row['seen']) ? ['seen' => $row['seen']] : []));
+                if ($h !== false && ($row['ok'] ?? '') === '1') { // 2.60.0 "Still correct"
+                    $h = \Align\Compliance\Answers::confirm($id, $cid) ?? $h;
+                }
                 if ($h === false) {
                     $held[$cid] = array_filter($in, fn($v, $k) => (string) \Align\Compliance\Answers::get($id, $cid)[$k] !== (string) $v, ARRAY_FILTER_USE_BOTH);
                 }
@@ -296,7 +309,7 @@ final class ComplianceController
         Auth::require();
         $client = ClientController::load($id);
         $f = self::framework($fw);
-        $rows = DB::all('SELECT c.section, c.ref, c.title, COALESCE(s.status, \'not_assessed\') AS status, s.owner, s.due_date, s.notes, s.evidence, s.updated_at, c.id
+        $rows = DB::all('SELECT c.section, c.ref, c.title, COALESCE(s.status, \'not_assessed\') AS status, s.owner, s.due_date, s.notes, s.evidence, s.response, s.updated_at, c.id
             FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
             WHERE c.framework_id = ? ORDER BY c.sort, c.id', [$id, $fw]);
         Audit::log('compliance.export', "{$client['name']} / {$f['name']}");
@@ -305,9 +318,9 @@ final class ComplianceController
         header('Content-Disposition: attachment; filename="' . $name . '"');
         $proofs = \Align\Compliance\Proofs::forClient($id, $fw); // 2.57.0
         $out = fopen('php://output', 'w');
-        fputcsv($out, ['Section', 'Ref', 'Control', 'Status', 'Owner', 'Due', 'Notes', 'Evidence', 'Proofs', 'Last updated'], escape: '');
+        fputcsv($out, ['Section', 'Ref', 'Control', 'Status', 'Owner', 'Due', 'Notes', 'Evidence', 'Proofs', 'Last updated', 'Response for the auditor'], escape: '');
         foreach ($rows as $r) {
-            fputcsv($out, array_map([\Align\Security::class, 'csvCell'], [$r['section'], $r['ref'], $r['title'], Compliance::STATUSES[$r['status']][0], $r['owner'], $r['due_date'], $r['notes'], $r['evidence'], implode('; ', array_map(fn($p) => \Align\Compliance\Proofs::name($p) . ($p['url'] !== null && $p['label'] ? ' ' . $p['url'] : ''), $proofs[(int) $r['id']] ?? [])), $r['updated_at']]), escape: '');
+            fputcsv($out, array_map([\Align\Security::class, 'csvCell'], [$r['section'], $r['ref'], $r['title'], Compliance::STATUSES[$r['status']][0], $r['owner'], $r['due_date'], $r['notes'], $r['evidence'], implode('; ', array_map(fn($p) => \Align\Compliance\Proofs::name($p) . ($p['url'] !== null && $p['label'] ? ' ' . $p['url'] : ''), $proofs[(int) $r['id']] ?? [])), $r['updated_at'], $r['response']]), escape: '');
         }
         fclose($out);
     }

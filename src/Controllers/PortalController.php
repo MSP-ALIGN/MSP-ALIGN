@@ -526,7 +526,7 @@ final class PortalController
     public static function compliance(): void
     {
         $pu = PortalAuth::require('can_devices');
-        self::render('compliance', ['title' => 'Compliance', 'nav' => 'compliance', 'frameworks' => self::frameworks((int) $pu['client_id'])], $pu);
+        self::render('compliance', ['reviews' => \Align\Compliance\Reviews::finished((int) $pu['client_id'], null, true), 'title' => 'Compliance', 'nav' => 'compliance', 'frameworks' => self::frameworks((int) $pu['client_id'])], $pu);
     }
 
     /** One framework's controls (can_devices), only when assigned to the user's client; $id is from the URL. */
@@ -550,8 +550,24 @@ final class PortalController
             $c['proofs'] = array_map(fn($p) => ['id' => (int) $p['document_id'], 'title' => (string) $p['title']], \Align\Compliance\Proofs::shared($proofs[(int) $c['id']] ?? []));
             $sections[$c['section'] ?: 'General'][] = $c;
         }
-        self::render('compliance_framework', ['title' => $fw['name'], 'nav' => 'compliance', 'fw' => $fw, 'sections' => $sections,
+        self::render('compliance_framework', ['reviews' => \Align\Compliance\Reviews::finished($cid, $id, true), 'title' => $fw['name'], 'nav' => 'compliance', 'fw' => $fw, 'sections' => $sections,
             'score' => Compliance::score($cid, $id), 'canDocs' => (bool) $pu['can_documents']], $pu); // (2.36.0) link documents only for those who can open them
+    }
+
+    /** 2.60.0 A finished review shared with the user's client (can_devices): statuses and score only (Reviews::forPortal). $id is from the URL. */
+    public static function complianceReview(int $id): void
+    {
+        $pu = PortalAuth::require('can_devices');
+        $cid = (int) $pu['client_id'];
+        $r = \Align\Compliance\Reviews::load($cid, $id);
+        if (!$r || !$r['portal_shared']) {
+            http_response_code(404);
+            self::render('error', ['title' => 'Not found', 'message' => 'That review isn\'t shared with your organization.'], $pu);
+            return;
+        }
+        Audit::access('portal_compliance_review', "{$pu['client_name']}: {$r['framework']}, {$r['name']}");
+        self::render('compliance_review', ['title' => $r['name'], 'nav' => 'compliance', 'r' => \Align\Compliance\Reviews::forPortal($r),
+            'assigned' => (bool) DB::value('SELECT 1 FROM client_frameworks WHERE client_id = ? AND framework_id = ?', [$cid, (int) $r['framework_id']])], $pu);
     }
 
     /**
