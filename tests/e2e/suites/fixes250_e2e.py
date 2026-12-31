@@ -93,7 +93,7 @@ with sync_playwright() as pw:
     # ---- widths
     pg.goto(B + "/documents")
     w = pg.evaluate("[...document.querySelectorAll('.list-toolbar form .form-select')].map(e => Math.round(e.getBoundingClientRect().width))")
-    ok(len(w) == 3 and max(w) < 400, f"the Documents filters fit their choices: {w}")
+    ok(len(w) == 4 and max(w) < 400, f"the Documents filters (four since 2.58.0) fit their choices: {w}")
     pg.goto(B + "/clients/1/compliance"); w = pg.evaluate("(document.querySelector('select[name=framework_id]') || {offsetWidth: 0}).offsetWidth")
     ok(w < 400, f"so does Add framework: {w}")
     pg.context.close()
