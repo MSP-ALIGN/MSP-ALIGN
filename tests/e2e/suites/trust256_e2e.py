@@ -32,6 +32,12 @@ ok(a["score"] == 99 and b["score"] == 99 and b["assessed"] == 99 and c_["score"]
 ok(d_["label"] == "Not started" and f(na=4)["label"] == "Nothing applies" and a["label"] == "99%", "not started and nothing applies say so")
 ok(P("echo json_encode([Align\\Compliance\\Compliance::average([Align\\Compliance\\Compliance::fromCounts(['met'=>9,'not_met'=>1]), Align\\Compliance\\Compliance::fromCounts(['not_assessed'=>9])]), Align\\Compliance\\Compliance::average([])]);") == "[90,null]", "a framework nobody started doesn't count in the average")
 
+# a control with a note but no status is still one that isn't assessed (its row and the missing ones are counted together)
+assign("cis-v81-ig2"); G1, G2 = [r["id"] for r in q("select id from compliance_controls where framework_id=%s order by sort limit 2", FW["cis-v81-ig2"])]; put(G1, "met"); put(G2, "not_assessed", notes="Zt256 later")
+sc = json.loads(P(f"echo json_encode([Align\\Compliance\\Compliance::score({C},{FW['cis-v81-ig2']}), Align\\Compliance\\Compliance::allScores()[{C}][{FW['cis-v81-ig2']}]]);")); n_ = q("select count(*) n from compliance_controls where framework_id=%s", FW["cis-v81-ig2"])[0]["n"]
+ok(all(x["total"] == n_ and x["not_assessed"] == n_ - 1 and x["score"] == 1 for x in sc), f"a note without a status doesn't push the score up: {sc[0]['score']}% of {sc[0]['total']}")
+q("delete from client_control_status where client_id=%s", C); q("delete from client_frameworks where client_id=%s", C)
+
 # ---- the checklist: two people, the changed fields only
 assign("hipaa-security"); H1, H2, H3 = [ctl("hipaa-security", r) for r in ("164.308(a)(1)(ii)(A)", "164.308(a)(1)(ii)(B)", "164.308(a)(2)")]
 U = f"/clients/{C}/compliance/{FW['hipaa-security']}"

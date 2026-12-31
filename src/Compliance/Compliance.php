@@ -51,24 +51,26 @@ final class Compliance
     /** Score for one client + framework (counts by status; partial counts half, N/A is left out). */
     public static function score(int $clientId, int $frameworkId): array
     {
-        $rows = DB::all('SELECT COALESCE(s.status, \'not_assessed\') AS status, COUNT(*) AS n
+        // Grouped by "st", not "status": that name is also the column's, and the database groups by the column then, so controls
+        // without a saved row and those saved as Not assessed came back as two rows and one count replaced the other
+        $rows = DB::all('SELECT COALESCE(s.status, \'not_assessed\') AS st, COUNT(*) AS n
             FROM compliance_controls c
             LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
-            WHERE c.framework_id = ? GROUP BY status', [$clientId, $frameworkId]);
-        return self::fromCounts(array_column($rows, 'n', 'status'));
+            WHERE c.framework_id = ? GROUP BY st', [$clientId, $frameworkId]);
+        return self::fromCounts(array_column($rows, 'n', 'st'));
     }
 
     /** Scores for every assigned client/framework pair: [client_id][framework_id] => score */
     public static function allScores(): array
     {
-        $rows = DB::all('SELECT cf.client_id, cf.framework_id, COALESCE(s.status, \'not_assessed\') AS status, COUNT(*) AS n
+        $rows = DB::all('SELECT cf.client_id, cf.framework_id, COALESCE(s.status, \'not_assessed\') AS st, COUNT(*) AS n
             FROM client_frameworks cf
             JOIN compliance_controls c ON c.framework_id = cf.framework_id
             LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = cf.client_id
-            GROUP BY cf.client_id, cf.framework_id, status');
+            GROUP BY cf.client_id, cf.framework_id, st');
         $counts = [];
         foreach ($rows as $r) {
-            $counts[$r['client_id']][$r['framework_id']][$r['status']] = (int) $r['n'];
+            $counts[$r['client_id']][$r['framework_id']][$r['st']] = (int) $r['n'];
         }
         $out = [];
         foreach ($counts as $cid => $fws) {
