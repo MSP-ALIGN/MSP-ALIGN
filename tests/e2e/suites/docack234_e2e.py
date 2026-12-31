@@ -248,7 +248,7 @@ try:
     ev = q("select * from client_control_status where client_id = %s and control_id = %s", C, CTL)[0]
     ok("Added to the evidence" in flash(r.text) and "This document is linked" in flash(r.text) and ev["evidence"].startswith('3 of 6 staff acknowledged "Zz234ack Acceptable <Use> Policy" (version 2) on ') and ev["document_id"] == P
        and ev["status"] == "partial" and ev["notes"] == "Zz234ack keep this note", "the evidence is set and the document linked; status and notes stay")
-    t = tech.get(B + f"/clients/{C}/compliance/{FW}").text
+    t = tech.get(B + f"/clients/{C}/compliance/{FW}/controls/{CTL}").text
     ok("3 of 6 staff acknowledged &quot;Zz234ack Acceptable &lt;Use&gt; Policy&quot;" in t, "the checklist shows it, escaped")
     ok(audit("compliance.evidence", "%Zz234ack Baseline ZA-1%") == EV0 + 1, "setting the evidence is audited")
     # evidence and a document staff set by hand are kept (2.34.0 review)

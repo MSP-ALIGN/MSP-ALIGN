@@ -240,7 +240,7 @@ final class Budget
                 self::spread($l, 'monthly', (float) $p['recurring_monthly'], self::ym($p['target_quarter']), null);
                 $l['monthly'] = self::ym($p['target_quarter']) <= $today ? (float) $p['recurring_monthly'] : 0.0;
             }
-            $l['detail'] = ucfirst($p['status']) . ($p['cost'] ? ' · ' . money($p['cost']) . ' one-time' : '') . ($p['recurring_monthly'] ? ' · +' . money_exact($p['recurring_monthly']) . '/mo' : '');
+            $l['detail'] = ucfirst($p['status']) . ((float) $p['cost'] ? ' · ' . money($p['cost']) . ' one-time' : '') . ((float) $p['recurring_monthly'] ? ' · +' . money_exact($p['recurring_monthly']) . '/mo' : '');
             if (array_sum($l['q']) > 0) {
                 $lines[] = $l;
             }

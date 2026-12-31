@@ -93,9 +93,8 @@ ok('name="health_weight_security"' in st.get(B + "/settings/checks").text, "the 
 # ---- compliance: suggested answers for linked controls
 fw = q("select id from compliance_frameworks where slug='m365-baseline'")[0]["id"]
 q("insert ignore into client_frameworks (client_id, framework_id) values (%s, %s)", C1, fw)
-t = st.get(B + f"/clients/{C1}/compliance/{fw}").text
-blk = t.split("M365-ID-04")[1][:2500] if "M365-ID-04" in t else ""
-ok("Security defaults are off" in H.unescape(blk) and 'data-value="not_met"' in blk, "a linked control shows the check and suggests Not met")
+blk = st.get(B + f"/clients/{C1}/compliance/{fw}/controls/{q('select id from compliance_controls where framework_id=%s and ref=%s', fw, 'M365-ID-04')[0]['id']}").text
+ok("Security defaults are off" in H.unescape(blk) and 'data-status="not_met"' in blk, "a linked control shows the check and suggests Not met")
 ok(q("select count(*) n from client_control_status s join compliance_controls c on c.id=s.control_id where s.client_id=%s and c.ref='M365-ID-04' and s.status='not_met'", C1)[0]["n"] == 0,
    "...but only suggests: nothing is answered")
 ok("m365_secure_score" in st.get(B + f"/frameworks/{fw}").text, "the framework editor offers the Microsoft 365 checks")

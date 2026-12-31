@@ -43,7 +43,7 @@ use Align\Settings;
  * UPDATE from the status (and, for a signer, the link) it was checked in, so parallel requests can't both win. Text is
  * stored as typed and escaped where it's shown (the views, MailTemplate, the PDF writer).
  *
- * (2.47.0) What is signed is the document's published text (Publishing::live), never its working draft: a document
+ * (2.47.0) What is signed is the document's published text (Publishing::live), never its draft: a document
  * must be published before it can be sent, doc_version is the published version number (Publishing::number), and
  * typing in the editor no longer makes a signed document "needs signing again" until those changes are published.
  */
@@ -61,6 +61,8 @@ final class Signing
     public const MAX_SIGNERS = 10;
     public const DEFAULT_DAYS = 30;
     public const MAX_DAYS = 90;
+    /** 2.58.0 Days before the links run out that signers get the last reminder. */
+    public const LAST_CALL = 3;
     /** Days a signer can still open their link after signing (to see where it stands and download the signed copy). */
     public const DOWNLOAD_DAYS = 30;
     /** (2.34.0 review) Why an uploaded PDF with form fields or comments is refused (plain text for the person). */
@@ -199,6 +201,38 @@ final class Signing
         // the page puts the signatures where the signed PDF has them
         $matched = (bool) array_filter((array) json_decode((string) $r['sign_slots'], true), fn($sl) => is_array($sl) && isset($sl['name'][2]) && (float) $sl['name'][2] === 0.0);
         return $signed ? SignBlock::signedHtml(Publishing::live($doc), $signed, $doc['review_due'] ?? null, $matched) : null;
+    }
+
+    /**
+     * 2.56.0 Marks the requests whose PDF didn't use the document's own approval block (block_missed), for migration 114:
+     * written documents sent since 2.38.1 whose signed text, found by its fingerprint in the document or its history, has a
+     * block the editor had split into paragraphs (SignBlock::split). The database compares the fingerprints, so only the matching text is read.
+     */
+    public static function markMissedBlocks(): void
+    {
+        $rows = DB::all("SELECT r.id, r.document_id, r.doc_content_hash FROM doc_sign_requests r JOIN documents d ON d.id = r.document_id
+            WHERE r.kind = 'signature' AND r.status IN ('sent', 'countersign', 'completed') AND r.sign_slots IS NOT NULL AND d.kind = 'page' ORDER BY r.id");
+        foreach ($rows as $r) {
+            $names = array_column(self::signers((int) $r['id']), 'name');
+            $h = DB::value("SELECT COALESCE(published_html, body_html) FROM documents WHERE id = ? AND SHA2(CONCAT('page|', COALESCE(published_html, body_html)), 256) = ?", [$r['document_id'], $r['doc_content_hash']])
+                ?: DB::value("SELECT body_html FROM document_versions WHERE document_id = ? AND SHA2(CONCAT('page|', body_html), 256) = ? LIMIT 1", [$r['document_id'], $r['doc_content_hash']]);
+            if ($h && SignBlock::split((string) $h, $names)) {
+                DB::run('UPDATE doc_sign_requests SET block_missed = 1 WHERE id = ?', [$r['id']]);
+            }
+        }
+    }
+
+    /**
+     * 2.56.0 The requests to look at (block_missed), for the Documents page: only a document's newest signature request that
+     * counts (sending it again takes it off the list). [id, document_id, title, client_name, status, completed].
+     */
+    public static function missedBlocks(): array
+    {
+        return DB::all("SELECT r.id, r.document_id, d.title, c.name AS client_name, r.status FROM doc_sign_requests r JOIN documents d ON d.id = r.document_id
+            JOIN clients c ON c.id = d.client_id
+            WHERE r.block_missed = 1 AND r.status IN ('sent', 'countersign', 'completed') AND d.status <> 'archived' AND c.is_archived = 0
+              AND NOT EXISTS (SELECT 1 FROM doc_sign_requests n WHERE n.document_id = r.document_id AND n.kind = 'signature' AND n.id > r.id AND n.status IN ('sent', 'countersign', 'completed'))
+            ORDER BY c.name, d.title");
     }
 
     /**
@@ -453,12 +487,12 @@ final class Signing
      * Emails a signer their link ($again: a reminder). The message is plain text (staff's or the default), escaped
      * paragraph by paragraph by MailTemplate. The link is never logged.
      */
-    private static function mailLink(array $r, array $s, string $token, bool $again, bool $auto = false): void
+    private static function mailLink(array $r, array $s, string $token, bool $again, bool $auto = false, bool $last = false): void
     {
         $company = Settings::get('company_name') ?: 'us';
         $first = explode(' ', trim((string) $s['name']))[0] ?: 'there';
-        $msg = $again ? "Hi $first,\n\nThis is a friendly reminder that \"{$r['title']}\" from $company is waiting for your signature."
-            : "Hi $first,\n\n$company sent you \"{$r['title']}\" to sign. Please review it and sign online." . ($r['message'] ? "\n\n" . $r['message'] : '');
+        $msg = $last ? "Hi $first,\n\n\"{$r['title']}\" from $company is still waiting for your signature. Your link stops working on " . \Align\Fmt::date($s['token_expires_at']) . '.' : ($again ? "Hi $first,\n\nThis is a friendly reminder that \"{$r['title']}\" from $company is waiting for your signature."
+            : "Hi $first,\n\n$company sent you \"{$r['title']}\" to sign. Please review it and sign online." . ($r['message'] ? "\n\n" . $r['message'] : ''));
         $paras = array_map(fn($p) => MailTemplate::p(trim($p)), array_filter(preg_split('/\n\s*\n/', $msg) ?: [], fn($p) => trim($p) !== ''));
         $url = self::url($token);
         Mailer::queue('docsign_sign', [['address' => $s['email'], 'name' => $s['name']]], ($again ? 'Reminder: please sign ' : 'Please review and sign: ') . $r['title'],
@@ -504,7 +538,7 @@ final class Signing
     private static function newToken(array $s, string $until): ?string
     {
         $t = Contracts::token();
-        return DB::run("UPDATE doc_sign_signers SET token_hash = ?, token_enc = ?, token_expires_at = ?, code_hash = NULL, code_attempts = 0, code_sent_count = 0
+        return DB::run("UPDATE doc_sign_signers SET token_hash = ?, token_enc = ?, token_expires_at = ?, last_call_at = NULL, code_hash = NULL, code_attempts = 0, code_sent_count = 0
             WHERE id = ? AND status = 'waiting'", [hash('sha256', $t), Crypto::encrypt($t), $until, $s['id']])->rowCount() ? $t : null;
     }
 
@@ -517,7 +551,8 @@ final class Signing
 
     /**
      * Reminder emails with the same links to everyone who hasn't signed. Claimed first (reminder_count), so a click
-     * and the hourly run send one. Returns how many were emailed (0: nothing to remind, expired, or email is off).
+     * and the hourly run send one. Returns how many were emailed (0: nothing to remind, expired, or email is off). (2.58.0) An automatic one
+     * skips whoever has had the last one (lastCall).
      */
     public static function remind(array $r, bool $auto = false): int
     {
@@ -529,8 +564,8 @@ final class Signing
             return 0;
         }
         $n = 0;
-        foreach (DB::all("SELECT * FROM doc_sign_signers WHERE request_id = ? AND status = 'waiting' AND link_only = 0 ORDER BY sort, id", [$r['id']]) as $s) { // (2.34.0) not link-only
-            $t = self::currentToken($s) ?? self::newToken($s, (string) $r['expires_at']);
+        foreach (DB::all("SELECT * FROM doc_sign_signers WHERE request_id = ? AND status = 'waiting' AND link_only = 0" . ($auto ? ' AND last_call_at IS NULL' : '') . ' ORDER BY sort, id', [$r['id']]) as $s) { // (2.34.0) not link-only
+            $t = (strtotime((string) $s['token_expires_at']) > time() ? self::currentToken($s) : null) ?? self::newToken($s, (string) $r['expires_at']); // (2.58.0) never a link that ran out
             if ($t === null) {
                 continue;
             }
@@ -540,6 +575,55 @@ final class Signing
         }
         Audit::log('document.sign_reminder', '#' . $r['document_id'] . ' ' . $r['title'] . " ($n" . ($auto ? ', automatic' : '') . ')');
         return $n;
+    }
+
+    /**
+     * 2.58.0 The last reminder for one signer, LAST_CALL days before their link runs out: it says when. Only for a link that still
+     * works, once (claimed first; a new link starts over). True when it was emailed.
+     */
+    private static function lastCall(int $requestId, int $signerId): bool
+    {
+        $r = self::load($requestId);
+        $s = DB::one("SELECT * FROM doc_sign_signers WHERE id = ? AND status = 'waiting' AND link_only = 0", [$signerId]);
+        $t = $s ? self::currentToken($s) : null;
+        if (!$r || $r['status'] !== 'sent' || $t === null || !DB::run('UPDATE doc_sign_signers SET last_call_at = NOW() WHERE id = ? AND last_call_at IS NULL', [$signerId])->rowCount()) {
+            return false;
+        }
+        self::mailLink($r, $s, $t, true, true, true);
+        self::event($requestId, $signerId, 'reminder', 'Last reminder to ' . $s['email'], 'Align');
+        Audit::log('document.sign_reminder', '#' . $r['document_id'] . ' ' . $r['title'] . ' (1, last)');
+        return true;
+    }
+
+    /**
+     * 2.58.0 Sends $doc as it's published now to the people of request $r, with the same choices: the new request's id. If any of them was link-only, nobody is emailed and the links show once. The caller
+     * checked problem(). Throws \InvalidArgumentException or \RuntimeException with a sentence for people.
+     */
+    public static function again(array $doc, array $r): int
+    {
+        $was = self::signers((int) $r['id']);
+        $can = array_column(self::contacts((int) $doc['client_id']), 'id');
+        $gone = array_filter($was, fn($s) => $s['contact_id'] === null || !in_array($s['contact_id'], $can)); // (null: deleted since)
+        if ($gone) { // never quietly to fewer people
+            throw new \InvalidArgumentException(implode(' and ', array_column($gone, 'name')) . (count($gone) === 1 ? ' is no longer a contact' : ' are no longer contacts') . ' with an email address. Press Send for signature and choose who signs.');
+        }
+        $people = self::pick((int) $doc['client_id'], array_column($was, 'contact_id'));
+        if (count($people) < count($was)) {
+            throw new \InvalidArgumentException('Not everyone who was asked before can be asked again (an address is missing or shared). Press Send for signature and choose who signs.');
+        }
+        $new = self::create($doc, $people, ['verify_code' => (bool) $r['verify_code'], 'countersign' => (bool) $r['countersign'],
+            'resign' => (bool) $r['resign_on_change'], 'days' => (int) $r['link_days'], 'message' => (string) $r['message'],
+            // (2.34.0) without email: links shown once instead. Also when someone was to get their link from us, not by email
+            'link_only' => !Mail::ready() || (bool) array_filter($was, fn($s) => (int) $s['link_only'] === 1)]);
+        self::event($new, null, 'sent', 'Sent again after the document changed (replaces S-' . str_pad((string) $r['id'], 4, '0', STR_PAD_LEFT) . ')');
+        return $new;
+    }
+
+    /** 2.58.0 A document's request that's out for signature or waiting for our countersignature, or null. */
+    public static function open(int $docId): ?array
+    {
+        $id = DB::value("SELECT id FROM doc_sign_requests WHERE document_id = ? AND kind = 'signature' AND status IN ('sent', 'countersign') ORDER BY id DESC LIMIT 1", [$docId]);
+        return $id ? self::load((int) $id) : null;
     }
 
     /**
@@ -997,6 +1081,17 @@ final class Signing
         $every = Settings::int('contract_remind_days', 3);
         $max = Settings::int('contract_max_reminders', 2);
         if ($every > 0 && $max > 0 && Mail::ready()) {
+            foreach (DB::all("SELECT s.id, s.request_id FROM doc_sign_signers s JOIN doc_sign_requests r ON r.id = s.request_id WHERE r.kind = 'signature' AND r.status = 'sent' AND s.status = 'waiting' AND s.link_only = 0
+                AND s.last_call_at IS NULL AND s.token_expires_at BETWEEN ? AND ? AND COALESCE(r.last_reminder_at, r.sent_at) < ?",
+                [date('Y-m-d H:i:s'), date('Y-m-d H:i:s', time() + self::LAST_CALL * 86400), date('Y-m-d H:i:s', time() - 86400)]) as $row) {
+                try {
+                    if (self::lastCall((int) $row['request_id'], (int) $row['id'])) {
+                        $out[] = 'document signature #' . $row['request_id'] . ' last reminder sent';
+                    }
+                } catch (\Throwable $e) {
+                    $out[] = 'document signature reminder failed: ' . $e->getMessage();
+                }
+            }
             $due = DB::all("SELECT id FROM doc_sign_requests WHERE kind = 'signature' AND status = 'sent' AND reminder_count < ? AND COALESCE(last_reminder_at, sent_at) < ? AND expires_at > ?",
                 [$max, date('Y-m-d H:i:s', time() - $every * 86400), date('Y-m-d H:i:s', time() + 86400)]);
             foreach ($due as $row) {

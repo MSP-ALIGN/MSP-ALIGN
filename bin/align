@@ -66,7 +66,7 @@ const COMMAND_OPTIONS = [
     'migrate' => [], 'sync' => ['trigger', 'user', 'quiet'], 'psa:poll' => ['quiet'], 'itflow:poll' => ['quiet'],
     'user:create' => ['email', 'name', 'role', 'password-stdin'], 'user:reset-password' => ['email', 'clear-2fa'],
     'audit:verify' => [], 'audit:head' => [], 'audit:checkpoint' => ['id', 'hash'], 'mail:run' => ['force', 'quiet'],
-    'mail:test' => ['to'], 'audit:prune' => [], 'system:audit' => ['event', 'detail', 'user'], 'check' => [], 'version' => [],
+    'mail:test' => ['to'], 'ai:run' => ['seconds'], 'ai:job' => ['id'], 'audit:prune' => [], 'compliance:nightly' => [], 'system:audit' => ['event', 'detail', 'user'], 'check' => [], 'version' => [],
 ];
 if (isset(COMMAND_OPTIONS[$cmd])) {
     $unknown = [...$bad, ...array_map(fn($o) => "--$o", array_diff(array_keys($opts), COMMAND_OPTIONS[$cmd]))];
@@ -77,7 +77,7 @@ if (isset(COMMAND_OPTIONS[$cmd])) {
 }
 
 // While the agent restores or updates, scheduled jobs wait
-if (in_array($cmd, ['sync', 'psa:poll', 'itflow:poll', 'mail:run'], true) && Align\System\Agent::maintenance()) {
+if (in_array($cmd, ['sync', 'psa:poll', 'itflow:poll', 'mail:run', 'ai:run'], true) && Align\System\Agent::maintenance()) {
     exit(0);
 }
 
@@ -212,6 +212,16 @@ try {
             }
             break;
 
+        case 'ai:run':
+            // Every minute from msp-align-ai.timer (2.59.0): does the work people started, each in a process of its own (2.60.0: also
+            // where AI is off, for audit packages)
+            Align\Ai\Jobs::work(fn(int $id) => proc_open([PHP_BINARY, __FILE__, 'ai:job', "--id=$id"], [0 => ['file', '/dev/null', 'r'], 1 => STDOUT, 2 => STDERR], $pipes), max(1, min(600, (int) ($opts['seconds'] ?? 55))));
+            break;
+
+        case 'ai:job':
+            Align\Ai\Jobs::run((int) ($opts['id'] ?? 0));
+            break;
+
         case 'mail:test':
             $to = (string) ($opts['to'] ?? '');
             if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
@@ -221,6 +231,13 @@ try {
             Align\Mail\Mail::client()->sendMail([['address' => $to]], 'MSP Align test email',
                 Align\Mail\Template::render('Email is working', [Align\Mail\Template::p('This test was sent from the command line through ' . Align\Mail\Mail::providerName() . '.')]));
             $say("Sent a test email to $to.");
+            break;
+
+        case 'compliance:nightly':
+            // From the nightly run (2.60.0): Met answers against their automatic checks, and audit packages past their week
+            [$n, $of] = Align\Compliance\Drift::nightly();
+            $gone = Align\Compliance\Package::purge();
+            $say("Held $of Met answers against their automatic checks: $n may have slipped." . ($gone ? " Deleted $gone old audit package(s)." : ''));
             break;
 
         case 'audit:prune':

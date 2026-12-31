@@ -383,7 +383,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const q = input.value.trim().toLowerCase();
       const on = q !== '' || cat !== '';
       let shown = 0;
-      table.querySelectorAll('tbody tr, li.list-group-item').forEach((tr) => {
+      table.querySelectorAll('tbody tr, .list-group-item').forEach((tr) => {
         if (tr.matches(HEAD) || tr.querySelector('.empty-state')) return;
         const text = (ownText(tr) + ' ' + (tr.dataset.search || '')).toLowerCase();
         tr.hidden = (q !== '' && !text.includes(q)) || (cat !== '' && tr.dataset.cat !== cat);
@@ -453,7 +453,6 @@ document.addEventListener('DOMContentLoaded', () => {
     apply();
   });
 
-  // Checklist: "Use suggestion" buttons pick the matching status radio
   // Radio buttons drawn as a button group (1.43: Bootstrap 5 dropped the BS4 "buttons" plugin): the checked one is active
   document.addEventListener('change', (e) => {
     const input = e.target;
@@ -461,22 +460,7 @@ document.addEventListener('DOMContentLoaded', () => {
     input.closest('[data-radio-buttons]').querySelectorAll('input[type=radio]').forEach((r) => r.closest('label') && r.closest('label').classList.toggle('active', r.checked));
   });
 
-  document.querySelectorAll('[data-set-status]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const group = document.getElementById(btn.dataset.setStatus);
-      if (!group) return;
-      group.querySelectorAll('label').forEach((l) => l.classList.remove('active'));
-      const input = group.querySelector('input[value="' + btn.dataset.value + '"]');
-      if (input) {
-        input.checked = true;
-        input.closest('label').classList.add('active');
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-      btn.remove();
-    });
-  });
-
-  // Long forms (a 250-control checklist) post only the rows that changed, so they stay under PHP's
+  // Long forms (a framework's controls, an alignment review) post only the rows that changed, so they stay under PHP's
   // max_input_vars limit and saves are fast. Rows are marked [data-row]; fields outside rows always post.
   document.querySelectorAll('form[data-post-changed]').forEach((form) => {
     const mark = (e) => {
@@ -485,67 +469,13 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     form.addEventListener('input', mark);
     form.addEventListener('change', mark);
-    form.addEventListener('click', (e) => { if (e.target.closest('label, input, select, button[data-xw-use]')) mark(e); });
+    form.addEventListener('click', (e) => { if (e.target.closest('label, input, select')) mark(e); });
     form.addEventListener('submit', () => {
       form.querySelectorAll('[data-row]:not([data-dirty])').forEach((row) => {
         row.querySelectorAll('input, select, textarea').forEach((el) => { el.disabled = true; });
       });
     });
   });
-
-  // Checklist crosswalk: reuse the answer from a matching control in another framework.
-  // Status is always set; notes, evidence and the linked document only fill empty fields.
-  const xwApply = (btn) => {
-    const k = btn.dataset.xwUse;
-    const group = document.getElementById('c' + k);
-    if (!group) return false;
-    const input = group.querySelector('input[value="' + btn.dataset.status + '"]');
-    if (!input || input.disabled) return false;
-    group.querySelectorAll('label').forEach((l) => l.classList.remove('active'));
-    input.checked = true;
-    input.closest('label').classList.add('active');
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    const form = group.closest('form');
-    const fill = (name, value) => {
-      const el = form.querySelector('[name="c[' + k + '][' + name + ']"]');
-      if (el && value && !el.value) {
-        el.value = value;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    };
-    fill('notes', btn.dataset.notes);
-    fill('evidence', btn.dataset.evidence);
-    const doc = form.querySelector('select[name="c[' + k + '][document_id]"]');
-    if (doc && !doc.value && btn.dataset.doc !== '0' && doc.querySelector('option[value="' + btn.dataset.doc + '"]')) {
-      doc.value = btn.dataset.doc;
-      doc.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    const row = group.closest('tr');
-    row.classList.add('xw-filled');
-    const note = row.querySelector('.xw-filled-note');
-    if (note) {
-      note.textContent = 'Filled from ' + btn.dataset.from + ' — review, then save the checklist.';
-      note.classList.remove('d-none');
-    }
-    return true;
-  };
-  document.querySelectorAll('button[data-xw-use]:not([data-xw-suggest])').forEach((btn) => {
-    btn.addEventListener('click', () => xwApply(btn));
-  });
-  const xwAll = document.getElementById('xw-fill-all');
-  if (xwAll) {
-    xwAll.addEventListener('click', () => {
-      let n = 0;
-      document.querySelectorAll('button[data-xw-suggest]').forEach((btn) => {
-        const checked = document.querySelector('#c' + btn.dataset.xwUse + ' input:checked');
-        if ((!checked || checked.value === 'not_assessed') && xwApply(btn)) n++;
-      });
-      xwAll.disabled = true;
-      xwAll.textContent = n + ' filled — review the highlighted controls, then save';
-      const first = document.querySelector('tr.xw-filled');
-      if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
-  }
 
   // Click-to-select read-only inputs (feed links)
   document.querySelectorAll('input.select-all').forEach((i) => i.addEventListener('focus', () => i.select()));
@@ -2090,6 +2020,98 @@ document.addEventListener('paste', (ev) => {
   input.dispatchEvent(new Event('change', { bubbles: true })); // feedbackFile: the hint and the size limit
 });
 
+// ---- 2.59.0 AI work in the background: the top bar's button (how many run, what's new, the newest few) and a job's own page.
+// Asked every few seconds while something runs, and not at all otherwise. Everything is set as text.
+(() => {
+  const menu = document.getElementById('ai-menu');
+  const page = document.querySelector('[data-ai-job]');
+  const badge = menu?.querySelector('[data-ai-badge]');
+  let last = null;
+  const toast = (text, href) => {
+    const t = document.createElement('div');
+    t.className = 'toast align-items-center position-fixed bottom-0 end-0 m-3';
+    t.style.zIndex = '1090';
+    t.setAttribute('role', 'status');
+    const a = Object.assign(document.createElement('a'), { className: 'toast-body d-block', href, textContent: text });
+    const x = Object.assign(document.createElement('button'), { type: 'button', className: 'btn-close me-2 m-auto' });
+    x.dataset.bsDismiss = 'toast';
+    x.setAttribute('aria-label', 'Close');
+    const row = Object.assign(document.createElement('div'), { className: 'd-flex' });
+    row.append(a, x);
+    t.append(row);
+    document.body.append(t);
+    window.bootstrap.Toast.getOrCreateInstance(t, { delay: 12000 }).show();
+  };
+  const show = (s) => {
+    if (!menu) return;
+    badge.className = 'navbar-badge badge ' + (s.busy ? 'text-bg-info' : 'text-bg-success') + (s.busy || s.fresh ? '' : ' d-none');
+    badge.textContent = String(s.busy || s.fresh);
+    menu.querySelector('a').setAttribute('aria-label', 'Background work' + (s.busy ? ', ' + s.busy + ' running' : '') + (s.fresh ? ', ' + s.fresh + ' new' : ''));
+    const icon = { queued: 'fa-hourglass-half text-muted', running: 'fa-spinner fa-spin text-info', done: 'fa-circle-check text-success', failed: 'fa-circle-exclamation text-danger', cancelled: 'fa-circle-stop text-muted' };
+    menu.querySelector('[data-ai-list]').replaceChildren(...(s.jobs.length ? s.jobs.map((j) => {
+      const a = document.createElement('a');
+      a.className = 'dropdown-item' + (j.new ? ' fw-bold' : '');
+      a.href = '/ai/jobs/' + j.id + (j.status === 'done' ? '?open=1' : '');
+      const i = document.createElement('i');
+      i.className = 'fas fa-fw me-2 ' + (icon[j.status] || '');
+      const sub = document.createElement('div');
+      sub.className = 'small text-muted fw-normal ms-4 text-truncate';
+      sub.textContent = [j.client, j.text].filter(Boolean).join(' · ');
+      a.append(i, j.title, sub);
+      return a;
+    }) : [Object.assign(document.createElement('div'), { className: 'dropdown-item-text small text-muted', textContent: 'Nothing is running for you.' })]));
+    if (last && s.fresh > last.fresh && !page) { // said once, on whichever page is open
+      const j = s.jobs.find((x) => x.new);
+      if (j) toast((j.status === 'done' ? 'Done: ' : 'Failed: ') + j.title, '/ai/jobs/' + j.id + (j.status === 'done' ? '?open=1' : ''));
+    }
+    last = s;
+  };
+  const get = async (url) => {
+    const r = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    if (!r.ok || r.redirected) throw new Error('stop');
+    return r.json();
+  };
+  let fails = 0;
+  const follow = async () => {
+    try {
+      if (page) {
+        const j = await get('/ai/jobs/' + page.dataset.aiJob + '/status');
+        page.querySelector('[data-ai-job-text]').textContent = j.text;
+        if (j.status === 'done') { window.location.href = '/ai/jobs/' + page.dataset.aiJob + '?open=1'; return; }
+        if (!['queued', 'running'].includes(j.status)) { window.location.reload(); return; }
+      }
+      if (menu) show(await get('/ai/jobs/summary'));
+      fails = 0;
+    } catch (e) {
+      if (++fails > 5) return; // signed out, or the server is gone: the next page starts again
+    }
+    if (page || (last && last.busy)) setTimeout(follow, document.hidden ? 15000 : 3000);
+  };
+  if (menu) show(JSON.parse(menu.dataset.aiSummary));
+  if (page || (last && last.busy)) setTimeout(follow, 1500);
+})();
+
+// ---- 2.59.0 Load models (Integrations → AI): fills the model field's choices from the provider, with the saved key
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest?.('[data-load-list]');
+  if (!b) return;
+  const input = document.getElementById(b.dataset.for);
+  const say = b.parentElement.querySelector('[role="status"]');
+  b.disabled = true;
+  say.textContent = 'Asking the provider…';
+  try {
+    const r = await fetch(b.dataset.loadList, { method: 'POST', body: new URLSearchParams({ _csrf: b.closest('form').elements._csrf.value }), headers: { Accept: 'application/json' } });
+    const j = await r.json();
+    if (j.error) throw new Error(j.error);
+    document.getElementById(input.getAttribute('list')).replaceChildren(...j.models.map((m) => Object.assign(document.createElement('option'), { value: m.id, label: m.name })));
+    say.textContent = j.models.length ? j.models.length + ' models. Clear the field and click in it to see them, or start typing.' : 'The provider listed none.';
+    input.focus();
+  } catch (e) {
+    say.textContent = e instanceof SyntaxError ? 'Couldn’t load them. Reload the page and try again.' : e.message;
+  }
+  b.disabled = false;
+});
+
 // ---- 2.29.0 Read a document with AI: show that it's working while the provider reads (it can take a minute), and
 // the button can't be pressed twice; on the review page, "tick all" for a group of rows
 document.addEventListener('submit', (ev) => {
@@ -2101,7 +2123,39 @@ document.addEventListener('submit', (ev) => {
 document.addEventListener('change', (ev) => {
   const all = ev.target.closest?.('[data-ai-all]');
   if (!all) return;
-  all.closest('table')?.querySelectorAll('input[name="rows[]"]:not(:disabled)').forEach((c) => { c.checked = all.checked; });
+  all.closest('table')?.querySelectorAll('tr:not([hidden]) input[name="rows[]"]:not(:disabled)').forEach((c) => { c.checked = all.checked; }); // (2.59.0 only the ones shown)
+});
+// 2.59.0 The review page: filters, "Fix it" (posted by itself, so the ticks on the page stay), and a status chosen by hand ticks its row
+document.addEventListener('click', async (ev) => {
+  const f = ev.target.closest?.('[data-ai-filter] [data-show]');
+  if (f) {
+    f.parentElement.querySelectorAll('[data-show]').forEach((b) => { const on = b === f; b.classList.toggle('btn-primary', on); b.classList.toggle('btn-default', !on); b.setAttribute('aria-pressed', String(on)); });
+    document.querySelectorAll('tr[data-ai-row]').forEach((r) => { r.hidden = f.dataset.show !== '' && !r.dataset.aiRow.split(' ').includes(f.dataset.show); });
+    return;
+  }
+  const b = ev.target.closest?.('[data-ai-fix]');
+  if (!b) return;
+  const box = b.closest('.ai-fix');
+  b.disabled = true;
+  let j;
+  try {
+    const url = window.location.pathname.replace(/\/+$/, '') + '/fix';
+    const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }, body: new URLSearchParams({ _csrf: document.querySelector('input[name="_csrf"]').value, control: box.dataset.control, what: b.dataset.aiFix }) });
+    j = r.status === 419 || r.redirected ? { ok: false, message: 'Your session ended. Sign in again in another tab, then try again.' } : await r.json();
+  } catch (e) {
+    j = { ok: false, message: 'Not added: the server didn’t answer. Try again.' };
+  }
+  b.disabled = !!j.ok;
+  b.textContent = j.message;
+  b.setAttribute('role', 'status');
+  if (j.ok) document.querySelectorAll('.ai-fix[data-control="' + box.dataset.control + '"] [data-ai-fix="' + b.dataset.aiFix + '"]').forEach((x) => { x.disabled = true; x.textContent = j.message; });
+});
+document.addEventListener('toggle', (ev) => { // one Fix it menu open at a time
+  if (ev.target.matches?.('.ai-fix') && ev.target.open) document.querySelectorAll('.ai-fix[open]').forEach((d) => { if (d !== ev.target) d.open = false; });
+}, true);
+document.addEventListener('change', (ev) => {
+  const s = ev.target.closest?.('tr[data-ai-row] select');
+  if (s) s.closest('tr').querySelector('input[name="rows[]"]').checked = true;
 });
 
 // ---- 2.30.0 AI compliance review. The start page: a rough token estimate for what is ticked (documents and uploads
@@ -2121,9 +2175,11 @@ document.addEventListener('change', (ev) => {
     form.querySelectorAll('input[name="frameworks[]"]:checked').forEach((c) => { groups += Number(c.dataset.groups) || 0; });
     const files = form.querySelector('input[name="files[]"]');
     Array.from((files && files.files) || []).forEach((f) => { docs += Math.min(133000, Math.ceil(f.size / 4)); });
-    const facts = Math.min(12000, Math.max(500, Math.round(docs * 0.1))); // 2.30.0 at most 150 facts
+    // 2.59.0 each document by itself (its text, the instructions, the facts it gives), then the steps (at most 400 facts each time)
+    const n = form.querySelectorAll('input[name="docs[]"]:checked').length + ((files && files.files) || []).length;
+    const facts = Math.min(20000, Math.max(500, Math.round(docs * 0.1)));
     const steps = Math.ceil(groups / batch);
-    const total = docs || groups ? docs + 24000 + 1000 + steps * (facts + Math.min(groups, batch) * 60 + 12000 + 800) : 0;
+    const total = docs || groups ? docs + n * Number(box.dataset.perDoc) + steps * (facts + Math.min(groups, batch) * 90 + Number(box.dataset.perStep)) : 0;
     box.querySelector('[data-ai-estimate-tokens]').textContent = total.toLocaleString();
     box.querySelector('[data-ai-estimate-over]').classList.toggle('d-none', total <= remaining);
   };

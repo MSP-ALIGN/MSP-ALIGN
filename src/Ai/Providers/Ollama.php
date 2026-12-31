@@ -7,7 +7,7 @@ use Align\Ai\AiException;
 use Align\Settings;
 
 /**
- * 2.29.0 A self-hosted Ollama server (POST /api/chat, not streamed), at the address saved under Integrations → AI.
+ * 2.29.0 A self-hosted Ollama server (POST /api/chat, streamed since 2.59.0), at the address saved under Integrations → AI.
  * An API key is optional: when one is saved it is sent as a Bearer token (for an Ollama behind a proxy that asks
  * for one). Tokens are Ollama's own counts (prompt_eval_count and eval_count), so the monthly limit works the same.
  *
@@ -40,19 +40,52 @@ final class Ollama extends Base
         return $u;
     }
 
-    /** See Provider::ask(). Ollama takes no PDF files ($pdfs is always empty: readsPdf() is false, so Align sends their text). */
-    public function ask(string $model, string $system, string $user, int $maxOutput, array $pdfs = []): array
+    /** 2.59.0 The context when none is saved: Ollama's own default is often 4,096 tokens, too few for a document. */
+    public const DEFAULT_CONTEXT = 32_768;
+
+    /** 2.59.0 How many tokens (material and answer) the server is told to hold (setting ai_ollama_context). */
+    public static function context(): int
+    {
+        return max(4096, min(1_000_000, Settings::int('ai_ollama_context', self::DEFAULT_CONTEXT)));
+    }
+
+    /**
+     * See Provider::ask(). Ollama takes no PDF files ($pdfs is always empty: readsPdf() is false, so Align sends their text). 2.59.0 The
+     * context is set on each request; material that doesn't fit is refused before it's sent, because Ollama would drop the start of
+     * it without a word, and an answer about a document it only partly read is worse than none.
+     */
+    public function ask(string $model, string $system, string $user, int $maxOutput, array $pdfs = [], array $opt = []): array
     {
         $key = Settings::secret('ai_api_key');
-        $j = $this->post($this->base() . '/api/chat', $key ? ['Authorization' => 'Bearer ' . $key] : [], [
-            'model' => $model, 'stream' => false, 'options' => ['num_predict' => $maxOutput],
-            'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $user]],
-        ]);
-        if (!isset($j['prompt_eval_count']) && !isset($j['eval_count'])) {
-            throw new AiException($this->name() . ' answered without saying how many tokens it used.');
+        $ctx = self::context();
+        $in = (int) ceil((strlen($system) + strlen($user)) / 3.5);
+        if ($in + 1000 > $ctx) {
+            throw new AiException('That is about ' . number_format($in) . ' tokens, more than your Ollama server is set to read at once (' . number_format($ctx) . '). Use fewer or shorter documents, or raise "How much it can read" under Integrations → AI if the server has the memory.', material: true);
         }
-        $text = $j['message']['content'] ?? '';
-        return ['text' => is_string($text) ? $text : '', 'input' => self::count($j['prompt_eval_count'] ?? 0), 'output' => self::count($j['eval_count'] ?? 0),
-            'truncated' => ($j['done_reason'] ?? null) === 'length']; // 2.30.0 cut off at num_predict
+        $r = $this->converse($model, $this->base() . '/api/chat', $key ? ['Authorization' => 'Bearer ' . $key] : [], fn(array $have, int $max) => [
+            'model' => $model, 'stream' => true, 'options' => ['num_predict' => min($max, $ctx - $in), 'num_ctx' => $ctx],
+            'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $user]],
+        ] + (in_array('schema', $have, true) ? ['format' => $opt['schema']] : []), function (array $j, array &$acc): void {
+            if (is_string($j['error'] ?? null)) {
+                $acc['error'] = ['message' => $j['error'], 'busy' => false];
+            }
+            if (is_string($j['message']['content'] ?? null)) {
+                $acc['text'] .= $j['message']['content'];
+            }
+            if (!empty($j['done'])) {
+                $acc['stop'] = ($j['done_reason'] ?? null) === 'length' ? 'length' : 'done';
+                $acc['usage'] = isset($j['prompt_eval_count']) || isset($j['eval_count']);
+                $acc['input'] = self::count($j['prompt_eval_count'] ?? 0);
+                $acc['output'] = self::count($j['eval_count'] ?? 0);
+            }
+        }, $maxOutput, array_diff_key($opt, ['effort' => 1])); // the model's own setting decides whether it thinks
+        return ['max' => min($r['max'], $ctx - $in)] + $r;
+    }
+
+    /** See Provider::models(): the ones pulled on the server. */
+    public function models(): array
+    {
+        $key = Settings::secret('ai_api_key');
+        return self::list($this->read($this->base() . '/api/tags', $key ? ['Authorization' => 'Bearer ' . $key] : [])['models'] ?? null, fn($m) => [$m['name'] ?? '', '']);
     }
 }

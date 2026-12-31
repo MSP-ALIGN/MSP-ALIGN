@@ -110,9 +110,8 @@ with sync_playwright() as p:
     fw = q("select framework_id from client_frameworks where client_id = %s limit 1", prj["client_id"]) or q("select client_id, framework_id from client_frameworks limit 1")
     ccid = prj["client_id"] if q("select 1 from client_frameworks where client_id = %s", prj["client_id"]) else fw[0]["client_id"]
     pg.goto(B + f"/clients/{ccid}/compliance/{fw[0]['framework_id']}")
-    first = pg.locator("#checklist-form textarea:visible, #checklist-form input[type=text]:visible").first
+    pg.locator("[data-ck-open]").first.click(); first = pg.locator("[data-ck-field=notes]").first; first.wait_for()  # (2.57.0) it saves itself, a moment after typing
     first.click(); pg.keyboard.press("End"); pg.keyboard.type(" note")   # typed by hand: the browser only asks after real input
-    ok(pg.evaluate("formDirty(document.querySelector('#checklist-form'))"), "the checklist knows it has unsaved changes")
     # the page cancels leaving (the browser then asks); checked directly, since whether headless Chrome shows its own
     # question also depends on its user-activation rules, which vary between machines
     ok(pg.evaluate("() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }"),

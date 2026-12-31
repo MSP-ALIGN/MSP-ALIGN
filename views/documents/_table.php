@@ -3,7 +3,7 @@ use Align\Docs\Documents;
 use Align\Docs\Html;
 
 /** @var array $docs  @var bool $showClient (2.20.0: uploaded files show their type, name and size instead of an excerpt)
- *  (2.47.0) The status is Draft, Published (with "changes" when the working draft differs) or Archived (Docs\Publishing). */
+ *  (2.47.0) The status is Draft, Published (with "changes" when the draft differs) or Archived (Docs\Publishing). */
 ?>
 <table class="table table-striped table-borderless table-hover mb-0" id="doc-table">
   <thead class="text-dark"><tr><th>Document</th><?php if ($showClient): ?><th>Client</th><?php endif; ?><th>Category</th><th>Status</th><th>Review due</th><th>Last updated</th></tr></thead>
@@ -23,6 +23,6 @@ use Align\Docs\Html;
       <td class="small text-nowrap"><?= e(rel_time($d['updated_at'])) ?><?= $d['updated_by_name'] ? '<div class="text-muted">' . e($d['updated_by_name']) . (($n = \Align\Docs\Publishing::number($d)) ? ' · v' . $n : '') . '</div>' : '' ?></td>
     </tr>
   <?php endforeach; ?>
-  <?php if (!$docs): ?><tr><td colspan="<?= $showClient ? 6 : 5 ?>" class="empty-state">No documents yet.</td></tr><?php endif; ?>
+  <?php if (!$docs): ?><tr><td colspan="<?= $showClient ? 6 : 5 ?>" class="empty-state"><?= empty($show) ? 'No documents yet.' : ($show === 'mine' ? 'You don\'t own any documents here. Pick an owner on a document under Info.' : 'None: nothing here needs that.') ?></td></tr><?php endif; ?>
   </tbody>
 </table>

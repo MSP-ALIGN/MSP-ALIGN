@@ -337,6 +337,7 @@ final class Fields
      */
     public static function render(string $html, array $shown): string
     {
+        $html = Stamp::render($html); // 2.58.0 the effective date and version
         if (!str_contains($html, '{{')) {
             return $html;
         }
@@ -372,9 +373,9 @@ final class Fields
     /**
      * Calls $fn(DOMElement $span, string $key, string $text, string $filledWith) for each marked value in $html (a
      * span.doc-field with a known key). $fn may change the span (set its text with textContent, which libxml escapes,
-     * and its data-value). Returns [html, whether anything changed]; the html must be cleaned before it is stored.
+     * and its data-value). (2.58.0) $keys: other keys to look for than the answers' (Docs\Stamp). Returns [html, whether anything changed]; the html must be cleaned before it is stored.
      */
-    private static function eachSpan(string $html, callable $fn): array
+    public static function eachSpan(string $html, callable $fn, ?array $keys = null): array
     {
         if (!str_contains($html, 'data-field')) {
             return [$html, false];
@@ -391,7 +392,7 @@ final class Fields
         $changed = false;
         foreach (iterator_to_array((new \DOMXPath($doc))->query('.//span[@data-field]', $root)) as $span) {
             $key = $span->getAttribute('data-field');
-            if (!isset(self::FIELDS[$key])) {
+            if (!isset(($keys ?? self::FIELDS)[$key])) {
                 continue;
             }
             $text = $span->textContent;
@@ -477,6 +478,7 @@ final class Fields
      */
     public static function toTokens(string $html): string
     {
+        $html = Stamp::toTokens($html);
         [$out] = self::eachSpan($html, function (\DOMElement $span, string $key, string $text, string $with) {
             if ($text !== $with) {
                 return false;

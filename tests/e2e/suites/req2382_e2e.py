@@ -50,7 +50,7 @@ try:
     ok(re.search(r"<details class=\"border-top\" data-related-optional>\s*<summary[^>]*>Supporting documents \(optional\) · 0 of \d+ in place</summary>", t), "supporting documents are folded away, closed")
     ok(len(rows(t)) == len({r[0] for r in rows(t)}), "no document is listed twice")
     tv = viewer.get(B + f"/clients/{C}/compliance/{FW}").text
-    ok(req(tv) == req(t) and "Create from template" not in tv, "viewers see the same split without the buttons")
+    ok(req(tv) == req(t) and "data-start" not in tv, "viewers see the same split without the buttons")
     RA = make("risk-assessment-report")
     ok(count(tech.get(B + f"/clients/{C}/compliance/{FW}").text) == "0 of 3 required in place", "a required document that is still a Draft isn't counted")
     q("update documents set status = 'active', review_due = '2020-01-01' where id = %s", RA)

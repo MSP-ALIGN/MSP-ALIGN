@@ -7,7 +7,9 @@ use Align\Api\ApiError;
 use Align\Api\Context;
 use Align\Api\Input;
 use Align\Api\Out;
+use Align\Compliance\Answers;
 use Align\Compliance\Compliance as C;
+use Align\Compliance\Proofs;
 use Align\DB;
 
 /**
@@ -28,6 +30,7 @@ final class Compliance
             'status' => ['string', ['enum' => array_keys(C::STATUSES), 'desc' => 'Assessment result.']],
             'notes' => ['string', ['max' => 5000]],
             'evidence' => ['string', ['max' => 2000, 'desc' => 'Where the evidence is (link, file name, ticket).']],
+            'response' => ['string', ['max' => 5000, 'desc' => 'Response for the auditor: printed in reports and audit packages (2.60.0).']],
             'owner' => ['string', ['max' => 190, 'desc' => 'Who is responsible.']],
             'due_date' => ['date'],
             'document_id' => ['int', ['min' => 1, 'desc' => 'Linked Align document (must belong to the client).']],
@@ -63,7 +66,7 @@ final class Compliance
             'last_reviewed' => $r['last_reviewed'],
             'next_review' => $r['next_review'],
             'score' => ['percent' => (int) $s['score'], 'met' => (int) $s['met'], 'partial' => (int) $s['partial'], 'not_met' => (int) $s['not_met'],
-                'not_assessed' => (int) $s['not_assessed'], 'applicable' => (int) $s['applicable'], 'assessed_percent' => (int) $s['assessed']],
+                'not_assessed' => (int) $s['not_assessed'], 'applicable' => (int) $s['applicable'], 'assessed_percent' => (int) $s['assessed'], 'started' => (int) $s['assessed'] > 0 || $s['counts']], // 2.56.0 started
             'url' => Out::url("/clients/$clientId/compliance/{$r['framework_id']}"),
         ];
     }
@@ -136,15 +139,36 @@ final class Compliance
         $fw = $framework;
         self::assigned($id, $fw);
         $status = Input::queryStr('status', array_keys(C::STATUSES));
-        $rows = DB::all('SELECT c.*, s.status, s.notes, s.evidence, s.owner, s.due_date, s.document_id, s.updated_at AS status_updated_at
+        $rows = DB::all('SELECT c.*, s.status, s.notes, s.evidence, s.response, s.owner, s.due_date, s.document_id, s.updated_at AS status_updated_at
             FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
             WHERE c.framework_id = ? ORDER BY c.sort, c.id', [$id, $fw]);
         $rows = array_filter($rows, fn($r) => $status === null || ($r['status'] ?? 'not_assessed') === $status);
-        return Out::slice(array_map([self::class, 'controlShape'], $rows));
+        $proofs = Proofs::forClient($id, $fw); // 2.57.0
+        return Out::slice(array_map(fn($r) => self::controlShape($r, $proofs[(int) $r['id']] ?? []), $rows));
+    }
+
+    /** 2.57.0 GET /clients/{id}/compliance/{framework}/controls/{control}/history: the control's changes, newest first. */
+    public static function history(int $id, int $framework, int $control): array
+    {
+        self::assigned($id, $framework);
+        if (!DB::value('SELECT 1 FROM compliance_controls WHERE id = ? AND framework_id = ?', [$control, $framework])) {
+            throw ApiError::notFound("Control $control in this framework");
+        }
+        return Out::slice(array_map(fn($h) => ['id' => (int) $h['id'], 'at' => Out::ts($h['at']), 'by' => $h['user_name'], 'source' => $h['source'], 'detail' => $h['detail'],
+            'changes' => array_map(fn($f, $c) => ['field' => $f, 'from' => $c[0] === null ? null : (string) $c[0], 'to' => $c[1] === null ? null : (string) $c[1]], array_keys($h['changes']), $h['changes'])],
+            Answers::history($id, $control, 1000)));
+    }
+
+    /** 2.60.0 GET /clients/{id}/compliance/{framework}/reviews: the framework's finished yearly reviews, newest first. */
+    public static function reviews(int $id, int $framework): array
+    {
+        self::assigned($id, $framework);
+        return Out::slice(array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'finished_at' => Out::ts($r['finished_at']), 'finished_by' => $r['finished_name'], 'score_percent' => Out::int($r['score']),
+            'not_looked_at' => (int) $r['unchecked'], 'shared_in_portal' => (bool) $r['portal_shared'], 'url' => Out::url("/clients/$id/compliance-reviews/{$r['id']}")], \Align\Compliance\Reviews::finished($id, $framework)));
     }
 
     /** The API form of a control with the client's answer (not_assessed when there is none). */
-    public static function controlShape(array $r): array
+    public static function controlShape(array $r, array $proofs = []): array
     {
         return [
             'id' => (int) $r['id'],
@@ -157,9 +181,11 @@ final class Compliance
             'status' => $r['status'] ?? 'not_assessed',
             'notes' => $r['notes'] ?? null,
             'evidence' => $r['evidence'] ?? null,
+            'response' => $r['response'] ?? null, // 2.60.0
             'owner' => $r['owner'] ?? null,
             'due_date' => $r['due_date'] ?? null,
             'document_id' => Out::int($r['document_id'] ?? null),
+            'proofs' => array_map(fn($p) => ['id' => (int) $p['id'], 'document_id' => Out::int($p['document_id']), 'url' => $p['url'], 'name' => Proofs::name($p)], $proofs), // 2.57.0
             'updated_at' => Out::ts($r['status_updated_at'] ?? null),
         ];
     }
@@ -178,20 +204,8 @@ final class Compliance
         if (isset($in['document_id']) && !DB::value('SELECT 1 FROM documents WHERE id = ? AND client_id = ?', [$in['document_id'], $clientId])) {
             throw ApiError::invalid(['document_id' => 'No document with that id for this client.']);
         }
-        $old = DB::one('SELECT * FROM client_control_status WHERE client_id = ? AND control_id = ?', [$clientId, $controlId])
-            ?: ['status' => 'not_assessed', 'notes' => null, 'evidence' => null, 'owner' => null, 'due_date' => null, 'document_id' => null];
-        if (array_key_exists('status', $in) && $in['status'] === null) {
-            $in['status'] = 'not_assessed';
-        }
-        $new = array_merge(array_intersect_key($old, array_flip(['status', 'notes', 'evidence', 'owner', 'due_date', 'document_id'])), $in);
-        // Compared as text, strictly: a loose == treats numeric strings as numbers ("10" == "1e1"), so such a change
-        // to notes or owner was reported as unchanged and never saved. Database values come back as strings.
-        $text = fn(mixed $v) => $v === null ? null : (string) $v;
-        if (!array_any($new, fn($v, $k) => $text($old[$k] ?? null) !== $text($v))) {
-            return false;
-        }
-        DB::upsert('client_control_status', $new + ['client_id' => $clientId, 'control_id' => $controlId, 'updated_by' => null], ['client_id', 'control_id']);
-        return true;
+        // 2.57.0 the one writer: only fields that differ change, with the control's history; a document replaces the one before it
+        return Answers::write($clientId, $controlId, $in, 'api', ['user' => null]) !== null;
     }
 
     /** PATCH /clients/{id}/compliance/{framework}/controls/{control}: one control; audited only when it changed. */
@@ -206,9 +220,9 @@ final class Compliance
         if (self::saveControl($id, $fw, $control, $in)) {
             \Align\Audit::log('compliance.save', "client #$id / {$r['name']}: 1 control (" . implode(', ', array_keys($in)) . ')');
         }
-        $row = DB::one('SELECT c.*, s.status, s.notes, s.evidence, s.owner, s.due_date, s.document_id, s.updated_at AS status_updated_at
+        $row = DB::one('SELECT c.*, s.status, s.notes, s.evidence, s.response, s.owner, s.due_date, s.document_id, s.updated_at AS status_updated_at
             FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ? WHERE c.id = ?', [$id, $control]);
-        return Out::one(self::controlShape($row));
+        return Out::one(self::controlShape($row, Proofs::forClient($id, $fw, $control)[$control] ?? []));
     }
 
     /**
@@ -247,6 +261,7 @@ final class Compliance
         }
         $changed = 0;
         DB::transaction(function () use ($clean, $id, $fw, &$changed) {
+            Answers::lock($id);
             foreach ($clean as $cid => $in) {
                 $changed += self::saveControl($id, $fw, (int) $cid, $in) ? 1 : 0;
             }

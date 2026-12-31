@@ -124,8 +124,8 @@ final class Clients
         }
         if (Context::can('compliance:read')) {
             $fws = DB::all('SELECT framework_id FROM client_frameworks WHERE client_id = ?', [$id]);
-            $scores = array_map(fn($f) => \Align\Compliance\Compliance::score($id, (int) $f['framework_id'])['score'], $fws);
-            $out['compliance'] = ['frameworks' => count($fws), 'average_score' => $scores ? (int) round(array_sum($scores) / count($scores)) : null];
+            $scores = array_map(fn($f) => \Align\Compliance\Compliance::score($id, (int) $f['framework_id']), $fws);
+            $out['compliance'] = ['frameworks' => count($fws), 'average_score' => \Align\Compliance\Compliance::average($scores)];
         }
         if (Context::can('alignment:read')) {
             // 2.3.0: the latest finished alignment review

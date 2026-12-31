@@ -1,169 +1,131 @@
 <?php
 /**
- * A client's checklist for one framework. @var array $client, $fw, $link, $sections, $score, $indicators, $docs,
- * $crosswalk; string $filter (from the query string: only compared, never printed unescaped). Control texts and answers are
- * escaped (data-* values too); inputs are disabled for viewers, and the controller checks the role again on save.
+ * A client's checklist for one framework. 2.57.0: one short row per control that saves itself (compliance/_row; details in
+ * compliance/_detail, loaded when opened), with search, filters and changes to several at once (public/assets/checklist.js).
+ * @var array $client, $fw, $link, $controls (Checklist::rows), $score, $summary, $conflicts, $docs, $history, $quarters, $related; ?array $project, $review (the open review, 2.60.0);
+ *   string $filter (one of Checklist::FILTERS or 'project'); int $open (a control opened by the address); bool $canEdit
+ * Control texts and answers are escaped (data-* values too); buttons are disabled for viewers, and the controllers check the role
+ * again on every save. Without JavaScript the filters are links and an opened control has a Save button.
  */
-use Align\Auth;
-use Align\Compliance\Compliance;
+use Align\Compliance\Checklist;
 
 require __DIR__ . '/../partials/client_header.php';
 $cid = (int) $client['id'];
 $fid = (int) $fw['id'];
-$canEdit = Auth::can('tech');
-$s = $score;
-$xwReady = array_filter($crosswalk, fn($x) => $x['suggest'] !== null);
-$short = fn(string $n) => trim(preg_replace('/\s*\(.*\)\s*$/', '', $n) ?? $n);
-$xwFrameworks = [];
-foreach ($crosswalk as $x) {
-    foreach ($x['matches'] as $m) {
-        $xwFrameworks[$short($m['fw_name'])] = true;
-    }
+$sections = [];
+foreach ($controls as $c) {
+    $sections[$c['section'] ?: 'General'][] = $c;
 }
-$filters = ['' => 'All', 'open' => 'Needs work', 'not_assessed' => 'Not assessed', 'met' => 'Met'];
-$show = function (array $c) use ($filter) {
-    return match ($filter) {
-        'open' => in_array($c['status'], ['not_met', 'partial'], true),
-        'not_assessed' => $c['status'] === 'not_assessed',
-        'met' => $c['status'] === 'met',
-        default => true,
-    };
+$count = fn(string $f) => count(array_filter($controls, fn($c) => in_array($f, $c['is'], true)));
+$shown = fn(array $c) => match ($filter) {
+    '' => true,
+    'project' => in_array((int) $project['id'], array_map(intval(...), array_column($c['projects'], 'id')), true),
+    default => in_array($filter, $c['is'], true),
 };
+$fill = count(array_filter($controls, fn($c) => $c['status'] === 'not_assessed' && ($c['xw']['suggest'] ?? null) !== null));
+$su = \Align\Compliance\Setup::get($cid, $fid); /* 2.40.0 */
+$req = array_filter($related ?? [], fn($r) => !empty($r['required']));
+$in = count(array_filter($req, fn($r) => $r['state'] === 'active'));
 ?>
-<div class="d-flex flex-wrap align-items-center mb-2">
+<div class="d-flex flex-wrap align-items-center mb-2 gap-2">
   <div class="me-auto">
     <div class="small"><a href="/clients/<?= $cid ?>/compliance">Compliance</a> /</div>
-    <h1 class="h4 mb-0"><?= e($fw['name']) ?> <span class="badge text-bg-<?= $s['tone'] ?> align-middle"><?= $s['score'] ?>%</span></h1>
+    <h1 class="h4 mb-0"><?= e($fw['name']) ?> <span class="badge text-bg-<?= $score['tone'] ?> align-middle" data-ck-score><?= e($score['label']) ?></span></h1>
   </div>
-  <?php /* 2.33.0 the filters and the downloads are two groups that wrap on a phone (one row was wider than the screen) */ ?>
-  <div class="d-flex flex-wrap gap-1 mt-2">
-    <div class="btn-group btn-group-sm">
-      <?php foreach ($filters as $k => $l): ?><a class="btn <?= $filter === $k ? 'btn-primary' : 'btn-default' ?>" href="?filter=<?= $k ?>"><?= $l ?></a><?php endforeach; ?>
-    </div>
-    <?php $su = \Align\Compliance\Setup::get($cid, $fid); /* 2.40.0 */ ?>
-    <a class="btn btn-sm <?= $su && $su['finished_at'] ? 'btn-default' : 'btn-outline-primary' ?>" href="/clients/<?= $cid ?>/compliance/<?= $fid ?>/setup"><i class="fas fa-route me-1"></i><?= !$su ? 'Guided setup' : ($su['finished_at'] ? 'Setup' : 'Continue setup') ?></a>
-    <div class="btn-group btn-group-sm">
-      <a class="btn btn-default" href="/clients/<?= $cid ?>/compliance/<?= $fid ?>/export"><i class="fas fa-file-csv me-1"></i>CSV</a>
-      <a class="btn btn-default" href="/clients/<?= $cid ?>/report/compliance/<?= $fid ?>" target="_blank" rel="noopener"><i class="fas fa-print me-1"></i>Print report</a>
-    </div>
+  <a class="btn btn-sm <?= $su && $su['finished_at'] ? 'btn-default' : 'btn-outline-primary' ?>" href="/clients/<?= $cid ?>/compliance/<?= $fid ?>/setup"><i class="fas fa-route me-1"></i><?= !$su ? 'Guided setup' : ($su['finished_at'] ? 'Setup' : 'Continue setup') ?></a>
+  <div class="btn-group btn-group-sm">
+    <a class="btn btn-default" href="/clients/<?= $cid ?>/compliance/<?= $fid ?>/reviews"><i class="fas fa-calendar-check me-1"></i>Reviews</a>
+    <?php if ($canEdit): ?><a class="btn btn-default" href="/clients/<?= $cid ?>/compliance/<?= $fid ?>/package"><i class="fas fa-box-archive me-1"></i>Audit package</a><?php endif; ?>
+    <a class="btn btn-default" href="/clients/<?= $cid ?>/compliance/<?= $fid ?>/export"><i class="fas fa-file-csv me-1"></i>CSV</a>
+    <a class="btn btn-default" href="/clients/<?= $cid ?>/report/compliance/<?= $fid ?>" target="_blank" rel="noopener"><i class="fas fa-print me-1"></i>Print report</a>
   </div>
 </div>
-<?php if ($fw['description']): ?><p class="text-muted small"><?= e($fw['description']) ?></p><?php endif; ?>
-<?php if ($xwFrameworks): $fillable = 0;
-  foreach ($sections as $controls) { foreach (array_filter($controls, $show) as $c) { if ($c['status'] === 'not_assessed' && isset($xwReady[(int) $c['id']])) { $fillable++; } } } ?>
-  <div class="callout callout-info py-2 d-flex flex-wrap align-items-center xw-callout">
-    <div class="me-auto small"><i class="fas fa-link me-1 text-info"></i><strong>Crosswalk:</strong> controls that ask for the same thing in
-      <?= e(implode(', ', array_keys($xwFrameworks))) ?> are listed under each control, so you can reuse an answer and its evidence instead of starting over.</div>
-    <?php if ($canEdit && $fillable): ?>
-      <button type="button" class="btn btn-sm btn-info mt-1 mt-md-0" id="xw-fill-all" data-count="<?= $fillable ?>"><i class="fas fa-wand-magic-sparkles me-1"></i>Fill <?= $fillable ?> from matching answers</button>
-    <?php endif; ?>
+<?php if ($review): $rvLeft = $count('review'); $rvLook = $count('look'); /* 2.60.0 checklist.js keeps the numbers */ ?>
+  <div class="callout callout-info py-2 d-flex flex-wrap align-items-center gap-2 small" id="ck-review" data-total="<?= count($controls) ?>"><div class="me-auto"><b><?= e($review['name']) ?></b>: <span data-ck-rvdone><?= count($controls) - $rvLeft ?></span> of <?= count($controls) ?> looked at<?= $review['due_date'] ? ', due ' . e(fmt_date($review['due_date'])) : '' ?>. <?php if ($canEdit): ?>Press <b>Still correct</b> on each control, or give it a new status.<?php endif; ?></div>
+    <a class="btn btn-xs btn-<?= $rvLeft ? 'default' : 'primary' ?>" href="/clients/<?= $cid ?>/compliance/<?= $fid ?>/reviews" data-ck-rvfinish><?= $rvLeft ? 'About this review' : 'Finish the review' ?></a></div>
+<?php endif; ?>
+<?php if ($fw['description']): ?><details class="small mb-2"><summary class="text-muted">About this framework</summary><p class="text-muted mb-0 mt-1"><?= e($fw['description']) ?></p></details><?php endif; ?>
+<?php if ($conflicts): /* 2.56.0 answers a save without JavaScript held back */ ?>
+  <div class="card border-warning" id="checklist-conflicts">
+    <div class="card-header py-2"><h2 class="card-title h6 mt-1"><i class="fas fa-code-branch text-warning me-2"></i>Not saved: somebody else changed these first</h2></div>
+    <div class="card-body py-2">
+      <?php foreach ($conflicts as ['control' => $c, 'mine' => $mine]): $k = (int) $c['id']; ?>
+        <form method="post" action="/clients/<?= $cid ?>/compliance/<?= $fid ?>" class="border-bottom py-2" data-conflict="<?= $k ?>">
+          <?= csrf_field() ?><input type="hidden" name="c[<?= $k ?>][seen]" value="<?= e($c['seen']) ?>">
+          <div class="mb-1"><b><?= e($c['ref']) ?></b> <?= e($c['title']) ?></div>
+          <?= \Align\View::fetch('compliance/_conflict', ['c' => $c, 'mine' => $mine, 'docs' => $docs]) ?>
+          <?php foreach ($mine as $f => $v): ?><input type="hidden" name="c[<?= $k ?>][<?= e($f) ?>]" value="<?= e((string) $v) ?>"><?php endforeach; ?>
+          <button class="btn btn-xs btn-warning mt-2">Use mine</button> <span class="small text-muted ms-1">or leave it: the other answer is already saved.</span>
+        </form>
+      <?php endforeach; ?>
+    </div>
   </div>
 <?php endif; ?>
+<?php if ($project): $left = count(array_filter($controls, fn($c) => $shown($c) && in_array('open', $c['is'], true))); ?>
+  <div class="callout callout-info py-2 d-flex flex-wrap align-items-center gap-2 small" id="ck-project"><div class="me-auto"><b><?= e($project['title']) ?></b><?= $project['status'] === 'done' ? ' is done. Check each control below and set its new answer.' : ': the controls it fixes.' ?></div>
+    <?php if ($canEdit && $project['status'] === 'done' && $left): ?><form method="post" action="/clients/<?= $cid ?>/compliance/<?= $fid ?>/projects/<?= (int) $project['id'] ?>/settle"><?= csrf_field() ?><button class="btn btn-xs btn-default">They stay as they are</button></form><?php endif; ?></div>
+<?php elseif ($filter === 'slipped' && $count('slipped')): /* 2.60.0 */ ?>
+  <div class="callout callout-warning py-2 small">These are <b>Met</b>, but an automatic check has said otherwise two nights in a row. Open each one: fix it and set its new status, or press <b>Still correct</b>.</div>
+<?php elseif ($filter === 'oldproof' && $count('oldproof')): ?>
+  <div class="callout callout-info py-2 small">The newest proof of these is over a year old, or older than the framework asks for. Add newer proof, or press <b>Still current</b> in the control.</div>
+<?php elseif ($filter === 'recheck' && $count('recheck')): ?>
+  <div class="callout callout-warning py-2 small">These were marked <b>Met</b> before 2.56.0 by an automatic check or an AI review that may not show it. Open each one and press <b>Still correct</b>, or pick another status.</div>
+<?php endif; ?>
+<?php if ($related): ?>
+  <?php if ($canEdit && \Align\Ai\Ai::usable('compliance')): /* 2.59.0 */ ?><a class="btn btn-sm btn-default float-end" href="/clients/<?= $cid ?>/ai-reviews?framework=<?= $fid ?>"><i class="fas fa-wand-magic-sparkles me-1"></i>Review documents with AI</a><?php endif; ?>
+  <details class="ck-docs mb-2"<?= $filter === '' && !$open && $req && $in === 0 && $score['assessed'] === 0 ? ' open' : '' ?>><summary><i class="fas fa-file-lines text-muted me-1"></i><b>Documents</b> <span class="text-muted"><?= $req ? $in . ' of ' . count($req) . ' ' . \Align\Docs\Related::word((string) $fw['slug']) . ' in place' : 'optional ones that can be proof' ?></span></summary>
+    <?php /* 2.38.1 the documents this framework needs, with where the client stands on each; (2.38.2) required, then supporting */ ?>
+    <?= \Align\View::fetch('documents/_related', ['client' => $client, 'rows' => $related, 'heading' => 'Documents for ' . $fw['name'],
+        'word' => \Align\Docs\Related::word((string) $fw['slug']), 'note' => \Align\Docs\Related::FRAMEWORK_NOTE[(string) $fw['slug']] ?? null,
+        'intro' => (\Align\Docs\Related::word((string) $fw['slug']) === 'expected' ? 'The written documents usually expected for this framework' : 'The written documents this framework calls for that Align has templates for') . ', with where it asks for each. Supporting documents are optional: policies that cover some of its controls and can be linked as evidence below.',
+        'none' => 'This framework checks settings and practices rather than asking for written documents. These optional policies cover some of its controls and can be linked as evidence below.',
+        'canEdit' => $canEdit]) ?>
+  </details>
+<?php endif; ?>
 
-<?php /* 2.38.1 the documents this framework needs, with where the client stands on each; (2.38.2) required, then supporting */ ?>
-<?= \Align\View::fetch('documents/_related', ['client' => $client, 'rows' => $related ?? [], 'heading' => 'Documents for ' . $fw['name'],
-    'word' => \Align\Docs\Related::word((string) $fw['slug']), 'note' => \Align\Docs\Related::FRAMEWORK_NOTE[(string) $fw['slug']] ?? null,
-    'intro' => (\Align\Docs\Related::word((string) $fw['slug']) === 'expected' ? 'The written documents usually expected for this framework' : 'The written documents this framework calls for that Align has templates for') . ', with where it asks for each. Supporting documents are optional: policies that cover some of its controls and can be linked as evidence below.',
-    'none' => 'This framework checks settings and practices rather than asking for written documents. These optional policies cover some of its controls and can be linked as evidence below.',
-    'canEdit' => $canEdit, 'ai' => $canEdit && \Align\Ai\Ai::usable('drafts'), 'review' => $canEdit ? \Align\Docs\Related::reviewFor($cid) : 0]) ?>
-
-<form method="post" action="/clients/<?= $cid ?>/compliance/<?= $fid ?>" id="checklist-form" data-post-changed data-unsaved
-  data-confirm-rules="<?= e(json_encode([['count' => '[data-row][data-dirty]', 'min' => 10, 'title' => 'Save {n} changed answers?', 'text' => 'Every answer you changed or filled in on this page is saved for this client.', 'ok' => 'Save']])) ?>">
-  <?= csrf_field() ?>
-  <input type="hidden" name="filter" value="<?= e($filter) ?>">
-  <?php foreach ($sections as $section => $controls): $visible = array_filter($controls, $show); if (!$visible) continue; ?>
-    <div class="card card-dark">
-      <div class="card-header py-2"><h3 class="card-title mt-1"><?= e($section) ?></h3>
-        <div class="card-tools small text-body-secondary"><?= count(array_filter($controls, fn($c) => $c['status'] === 'met')) ?>/<?= count($controls) ?> met</div></div>
-      <div class="card-body p-0">
-        <table class="table table-sm table-borderless mb-0 checklist">
-          <?php foreach ($visible as $c): $k = (int) $c['id']; $ind = $c['auto_check'] ? ($indicators[$c['auto_check']] ?? null) : null; ?>
-            <tr class="border-bottom" data-row>
-              <td class="w-50">
-                <div><span class="text-muted small me-1"><?= e($c['ref']) ?></span><span class="fw-bold"><?= e($c['title']) ?></span></div>
-                <?php if ($c['guidance']): ?><div class="small text-muted"><?= e($c['guidance']) ?></div><?php endif; ?>
-                <?php if ($ind && !$ind['unknown']): ?>
-                  <div class="small mt-1 <?= $ind['ok'] ? 'text-success' : 'text-danger' ?>"><i class="fas fa-robot me-1"></i><?= e($ind['text']) ?>
-                    <?php if ($canEdit && $ind['suggest'] && $ind['suggest'] !== $c['status']): ?>
-                      <button type="button" class="btn btn-xs btn-outline-secondary ms-1" data-set-status="c<?= $k ?>" data-value="<?= e($ind['suggest']) ?>">Use "<?= e(Compliance::STATUSES[$ind['suggest']][0]) ?>"</button>
-                    <?php endif; ?>
-                  </div>
-                <?php endif; ?>
-                <?php if ($xw = $crosswalk[$k] ?? null): $sug = $xw['suggest']; ?>
-                  <details class="xw small mt-1">
-                    <summary><i class="fas fa-link me-1"></i>Matches <?= count($xw['matches']) ?> control<?= count($xw['matches']) === 1 ? '' : 's' ?> in other frameworks<?= $xw['answered'] ? ' · ' . $xw['answered'] . ' answered' : '' ?></summary>
-                    <ul class="list-unstyled mb-0 mt-1">
-                      <?php foreach (array_slice($xw['matches'], 0, 8) as $m): [$ml, $mt] = Compliance::STATUSES[$m['status']]; ?>
-                        <li class="xw-match">
-                          <span class="badge text-bg-<?= $mt === 'light' ? 'secondary' : $mt ?>"><?= e($ml) ?></span>
-                          <span class="text-muted" title="<?= e($m['fw_name']) ?>"><?= e($short($m['fw_name'])) ?> ·</span> <strong><?= e($m['ref']) ?></strong> <?= e(mb_strimwidth($m['title'], 0, 110, '…')) ?>
-                          <?php if ($canEdit && $m['answered']): ?>
-                            <button type="button" class="btn btn-xs btn-outline-info ms-1" data-xw-use="<?= $k ?>" data-status="<?= e($m['status']) ?>"
-                              data-notes="<?= e((string) $m['notes']) ?>" data-evidence="<?= e((string) $m['evidence']) ?>" data-doc="<?= (int) $m['document_id'] ?>"
-                              data-from="<?= e($short($m['fw_name']) . ' ' . $m['ref']) ?>">Use this answer</button>
-                          <?php endif; ?>
-                        </li>
-                      <?php endforeach; ?>
-                      <?php if (count($xw['matches']) > 8): ?><li class="text-muted">…and <?= count($xw['matches']) - 8 ?> more</li><?php endif; ?>
-                    </ul>
-                  </details>
-                  <?php if ($canEdit && $sug && $c['status'] === 'not_assessed'): ?>
-                    <button type="button" class="d-none" data-xw-suggest data-xw-use="<?= $k ?>" data-status="<?= e($sug['status']) ?>"
-                      data-notes="<?= e((string) $sug['notes']) ?>" data-evidence="<?= e((string) $sug['evidence']) ?>" data-doc="<?= (int) $sug['document_id'] ?>"
-                      data-from="<?= e($short($sug['fw_name']) . ' ' . $sug['ref']) ?>"></button>
-                  <?php endif; ?>
-                  <div class="xw-filled-note small text-info d-none"></div>
-                <?php endif; ?>
-                <?php if ($c['s_updated'] && $c['status'] !== 'not_assessed'): ?><div class="small text-muted mt-1">Updated <?= e(rel_time($c['s_updated'])) ?><?= $c['updated_by_name'] ? ' by ' . e($c['updated_by_name']) : '' ?></div><?php endif; ?>
-              </td>
-              <td class="w-50">
-                <div class="btn-group btn-group-sm flex-wrap mb-1 status-group" data-radio-buttons id="c<?= $k ?>">
-                  <?php foreach (Compliance::STATUSES as $sk => [$label, $tone, $icon]): $on = $c['status'] === $sk; ?>
-                    <label class="btn btn-outline-<?= $tone === 'light' ? 'secondary' : $tone ?> <?= $on ? 'active' : '' ?> <?= $canEdit ? '' : 'disabled' ?>">
-                      <input type="radio" name="c[<?= $k ?>][status]" value="<?= $sk ?>" <?= $on ? 'checked' : '' ?> <?= $canEdit ? '' : 'disabled' ?>><i class="fas <?= $icon ?> me-1"></i><?= e($label) ?>
-                    </label>
-                  <?php endforeach; ?>
-                </div>
-                <div class="row g-2">
-                  <div class="col-md-6 mb-1"><input class="form-control form-control-sm" name="c[<?= $k ?>][owner]" value="<?= e($c['owner']) ?>" placeholder="Owner" <?= $canEdit ? '' : 'disabled' ?>></div>
-                  <div class="col-md-6 mb-1"><input type="date" class="form-control form-control-sm" name="c[<?= $k ?>][due_date]" value="<?= e($c['due_date']) ?>" title="Due date" <?= $canEdit ? '' : 'disabled' ?>></div>
-                </div>
-                <textarea class="form-control form-control-sm mb-1" name="c[<?= $k ?>][notes]" rows="1" placeholder="Notes / remediation plan" <?= $canEdit ? '' : 'disabled' ?>><?= e($c['notes']) ?></textarea>
-                <div class="row g-2">
-                  <div class="col-md-6 mb-1"><input class="form-control form-control-sm" name="c[<?= $k ?>][evidence]" value="<?= e($c['evidence']) ?>" placeholder="Evidence (link, file location…)" <?= $canEdit ? '' : 'disabled' ?>></div>
-                  <div class="col-md-6 mb-1">
-                    <div class="input-group input-group-sm">
-                      <select class="form-select form-select-sm evidence-select" name="c[<?= $k ?>][document_id]" <?= $canEdit ? '' : 'disabled' ?> aria-label="Evidence document">
-                        <option value="">— Link a document —</option>
-                        <?php foreach ($docs as $doc): ?><option value="<?= (int) $doc['id'] ?>" <?= (int) $c['document_id'] === (int) $doc['id'] ? 'selected' : '' ?>><?= e($doc['title']) ?><?= $doc['status'] === 'draft' ? ' (draft)' : '' ?></option><?php endforeach; ?>
-                      </select>
-                      <?php if ($c['document_id'] && $c['doc_title'] !== null): ?><a class="btn btn-outline-secondary" href="/documents/<?= (int) $c['document_id'] ?>" title="Open <?= e($c['doc_title']) ?>"><i class="fas fa-up-right-from-square"></i></a><?php endif; ?>
-                    </div>
-                  </div>
-                </div>
-              </td>
-            </tr>
-          <?php endforeach; ?>
-        </table>
-      </div>
+<div class="ck" id="checklist" data-base="/clients/<?= $cid ?>/compliance/<?= $fid ?>/controls" data-csrf="<?= e(csrf_token()) ?>" data-filter="<?= e($filter) ?>" data-project="<?= (int) ($project['id'] ?? 0) ?>" data-open="<?= $open ?>"<?= $canEdit ? ' data-edit' : '' ?>>
+  <div class="ck-bar" data-ck-bar>
+    <input type="search" class="form-control form-control-sm ck-search" data-ck-search placeholder="Search controls (press /)" aria-label="Search controls" data-ck-js>
+    <select class="form-select form-select-sm ck-section" data-ck-section aria-label="Section" data-ck-js><option value="">All sections</option><?php foreach (array_keys($sections) as $i => $s): ?><option value="<?= $i ?>"><?= e($s) ?></option><?php endforeach; ?></select>
+    <div class="ck-filters" role="group" aria-label="Show">
+      <?php foreach (Checklist::FILTERS as $f => $l): $n = $f === '' ? count($controls) : $count($f); if (in_array($f, Checklist::RARE, true) && !$n && $filter !== $f && !($review && in_array($f, ['look', 'review'], true))) continue; if (!$review && in_array($f, ['look', 'review'], true)) continue; ?><a class="btn btn-sm <?= $filter === $f ? 'btn-primary' : 'btn-default' ?>" href="?filter=<?= $f ?>" data-ck-filter="<?= $f ?>"<?= $filter === $f ? ' aria-current="true"' : '' ?>><?= $l ?> <span class="ck-n"><?= $n ?></span></a><?php endforeach; ?>
     </div>
-  <?php endforeach; ?>
-
-  <?php if ($canEdit): ?>
-    <div class="card card-body sticky-save">
-      <div class="d-flex flex-wrap align-items-center">
-        <label class="me-2 small">Next review</label>
-        <input type="date" name="next_review" class="form-control form-control-sm me-3" value="<?= e($link['next_review']) ?>">
-        <div class="form-check me-auto">
-          <input type="checkbox" class="form-check-input" id="mark_reviewed" name="mark_reviewed" value="1">
-          <label class="form-check-label small" for="mark_reviewed">Mark reviewed today<?= $link['last_reviewed'] ? ' (last: ' . e(fmt_date($link['last_reviewed'])) . ')' : '' ?></label>
+    <?php if ($canEdit && $fill): ?><button type="button" class="btn btn-sm btn-info" id="xw-fill-all" data-count="<?= $fill ?>" data-ck-js title="Controls that ask for the same thing in the client's other frameworks"><i class="fas fa-link me-1"></i>Fill <?= $fill ?> from matching answers</button><?php endif; ?>
+    <?php if ($canEdit): ?>
+      <div class="ck-bulk d-none" data-ck-bulk><b><span data-ck-ticked>0</span> ticked</b>
+        <select class="form-select form-select-sm w-auto" data-ck-bstatus aria-label="Set status"><option value="">Status…</option><?php foreach (\Align\Compliance\Compliance::STATUSES as $sk => [$l]): ?><option value="<?= $sk ?>"><?= e($l) ?></option><?php endforeach; ?></select>
+        <input class="form-control form-control-sm ck-bowner" placeholder="Owner" aria-label="Set owner" maxlength="190" data-ck-bowner>
+        <input type="date" class="form-control form-control-sm w-auto" aria-label="Set due date" data-ck-bdue>
+        <button type="button" class="btn btn-sm btn-primary" data-ck-bapply>Change</button>
+        <?php if ($review): /* 2.60.0 */ ?><button type="button" class="btn btn-sm btn-success" data-ck-bok><i class="fas fa-check me-1"></i>Still correct</button><?php endif; ?>
+        <button type="button" class="btn btn-sm btn-default" data-ck-bproject><i class="fas fa-road me-1"></i>One roadmap project</button>
+        <button type="button" class="btn btn-sm btn-link" data-ck-bnone>Untick all</button></div>
+    <?php endif; ?>
+    <div class="ck-msg d-none" role="status" data-ck-msg></div><div class="visually-hidden" role="status" data-ck-live></div>
+  </div>
+  <?php $i = 0; foreach ($sections as $name => $list): $vis = array_filter($list, $shown); ?>
+    <section class="card ck-sec" data-ck-sec="<?= $i++ ?>" data-name="<?= e($name) ?>"<?= $vis ? '' : ' hidden' ?>>
+      <div class="card-header py-2 d-flex align-items-center"><?php if ($canEdit): ?><input type="checkbox" class="form-check-input ck-tick mt-0" data-ck-tickall data-ck-js aria-label="Tick all shown in <?= e($name) ?>"><?php endif; ?><h2 class="card-title h6 mb-0"><?= e($name) ?></h2><span class="ms-auto small text-body-secondary" data-ck-met><?= e($summary['sections'][$name] ?? '') ?></span></div>
+      <?php foreach ($list as $c): $on = $open === (int) $c['id']; ?>
+        <div class="ck-item<?= $on ? ' open' : '' ?>"<?= $shown($c) || $on ? '' : ' hidden' ?>>
+          <?= \Align\View::fetch('compliance/_row', ['c' => $c, 'client' => $client, 'fw' => $fw, 'canEdit' => $canEdit, 'on' => $on]) ?>
+          <?php if ($on): ?><form method="post" action="/clients/<?= $cid ?>/compliance/<?= $fid ?>" class="ck-body" data-ck-body><?= csrf_field() ?><input type="hidden" name="open" value="<?= $open ?>"><input type="hidden" name="c[<?= $open ?>][seen]" value="<?= e($c['seen']) ?>">
+            <?= \Align\View::fetch('compliance/_detail', ['c' => $c, 'client' => $client, 'fw' => $fw, 'canEdit' => $canEdit, 'docs' => $docs, 'history' => $history, 'quarters' => $quarters]) ?>
+            <?php if ($canEdit): ?><noscript><div class="d-flex gap-2 mt-2"><select name="c[<?= $open ?>][status]" class="form-select form-select-sm w-auto" aria-label="Status"><?php foreach (\Align\Compliance\Compliance::STATUSES as $sk => [$l]): ?><option value="<?= $sk ?>"<?= $c['status'] === $sk ? ' selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select><button class="btn btn-sm btn-primary">Save</button><?php if ($c['status'] !== 'not_assessed' && ($review || $c['slip'])): /* 2.60.0 */ ?><button class="btn btn-sm btn-default" name="c[<?= $open ?>][ok]" value="1">Still correct</button><?php endif; ?></div></noscript><?php endif; ?></form><?php endif; ?>
         </div>
-        <button class="btn btn-primary"><i class="fas fa-check me-1"></i>Save checklist</button>
-      </div>
-    </div>
-  <?php endif; ?>
-</form>
+      <?php endforeach; ?>
+    </section>
+  <?php endforeach; ?>
+  <p class="empty-state<?= array_filter($controls, $shown) ? ' d-none' : '' ?>" data-ck-none>Nothing here matches. <a href="?" data-ck-clear>Show all controls</a></p>
+  <?php if ($canEdit): ?><p class="small text-muted" data-ck-js>Changes save as you go. Keys: arrows move, 1 to 5 set the status, Enter opens a control, / searches.</p><?php endif; ?>
+</div>
+
 <?php if ($canEdit): ?>
+  <form method="post" action="/clients/<?= $cid ?>/compliance/<?= $fid ?>" class="card card-body py-2 mt-3" id="checklist-review"><?= csrf_field() ?>
+    <div class="d-flex flex-wrap align-items-center gap-2 small"><b>Review</b> <span class="text-muted me-auto"><?= $link['last_reviewed'] ? 'Last reviewed ' . e(fmt_date($link['last_reviewed'])) : 'Never reviewed' ?></span>
+      <label for="ck-next">Next review</label><input type="hidden" name="next_review_was" value="<?= e($link['next_review']) ?>"><input type="date" id="ck-next" name="next_review" class="form-control form-control-sm w-auto" value="<?= e($link['next_review']) ?>">
+      <button class="btn btn-sm btn-default">Save date</button> <a class="btn btn-sm btn-primary" href="/clients/<?= $cid ?>/compliance/<?= $fid ?>/reviews"><?= $review ? 'Go to ' . e($review['name']) : 'Start the ' . e(\Align\Compliance\Reviews::suggest($cid, $fid, $link['next_review'])) ?></a></div>
+  </form>
   <form method="post" action="/clients/<?= $cid ?>/compliance/<?= $fid ?>/remove" class="text-end mt-2">
     <?= csrf_field() ?><button class="btn btn-xs btn-outline-danger" data-confirm="Remove <?= e($fw['name']) ?> from this client? Answers are kept if you add it back.">Remove framework from client</button>
   </form>

@@ -598,7 +598,7 @@ Header always unset X-Powered-By
 </LocationMatch>
 
 # Documents: an uploaded file (PDF, Word, Excel, CSV, picture) can be up to 25 MB (2.20.0)
-<LocationMatch "^/documents/(upload|[0-9]+/file)$">
+<LocationMatch "^/(documents/(upload|[0-9]+/file)|clients/[0-9]+/compliance/[0-9]+/controls/[0-9]+/proof)$">
     LimitRequestBody 31457280
     <IfModule php_module>
         php_value upload_max_filesize 26M
@@ -922,7 +922,7 @@ if [[ -f /etc/systemd/system/mountaineer-align-backup.timer ]]; then
 fi
 install -m 644 "$APP_DIR"/deploy/systemd/*.service "$APP_DIR"/deploy/systemd/*.timer "$APP_DIR"/deploy/systemd/*.path /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable -q --now msp-align-sync.timer msp-align-psa.timer msp-align-mail.timer \
+systemctl enable -q --now msp-align-sync.timer msp-align-psa.timer msp-align-mail.timer msp-align-ai.timer \
   msp-align-nightly.timer msp-align-update-check.timer msp-align-agent.path
 # First update check, in the background (waits for a running update to finish first)
 systemctl start --no-block msp-align-update-check.service 2>/dev/null || true

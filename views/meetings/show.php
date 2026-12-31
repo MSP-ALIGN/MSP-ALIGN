@@ -97,6 +97,7 @@ $fromNotes = function () use ($id, $ai, $m): string {
         <button class="btn btn-sm btn-default" data-ai-submit><i class="fas fa-wand-magic-sparkles me-1"></i>Turn notes into actions</button>
         <span class="small d-none ms-1" data-ai-wait><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Reading the notes…</span>
         <span class="small text-muted ms-1">Finds decisions, projects, action items and a follow-up for you to tick. The notes go to your AI provider as written.</span></form>
+      <?= \Align\View::fetch('ai_jobs/_sent', ['kind' => 'actions']) ?>
     <?php return (string) ob_get_clean();
 };
 ?>
@@ -113,7 +114,7 @@ $fromNotes = function () use ($id, $ai, $m): string {
           <?php if ($withClient): ?>
           <div class="fw-bold mb-1">Talking points <span class="fw-normal text-muted">for you, not the client</span></div>
           <ul class="ps-3 mb-2">
-            <?php foreach ($prep['proposed'] as $p): ?><li>Approve: <a href="/clients/<?= $cid ?>/roadmap"><?= e($p['title']) ?></a><?= $p['cost'] ? ' (' . money($p['cost']) . ')' : '' ?></li><?php endforeach; ?>
+            <?php foreach ($prep['proposed'] as $p): ?><li>Approve: <a href="/clients/<?= $cid ?>/roadmap"><?= e($p['title']) ?></a><?= (float) $p['cost'] ? ' (' . money($p['cost']) . ')' : '' ?></li><?php endforeach; ?>
             <?php foreach (array_slice($prep['dates'], 0, 4) as $d): ?><li><?= e($d['label']) ?> <?= e(fmt_date($d['date'])) ?>: <a href="<?= e($d['link']) ?>"><?= e($d['name']) ?></a></li><?php endforeach; ?>
             <?php if (!empty($prep['sla']) && $prep['sla']['stats']['overall_pct'] !== null): $ps = $prep['sla']['stats']; ?>
               <li><a href="/clients/<?= $cid ?>/service-levels">Service levels</a>: <?= e(\Align\Service\Sla::pct($ps['resp_pct'])) ?> responded and <?= e(\Align\Service\Sla::pct($ps['res_pct'])) ?> resolved on time over 90 days<?= $ps['missed'] ? ' (' . (int) $ps['missed'] . ' missed)' : '' ?><?= $prep['sla']['open']['breached'] ? '; ' . (int) $prep['sla']['open']['breached'] . ' open past target' : '' ?></li>
@@ -150,7 +151,7 @@ $fromNotes = function () use ($id, $ai, $m): string {
                 <span class="small d-none ms-1" data-ai-wait><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Drafting…</span></form>
             <?php endif; ?>
           </div>
-          <?php if (!empty($ai['usable'])): ?><p class="small text-muted mb-2">Drafting with AI sends the previous meeting's notes to your AI provider as written.</p><?php endif; ?>
+          <?php if (!empty($ai['usable'])): ?><?= \Align\View::fetch('ai_jobs/_sent', ['kind' => 'agenda']) ?><?php endif; ?>
           <?php if ($draft !== null): ?><div class="alert alert-info py-1 small mb-2"><b><?= $byAi ? 'Suggested by AI' : 'Suggested from what Align knows' ?>, not saved yet.</b> <?= $byAi ? 'Check it first: AI can be wrong.' : 'It names the projects waiting for a decision; prices are left out. Change what you like.' ?> <a href="<?= e($url('prepare')) ?>&amp;discard=1">Leave it as it was</a></div><?php endif; ?>
           <form method="post" action="/meetings/<?= $id ?>" data-unsaved>
             <?= csrf_field() ?><input type="hidden" name="action" value="agenda"><input type="hidden" name="stage" value="prepare"><?php if ($byAi): ?><input type="hidden" name="from_ai" value="1"><?php endif; ?>

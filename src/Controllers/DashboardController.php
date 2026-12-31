@@ -62,7 +62,7 @@ final class DashboardController
         $scores = [];
         foreach (array_intersect_key(Compliance::allScores(), $names) as $fws) {
             foreach ($fws as $s) {
-                $scores[] = $s['score'];
+                $scores[] = $s;
             }
         }
 
@@ -94,7 +94,7 @@ final class DashboardController
         $weekAgo = date('Y-m-d', strtotime('-7 days'));
         $in30 = date('Y-m-d', strtotime('+30 days'));
         $sla = isset($show['sla']) || isset($show['kpis']) ? self::slaSummary() : null;
-        $complianceAvg = $scores ? (int) round(array_sum($scores) / count($scores)) : null;
+        $complianceAvg = Compliance::average($scores);
         $upcomingCount = (int) DB::value("SELECT COUNT(*) FROM meetings WHERE status = 'scheduled' AND starts_at >= NOW() AND starts_at < ?", [date('Y-m-d', strtotime('+30 days'))]);
         $tech = Auth::can('tech');
         $ctx = ['devices' => $devices, 'overdue' => $overdue, 'lastSync' => ($lastSync['status'] ?? '') === 'running' ? DB::one("SELECT * FROM sync_runs WHERE status <> 'running' ORDER BY id DESC LIMIT 1") : $lastSync, 'unassigned' => $unassigned,

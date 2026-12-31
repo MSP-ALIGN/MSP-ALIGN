@@ -1,7 +1,7 @@
 <?php
 /**
  * 2.39.0 "N blanks still to fill" in the Send for signature and Ask to acknowledge dialogs of a written document.
- * (2.47.0) The count is the published text's (Docs\Publishing::live), which is what is sent; when the working draft
+ * (2.47.0) The count is the published text's (Docs\Publishing::live), which is what is sent; when the draft
  * has unpublished changes it also says those aren't included (docs.js shows or hides that line as the draft changes). Uploaded files have no blanks. A warning only: sending
  * is still allowed.
  * Expects $doc. Numbers only, nothing from the document's text.

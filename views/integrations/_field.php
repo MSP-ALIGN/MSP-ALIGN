@@ -44,6 +44,7 @@ echo (function (array $f) use ($values): string {
             return '<div class="mb-3"><label for="f-' . e($n) . '">' . e($f['label']) . '</label>' . $in . $help . '</div>';
         default:
             $warn = $f['type'] === 'url' && str_starts_with(strtolower((string) $v), 'http://') ? '<small class="text-danger"><i class="fas fa-triangle-exclamation me-1"></i>Not encrypted: the API key crosses the network in plain text.</small>' : '';
-            return '<div class="mb-3"><label for="f-' . e($n) . '">' . e($f['label']) . '</label><input type="' . ($f['type'] === 'url' ? 'url' : 'text') . '" id="f-' . e($n) . '" name="' . e($n) . '" class="form-control" value="' . e($v) . '" placeholder="' . e($f['placeholder'] ?? '') . '" autocomplete="off">' . $warn . $help . '</div>';
+            $load = empty($f['load']) ? ['', ''] : [' list="l-' . e($n) . '"', '<datalist id="l-' . e($n) . '"></datalist><button type="button" class="btn btn-sm btn-default mt-1" data-load-list="' . e($f['load']) . '" data-for="f-' . e($n) . '">Load models</button> <span class="small text-muted" role="status"></span>']; // 2.59.0
+            return '<div class="mb-3"><label for="f-' . e($n) . '">' . e($f['label']) . '</label><input type="' . ($f['type'] === 'url' ? 'url' : 'text') . '" id="f-' . e($n) . '" name="' . e($n) . '" class="form-control" value="' . e($v) . '" placeholder="' . e($f['placeholder'] ?? '') . '" autocomplete="off"' . $load[0] . '>' . $load[1] . $warn . $help . '</div>';
     }
 })($f);

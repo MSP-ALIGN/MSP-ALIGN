@@ -63,7 +63,7 @@ $parts[] = 'Sign-off';
   <?= Ui::head('Summary', '01', $s['assessed'] . '% assessed') ?>
   <?php if ($fw['description']): ?><p class="lede"><?= e($fw['description']) ?></p><?php endif; ?>
   <div class="kpi-row comp-kpis">
-    <?= Ui::kpi($s['score'] . '%', 'Score', 'partial counts as half', $s['score'] >= 80 ? 'ok' : ($s['score'] >= 50 ? 'warn' : 'bad')) ?>
+    <?= Ui::kpi($s['label'], 'Score', 'partial counts as half', !$s['counts'] ? '' : ($s['score'] >= 80 ? 'ok' : ($s['score'] >= 50 ? 'warn' : 'bad'))) ?>
     <?= Ui::kpi((string) $s['met'], 'Met', '', 'ok') ?>
     <?= Ui::kpi((string) $s['partial'], 'Partial', '', $s['partial'] ? 'warn' : '') ?>
     <?= Ui::kpi((string) $s['not_met'], 'Not met', '', $s['not_met'] ? 'bad' : '') ?>
@@ -130,11 +130,10 @@ $parts[] = 'Sign-off';
           <td class="status"><?= $pill($c['status']) ?></td>
           <?php if ($notes): ?><td class="comp-text"><?= trim((string) $c['notes']) !== '' ? e((string) $c['notes']) : '<span class="muted">—</span>' ?></td><?php endif; ?>
           <td class="comp-text"><?php
-            $ev = $portal ? '' : trim((string) $c['evidence']);
-            $doc = trim((string) $c['doc_title']);
-            if ($ev === '' && $doc === '') echo '<span class="muted">—</span>';
+            $ev = $portal ? '' : trim(trim((string) ($c['response'] ?? '')) . "\n" . trim((string) $c['evidence'])); // 2.60.0 the response first
+            if ($ev === '' && !$c['proofs']) echo '<span class="muted">—</span>';
             if ($ev !== '') echo e($ev);
-            if ($doc !== '') echo '<div class="' . ($ev !== '' ? 'sub ' : '') . 'comp-doc"><i class="fas fa-file-lines me-1"></i>' . e($doc) . (!$portal && ($c['doc_status'] ?? 'active') !== 'active' ? ' (' . e(mb_strtolower(\Align\Docs\Documents::STATUSES[$c['doc_status']][0] ?? (string) $c['doc_status'])) . ')' : '') /* (2.33.0) draft or archived */ . '</div>';
+            foreach ($c['proofs'] as $p) echo '<div class="' . ($ev !== '' ? 'sub ' : '') . 'comp-doc"><i class="fas ' . ($p['url'] !== null ? 'fa-link' : 'fa-file-lines') . ' me-1"></i>' . e($p['name']) . (!$portal && ($p['status'] ?? 'active') !== 'active' ? ' (' . e(mb_strtolower(\Align\Docs\Documents::STATUSES[$p['status']][0] ?? (string) $p['status'])) . ')' : '') /* (2.33.0) draft or archived */ . '</div>';
           ?></td></tr>
       <?php endforeach; ?>
       </tbody>

@@ -22,7 +22,7 @@ use Align\Roadmap\Roadmap;
           <td class="card-cell"><span class="badge text-bg-<?= e($stTone) ?>"><?= e($stLabel) ?></span></td>
           <td class="cell-more"><span class="badge text-bg-<?= e($prTone) ?>"><?= e($prLabel) ?></span></td>
           <td class="text-end text-nowrap card-cell"><?= $it['cost'] !== null ? money((float) $it['cost']) : '<span class="text-muted">—</span>' ?></td>
-          <td class="text-end text-nowrap small cell-more"><?= $it['recurring_monthly'] ? money((float) $it['recurring_monthly']) . '/mo' : '' ?></td>
+          <td class="text-end text-nowrap small cell-more"><?= (float) $it['recurring_monthly'] ? money((float) $it['recurring_monthly']) . '/mo' : '' ?></td>
           <?php $ts = $it['ticket_state']; // ticket: link and date; started: when; startable: button; otherwise why not ?>
             <td class="small text-nowrap cell-more<?= $ts['startable'] && $canEdit ? ' card-cell' : '' ?>" data-ticket-state="<?= e($ts['key']) ?>">
               <?php if ($ts['key'] === 'ticket'): $tu = \Align\Providers\Providers::psaLink('ticket', (string) $it['psa_ticket_id']); ?>

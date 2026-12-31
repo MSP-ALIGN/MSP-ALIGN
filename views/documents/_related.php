@@ -2,9 +2,8 @@
 /**
  * 2.38.1 Related documents checklist (Docs\Related): the documents a program document relies on, or the documents a
  * framework needs, each with where the client stands (Active, review overdue, Draft, missing) and, for techs and
- * admins, a way to create a missing one from its template or draft it with AI (with the facts of the client's newest
- * compliance review, when there is one).
- * @var array $client, $rows (Related::status); string $heading, $intro; bool $canEdit, $ai; int $review
+ * admins, a Start button for a missing one (2.58.0: its page asks how).
+ * @var array $client, $rows (Related::status); string $heading, $intro; bool $canEdit
  * 2.38.2 Required documents (Related::REQUIRED, each with the section that asks for it) are listed first and are the
  * only ones counted; supporting ones are folded into "Supporting documents (optional)", closed by default. With no
  * required documents, only that fold shows, with $none as the line above it.
@@ -23,7 +22,7 @@ $req = array_values(array_filter($rows, fn($r) => !empty($r['required'])));
 $opt = array_values(array_filter($rows, fn($r) => empty($r['required'])));
 $active = fn(array $list) => count(array_filter($list, fn($r) => $r['state'] === 'active'));
 /** One row: name, state, note or control count, and what to do next. */
-$row = function (array $r) use ($cid, $canEdit, $ai, $review): void {
+$row = function (array $r) use ($cid, $canEdit): void {
     [$label, $tone] = Related::STATES[$r['state']];
     $d = $r['doc']; ?>
         <li class="list-group-item d-flex flex-wrap align-items-center gap-2" data-related="<?= e($r['slug']) ?>" data-state="<?= e($r['state']) ?>" data-required="<?= empty($r['required']) ? '0' : '1' ?>">
@@ -36,21 +35,7 @@ $row = function (array $r) use ($cid, $canEdit, $ai, $review): void {
             <?php if ($r['state'] === 'overdue'): ?><div class="small text-warning-emphasis">Review was due <?= e(fmt_date($d['review_due'])) ?></div><?php endif; ?>
           </div>
           <?php if ($canEdit && $r['state'] === 'missing'): ?>
-            <div class="d-flex flex-wrap gap-1">
-              <?php /* 2.41.0 the template's form: answer its questions, then make the draft */ ?>
-              <a class="btn btn-sm btn-primary" href="/clients/<?= $cid ?>/document-answers?template=<?= (int) $r['id'] ?>"><i class="fas fa-list-check me-1"></i>Fill the form</a>
-              <form method="post" action="/documents" class="d-inline">
-                <?= csrf_field() ?><input type="hidden" name="client_id" value="<?= $cid ?>"><input type="hidden" name="template_id" value="<?= (int) $r['id'] ?>">
-                <button class="btn btn-sm btn-default"><i class="fas fa-plus me-1"></i>Create from template</button>
-              </form>
-              <?php if ($ai): ?>
-                <form method="post" action="/clients/<?= $cid ?>/ai-drafts/template/<?= (int) $r['id'] ?>" class="d-inline" data-ai-upload>
-                  <?= csrf_field() ?><input type="hidden" name="review_id" value="<?= (int) $review ?>">
-                  <button class="btn btn-sm btn-default" data-ai-submit title="<?= $review ? 'Uses the facts of the newest compliance review' : 'Uses Align\'s details about the client' ?>"><i class="fas fa-wand-magic-sparkles me-1"></i>Draft with AI</button>
-                  <span class="small text-muted d-none" data-ai-wait><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Writing…</span>
-                </form>
-              <?php endif; ?>
-            </div>
+            <a class="btn btn-sm btn-primary" href="/documents/add?client=<?= $cid ?>&amp;template=<?= (int) $r['id'] ?>" data-start>Start</a><?php /* 2.58.0 one button: its page asks how */ ?>
           <?php elseif ($r['state'] === 'draft'): ?>
             <a class="btn btn-sm btn-default" href="/documents/<?= (int) $d['id'] ?>">Finish the draft</a>
           <?php elseif ($r['state'] === 'overdue'): ?>

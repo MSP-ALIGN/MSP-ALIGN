@@ -13,6 +13,7 @@ $cid = (int) $client['id'];
 <h1 class="h4 mb-3"><i class="fas fa-fw fa-clipboard-check text-secondary me-1"></i>Compliance</h1>
 <?php if (Auth::can('tech') && \Align\Ai\Ai::usable('compliance')): /* 2.30.0 */ ?>
   <div class="d-flex justify-content-end mb-2"><a class="btn btn-sm btn-default" href="/clients/<?= $cid ?>/ai-reviews"><i class="fas fa-wand-magic-sparkles me-1"></i>Review documents with AI</a></div>
+  <?php $aiPast = \Align\Ai\Compliance\Review::past($cid, 3); if ($aiPast): /* 2.59.0 */ ?><p class="small text-muted text-end mb-2" data-ai-past>AI reviews: <?php foreach ($aiPast as $i => $w): ?><?= $i ? ' · ' : '' ?><a href="/clients/<?= $cid ?>/ai-reviews/<?= (int) $w['id'] ?>"><?= e(fmt_date($w['done_at'])) ?></a><?php endforeach; ?></p><?php endif; ?>
 <?php endif; ?>
 <?php if (!empty($waitingAnswers)): /* 2.40.0 */ ?>
   <div class="alert alert-warning py-2"><i class="fas fa-inbox me-1"></i><?= (int) $waitingAnswers ?> <?= $waitingAnswers === 1 ? 'answer' : 'answers' ?> from the client <?= $waitingAnswers === 1 ? 'is' : 'are' ?> waiting for you: open the framework's guided setup, step 5.</div>
@@ -31,7 +32,7 @@ $cid = (int) $client['id'];
         </div>
         <div class="card-body">
           <div class="d-flex align-items-center mb-2">
-            <div class="score-ring me-3 text-<?= $s['tone'] ?>"><b><?= $s['score'] ?>%</b></div>
+            <div class="score-ring me-3 text-<?= $s['tone'] ?>"><b<?= $s['counts'] ? '' : ' class="small"' ?>><?= $s['counts'] ? $s['score'] . '%' : '–' ?></b></div>
             <div class="flex-grow-1">
               <div class="progress mb-1">
                 <?php foreach (['met' => 'success', 'partial' => 'warning', 'not_met' => 'danger', 'na' => 'light', 'not_assessed' => 'secondary'] as $k => $bg): if (!$s[$k]) continue; ?>
@@ -41,17 +42,23 @@ $cid = (int) $client['id'];
               <div class="small text-muted">
                 <span class="text-success"><?= $s['met'] ?> met</span> · <span class="text-warning"><?= $s['partial'] ?> partial</span> · <span class="text-danger"><?= $s['not_met'] ?> not met</span> · <?= $s['na'] ?> N/A · <?= $s['not_assessed'] ?> not assessed
                 <span class="float-end">
-                  <?= $fw['last_reviewed'] ? 'Reviewed ' . e(fmt_date($fw['last_reviewed'])) : 'Never reviewed' ?>
+                  <a class="text-reset" href="/clients/<?= $cid ?>/compliance/<?= (int) $fw['id'] ?>/reviews"><?= $fw['last_reviewed'] ? 'Reviewed ' . e(fmt_date($fw['last_reviewed'])) : 'Never reviewed' ?></a>
                   <?php if ($fw['next_review']): ?> · next <?= $fw['next_review'] < date('Y-m-d') ? '<span class="badge text-bg-warning">' . e(fmt_date($fw['next_review'])) . '</span>' : e(fmt_date($fw['next_review'])) ?><?php endif; ?>
                 </span>
               </div>
             </div>
           </div>
+          <?php $rv = $fw['review']; $soon = !$rv && $fw['next_review'] && $fw['next_review'] <= date('Y-m-d', strtotime('+' . \Align\Compliance\Reviews::SOON_DAYS . ' days')); if ($rv || $soon || $fw['drift']): /* 2.60.0 */ $u = "/clients/$cid/compliance/" . (int) $fw['id']; ?>
+            <div class="d-flex flex-wrap gap-2 small" data-fw-review="<?= (int) $fw['id'] ?>">
+              <?php if ($rv): ?><a class="badge text-bg-info text-decoration-none" href="<?= $u ?>/reviews"><?= e($rv['name']) ?>: <?= (int) $rv['done'] ?> of <?= (int) $rv['total'] ?></a><?php elseif ($soon): ?><a class="badge text-bg-warning text-decoration-none" href="<?= $u ?>/reviews">Start the <?= e(\Align\Compliance\Reviews::suggest($cid, (int) $fw['id'], $fw['next_review'])) ?></a><?php endif; ?>
+              <?php if ($fw['drift']['slipped'] ?? 0): ?><a class="badge text-bg-danger text-decoration-none" href="<?= $u ?>?filter=slipped"><?= (int) $fw['drift']['slipped'] ?> may have slipped</a><?php endif; ?>
+              <?php if ($fw['drift']['old'] ?? 0): ?><a class="badge text-bg-secondary text-decoration-none" href="<?= $u ?>?filter=oldproof"><?= (int) $fw['drift']['old'] ?> with old proof</a><?php endif; ?></div>
+          <?php endif; ?>
           <?php if ($fw['gaps']): ?>
             <h6 class="text-uppercase text-muted small mt-3">Open gaps</h6>
             <ul class="list-unstyled mb-0 small">
               <?php foreach ($fw['gaps'] as $g): $st = Compliance::STATUSES[$g['status']]; ?>
-                <li class="mb-1"><i class="fas fa-fw <?= $st[2] ?> text-<?= $st[1] ?> me-1"></i><span class="text-muted"><?= e($g['ref']) ?></span> <?= e($g['title']) ?>
+                <li class="mb-1"><i class="fas fa-fw <?= $st[2] ?> text-<?= $st[1] ?> me-1"></i><a class="text-body" href="/clients/<?= $cid ?>/compliance/<?= (int) $fw['id'] ?>?open=<?= (int) $g['id'] ?>#c<?= (int) $g['id'] ?>"><span class="text-muted"><?= e($g['ref']) ?></span> <?= e($g['title']) ?></a>
                   <?php if ($g['owner'] || $g['due_date']): ?><span class="text-muted">— <?= e($g['owner'] ?? '') ?><?= $g['due_date'] ? ' by ' . e(fmt_date($g['due_date'])) : '' ?></span><?php endif; ?></li>
               <?php endforeach; ?>
             </ul>
@@ -69,6 +76,9 @@ $cid = (int) $client['id'];
       </div>
     <?php endif; ?>
 
+    <?php $gone = array_filter($pastReviews ?? [], fn($r) => !in_array((int) $r['framework_id'], array_map(intval(...), array_column($assigned, 'id')), true)); if ($gone): /* 2.60.0 */ ?>
+      <div class="card card-body py-2 small" id="reviews-gone"><b>Finished reviews of frameworks this client no longer has</b><?php foreach ($gone as $r): ?><div><a href="/clients/<?= $cid ?>/compliance-reviews/<?= (int) $r['id'] ?>"><?= e($r['framework'] . ': ' . $r['name']) ?></a> <span class="text-muted"><?= e((string) $r['score_label']) ?>, <?= e(fmt_date($r['finished_at'])) ?></span></div><?php endforeach; ?></div>
+    <?php endif; ?>
     <?php if (Auth::can('tech') && $available): ?>
       <form method="post" action="/clients/<?= $cid ?>/compliance" class="d-flex flex-wrap align-items-center fit-select">
         <?= csrf_field() ?>

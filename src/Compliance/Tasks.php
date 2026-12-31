@@ -47,13 +47,16 @@ final class Tasks
      * (2.40.0 review) Frameworks that ask for a kind more often than yearly: kind => [framework slug => months]. PCI DSS
      * 4.0.1: user account and access reviews every six months (7.2.4), quarterly internal and external scans (11.3.1,
      * 11.3.2), firewall rule reviews every six months (1.2.7). CIS Controls v8.1 IG2: quarterly vulnerability scans
-     * (7.5, 7.6) and quarterly backup restore tests (11.5). A client gets the shortest among its frameworks.
+     * (7.5, 7.6) and quarterly backup restore tests (11.5). (2.56.0) FTC Safeguards: vulnerability assessments every six
+     * months without continuous monitoring (314.4(d)(2)); the MSP and Microsoft 365 baselines' own six-month restore tests
+     * and quarterly phishing tests. A client gets the shortest among its frameworks.
      */
     public const OFTEN = [
         'access_review' => ['pci-dss-4' => 6],
-        'vuln_scan' => ['pci-dss-4' => 3, 'cis-v81-ig2' => 3],
+        'vuln_scan' => ['pci-dss-4' => 3, 'cis-v81-ig2' => 3, 'wisp-ftc' => 6],
         'firewall_review' => ['pci-dss-4' => 6],
-        'restore_test' => ['cis-v81-ig2' => 3],
+        'restore_test' => ['cis-v81-ig2' => 3, 'msp-baseline' => 6, 'm365-baseline' => 6],
+        'phishing' => ['msp-baseline' => 3],
     ];
 
     /** The interval for a kind given the client's frameworks: the shortest any of them asks for, else the default. */

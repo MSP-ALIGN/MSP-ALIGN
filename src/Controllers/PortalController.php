@@ -526,7 +526,7 @@ final class PortalController
     public static function compliance(): void
     {
         $pu = PortalAuth::require('can_devices');
-        self::render('compliance', ['title' => 'Compliance', 'nav' => 'compliance', 'frameworks' => self::frameworks((int) $pu['client_id'])], $pu);
+        self::render('compliance', ['reviews' => \Align\Compliance\Reviews::finished((int) $pu['client_id'], null, true), 'title' => 'Compliance', 'nav' => 'compliance', 'frameworks' => self::frameworks((int) $pu['client_id'])], $pu);
     }
 
     /** One framework's controls (can_devices), only when assigned to the user's client; $id is from the URL. */
@@ -540,18 +540,34 @@ final class PortalController
             self::render('error', ['title' => 'Not found', 'message' => 'That framework is not assigned to your organization.'], $pu);
             return;
         }
-        // Status, owner, due date and linked document only; internal notes and evidence text stay private.
-        $controls = DB::all("SELECT c.id, c.ref, c.title, c.section, c.guidance, COALESCE(s.status, 'not_assessed') AS status, s.owner, s.due_date,
-                s.document_id, d.title AS doc_title, d.status AS doc_status, d.portal_shared AS doc_shared
+        // Status, owner, due date and shared documents only; internal notes and evidence text stay private.
+        $controls = DB::all("SELECT c.id, c.ref, c.title, c.section, c.guidance, COALESCE(s.status, 'not_assessed') AS status, s.owner, s.due_date
             FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
-            LEFT JOIN documents d ON d.id = s.document_id AND d.client_id = ?
-            WHERE c.framework_id = ? ORDER BY c.sort, c.id", [$cid, $cid, $id]);
+            WHERE c.framework_id = ? ORDER BY c.sort, c.id", [$cid, $id]);
+        $proofs = \Align\Compliance\Proofs::forClient($cid, $id); // 2.57.0 all shared ones, never links
         $sections = [];
         foreach ($controls as $c) {
+            $c['proofs'] = array_map(fn($p) => ['id' => (int) $p['document_id'], 'title' => (string) $p['title']], \Align\Compliance\Proofs::shared($proofs[(int) $c['id']] ?? []));
             $sections[$c['section'] ?: 'General'][] = $c;
         }
-        self::render('compliance_framework', ['title' => $fw['name'], 'nav' => 'compliance', 'fw' => $fw, 'sections' => $sections,
+        self::render('compliance_framework', ['reviews' => \Align\Compliance\Reviews::finished($cid, $id, true), 'title' => $fw['name'], 'nav' => 'compliance', 'fw' => $fw, 'sections' => $sections,
             'score' => Compliance::score($cid, $id), 'canDocs' => (bool) $pu['can_documents']], $pu); // (2.36.0) link documents only for those who can open them
+    }
+
+    /** 2.60.0 A finished review shared with the user's client (can_devices): statuses and score only (Reviews::forPortal). $id is from the URL. */
+    public static function complianceReview(int $id): void
+    {
+        $pu = PortalAuth::require('can_devices');
+        $cid = (int) $pu['client_id'];
+        $r = \Align\Compliance\Reviews::load($cid, $id);
+        if (!$r || !$r['portal_shared']) {
+            http_response_code(404);
+            self::render('error', ['title' => 'Not found', 'message' => 'That review isn\'t shared with your organization.'], $pu);
+            return;
+        }
+        Audit::access('portal_compliance_review', "{$pu['client_name']}: {$r['framework']}, {$r['name']}");
+        self::render('compliance_review', ['title' => $r['name'], 'nav' => 'compliance', 'r' => \Align\Compliance\Reviews::forPortal($r),
+            'assigned' => (bool) DB::value('SELECT 1 FROM client_frameworks WHERE client_id = ? AND framework_id = ?', [$cid, (int) $r['framework_id']])], $pu);
     }
 
     /**

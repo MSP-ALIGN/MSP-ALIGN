@@ -20,6 +20,8 @@ namespace Align\Docs;
  * signature and date go on its own lines (matched on the part before the first comma, ignoring case, spaces and
  * dots).
  *
+ * 2.56.0 The block is also found with each of its lines in a paragraph of its own (run()), as the editor saves it.
+ *
  * 2.46.0 signedHtml() is the same block filled in, for Align's own pages (the document page and its printout) once
  * the current text is signed: the document itself is still never changed.
  *
@@ -32,12 +34,21 @@ final class SignBlock
     /** A blank to fill in: a bracketed placeholder, underscores, or nothing. */
     private const BLANK = '(?:\[[^\]]{0,120}\]|_{3,}|)';
 
+    /** 2.56.0 How a line of an approval block after its name line starts, whatever it's filled in with. */
+    private const BLOCK_LINE = 'signature|date|next review|re-review|last test date|board approval|reviewed with|prepared with|title|version';
+
+    /** 2.56.0 A whole line of the block: one of those, or any "Label:" still to fill in. Same as LINE in docs.js. */
+    public const LINE = '/^(?:' . self::BLOCK_LINE . ')\b[^:]{0,60}:|^[^:]{1,60}:\s*(?:\[[^\]]{0,120}\]|_{3,})$/iu';
+
+    /** The words that make a "Label:" line an approver's name line; and labels that never are (a form being filled in). */
+    public const APPROVER = 'approv\w*|official|owner|administrator|affirm\w*|accepted|signed|authori[sz]ed|responsible|manager|officer';
+    public const NOT_APPROVER = ['name', 'prepared by', 'printed name', 'employee name'];
+
     /**
      * The approval block of $html, or null when there is none: ['before' => HTML before it, 'after' => HTML after
      * it, 'label' => the name line's label ("Approved by"), 'date' => the date line's label ("Date approved"), 'extra'
-     * => the block's other lines as plain text, a "Next review date" one filled with $reviewDue (a date, or null to
-     * keep it as it is), 'filled' => (2.46.0) the name as written when it was filled in by hand, else null, 'signer'
-     * => the index in $names of the signer it names, else null]. $names: the signers' names, in the order sent.
+     * => the block's other lines as plain text, a "Next review date" one filled with $reviewDue ("not set" when null), 'filled' => (2.46.0) the name as written when it was filled in by hand, else null, 'signer'
+     * => the index in $names of the signer it names, else null, 'split' => (2.56.0) its lines were separate paragraphs]. $names: the signers' names, in the order sent.
      */
     public static function find(string $html, ?string $reviewDue = null, array $names = []): ?array
     {
@@ -60,28 +71,75 @@ final class SignBlock
             if (!$n instanceof \DOMElement || strtolower($n->tagName) !== 'p') {
                 continue;
             }
-            $b = self::parse(self::lines($n), $reviewDue, $names);
-            if ($b && $b['sig']) {
-                $pick = [$i, $b]; // the last one wins: an approval block comes at the end (a form earlier isn't it)
-            } elseif ($b && $b['has_date']) {
-                $fallback = [$i, $b];
+            if ($run = self::run($nodes, $i, $reviewDue, $names)) {
+                $pick = [$i, ...$run]; // the last one wins: an approval block comes at the end (a form earlier isn't it)
+            } elseif (($b = self::parse(self::lines($n), $reviewDue, $names)) && $b['has_date']) {
+                $fallback = [$i, $i, $b];
             }
         }
         $pick ??= $fallback; // a block without a "Signature:" line (the last one) only when none has one
         if ($pick === null) {
             return null;
         }
-        [$at, $b] = $pick;
+        [$at, $end, $b] = $pick;
         $before = $after = '';
         foreach ($nodes as $i => $n) {
             if ($i < $at) {
                 $before .= $doc->saveHTML($n);
-            } elseif ($i > $at) {
+            } elseif ($i > $end) {
                 $after .= $doc->saveHTML($n);
             }
         }
         return ['before' => $before, 'after' => $after, 'label' => $b['label'], 'date' => $b['date'], 'extra' => $b['extra'],
-            'filled' => $b['filled'], 'signer' => $b['signer']];
+            'filled' => $b['filled'], 'signer' => $b['signer'], 'split' => $end > $at];
+    }
+
+    /**
+     * The block with a "Signature:" line that starts with paragraph $nodes[$i] (its name line first), or null: [the last
+     * paragraph's index, the block]. 2.56.0: its lines may be paragraphs of their own, as the editor saves each line break;
+     * empty paragraphs between them don't end it. Paragraphs after the first belong to it while every line is one of the
+     * block's (BLOCK_LINE or "Label: [blank]"), up to any other text or the next block's name line (the paragraph just
+     * before a second "Signature:"). When the first paragraph has the signature already, only date and review lines after
+     * it are taken.
+     */
+    private static function run(array $nodes, int $i, ?string $reviewDue, array $names): ?array
+    {
+        $first = self::lines($nodes[$i]);
+        if (!$first || !preg_match('/^[^:]{1,60}:/u', $first[0]) || !self::parse([...$first, 'Signature:'], $reviewDue, $names)) {
+            return null;
+        }
+        $signed = fn(array $ls): bool => (bool) preg_grep('/^signature\s*:/i', $ls);
+        $whole = $signed($first);
+        $paras = [$i => $first];
+        for ($j = $i + 1, $max = count($nodes); $j < $max && count($paras) < 12; $j++) {
+            $n = $nodes[$j];
+            $isP = $n instanceof \DOMElement && strtolower($n->tagName) === 'p';
+            $more = $isP ? self::lines($n) : [];
+            if (!$more && ($isP || ($n instanceof \DOMText && trim($n->textContent) === ''))) {
+                continue;
+            }
+            $line = $whole ? '/^(?:date|next review|re-review)\b[^:]{0,60}:/iu' : self::LINE;
+            if (!$more || count(preg_grep($line, $more)) !== count($more)) {
+                break;
+            }
+            if ($signed($more) && $signed(array_merge(...array_values($paras)))) {
+                array_pop($paras); // that paragraph names the next block's signer
+                break;
+            }
+            if (preg_grep('/^date\b/i', $more) && preg_grep('/^date\b/i', array_merge(...array_values($paras)))) {
+                break; // a second date is somebody else's line ("Prepared by: … · Date: …")
+            }
+            $paras[$j] = $more;
+        }
+        $b = $paras ? self::parse(array_merge(...array_values($paras)), $reviewDue, $names) : null;
+        return $b && $b['sig'] ? [array_key_last($paras), $b] : null;
+    }
+
+    /** 2.56.0 Whether $html's approval block is found only because its paragraphs are read together (run()): before 2.56.0 it wasn't. */
+    public static function split(string $html, array $names = []): bool
+    {
+        $b = self::find($html, null, $names);
+        return $b !== null && $b['split'];
     }
 
     /**
@@ -147,10 +205,10 @@ final class SignBlock
             } elseif (!$blank && preg_match('/^date\b/', $lk)) {
                 $datedByHand = true;
                 $extra[] = $l;
-            } elseif (preg_match('/^(next review|re-review)/', $lk) && $reviewDue !== null && preg_match('/^\[[^\]]*\]$|^_{3,}$|^$/u', trim($m[2]))) {
-                $extra[] = $k . ': ' . \Align\Fmt::date($reviewDue);
-            } elseif ($label === null && !in_array($lk, ['name', 'prepared by', 'printed name', 'employee name'], true)
-                && preg_match('/\b(approv\w*|official|owner|administrator|affirm\w*|accepted|signed|authori[sz]ed|responsible|manager|officer)\b/u', $lk)
+            } elseif (preg_match('/^(next review|re-review)/', $lk) && preg_match('/^\[[^\]]*\]$|^_{3,}$|^$/u', trim($m[2]))) {
+                $extra[] = $k . ': ' . ($reviewDue !== null ? \Align\Fmt::date($reviewDue) : 'not set'); // 2.56.0 never a leftover "[date]"
+            } elseif ($label === null && !in_array($lk, self::NOT_APPROVER, true)
+                && preg_match('/\b(' . self::APPROVER . ')\b/u', $lk)
                 && ($blank || ($who = self::signer(trim($m[2]), $names)) !== null)) {
                 $label = $k;
                 if (!$blank) { // 2.46.0 filled in with the name of someone signing

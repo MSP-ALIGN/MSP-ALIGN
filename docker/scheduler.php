@@ -5,6 +5,7 @@
  * Scheduler for the Docker image (1.44): runs, inside the container, what systemd runs on a dedicated server.
  *
  *   mail     every minute                    bin/align mail:run            (msp-align-mail.timer)
+ *   ai       every minute, while it works    bin/align ai:run              (msp-align-ai.timer)
  *   psa      every 2 minutes                 bin/align psa:poll            (msp-align-psa.timer)
  *   sync     hourly, a few minutes past      bin/align sync                (msp-align-sync.timer)
  *   agent    when the web app queues a job   scripts/agent.php run         (msp-align-agent.path)
@@ -39,6 +40,7 @@ $start = time();
 // 'timeout' (seconds) is the systemd unit's TimeoutStartSec (deploy/systemd); nightly has none there either
 $jobs = [
     'mail' => ['cmd' => $align('mail:run', '--quiet'), 'next' => $start + 60, 'every' => 60, 'timeout' => 600],
+    'ai' => ['cmd' => $align('ai:run'), 'next' => $start + 30, 'every' => 5, 'timeout' => 14400],
     'psa' => ['cmd' => $align('psa:poll', '--quiet'), 'next' => $start + 120, 'every' => 120, 'timeout' => 600],
     'sync' => ['cmd' => $align('sync', '--trigger=schedule', '--quiet'), 'next' => $start + 300, 'hourly' => random_int(0, 300), 'timeout' => 2700],
     'check' => ['cmd' => $agent('check'), 'next' => $start + 600, 'every' => 21600, 'jitter' => 1800, 'timeout' => 300],

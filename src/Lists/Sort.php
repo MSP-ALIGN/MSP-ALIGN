@@ -64,7 +64,7 @@ final class Sort
             'status' => fn($p) => (float) ($status[$p['status']] ?? 99),
             'priority' => fn($p) => (float) (['critical' => 0, 'high' => 1, 'medium' => 2, 'low' => 3][$p['priority']] ?? 9), // most pressing first
             'cost' => fn($p) => $p['cost'] !== null ? (float) $p['cost'] : null,
-            'recurring' => fn($p) => $p['recurring_monthly'] ? (float) $p['recurring_monthly'] : null,
+            'recurring' => fn($p) => (float) $p['recurring_monthly'] ?: null,
             'ticket' => fn($p) => $p['ticket_state']['key'] === 'closed' ? null : $p['ticket_state']['text'],
             default => null,
         };

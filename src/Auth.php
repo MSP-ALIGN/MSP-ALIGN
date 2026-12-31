@@ -417,6 +417,24 @@ final class Auth
         }
     }
 
+    /**
+     * 2.59.0 On the command line only: does what follows as user $id, for work that person started in the web app (Ai\Jobs). False when
+     * the account is gone, disabled, or no longer a tech or admin; nothing is changed then.
+     */
+    public static function actAs(int $id): bool
+    {
+        if (PHP_SAPI !== 'cli') {
+            return false;
+        }
+        $u = DB::one("SELECT * FROM users WHERE id = ? AND is_active = 1 AND role IN ('tech', 'admin')", [$id]);
+        if (!$u) {
+            return false;
+        }
+        self::$user = $u;
+        $_SESSION = ['uid' => (int) $u['id'], 'sv' => (int) $u['session_version']];
+        return true;
+    }
+
     /** Role hierarchy: viewer < tech < admin. False when not signed in; an unknown role name is never granted. */
     public static function can(string $role): bool
     {

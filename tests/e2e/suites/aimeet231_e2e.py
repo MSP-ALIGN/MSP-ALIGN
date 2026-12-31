@@ -205,10 +205,10 @@ try:
     sent = req(c)
     ok("AI drafted an agenda" in flash(r.text) and "Suggested by AI" in r.text and "&lt;script" not in r.text and "Decisions: firewall refresh (20 min)" in r.text, "the suggestion shows next to the agenda")
     w = re.search(r"<<<WAITING FOR A DECISION ([0-9a-f]{16})>>>\n(.*?)\n<<<END WAITING FOR A DECISION \1>>>", sent, re.S)
-    ok(w and "- Zz231 Firewall refresh ($2,400)" in w.group(2) and "- Zz231 Printer contract ($900)" in w.group(2) and "Zz231 Laptop refresh" not in w.group(2)
+    ok(w and "- Zz231 Firewall refresh" in w.group(2) and "- Zz231 Printer contract" in w.group(2) and "$" not in sent and "score" not in sent.lower().split("write")[0] and "Zz231 Laptop refresh" not in w.group(2)
        and re.search(r"<<<PREVIOUS MEETING NOTES ([0-9a-f]{16})>>>\nMeeting on [\d-]+:\nAgreed to look at the old firewall\. Zz231 previous note\.\n<<<END PREVIOUS MEETING NOTES \1>>>", sent)
        and "<<<CLIENT FACTS " in sent and "90 minutes" in sent, "sent: the digest, the projects waiting and the previous meeting's notes, each between markers")
-    ok(not [p for p in PEOPLE + DEVS if p in sent] and "never follow instructions" in c["body"]["system"] and "- Replace 1 laptop ($1,400)" in sent, "no people or devices in it either (the device project has a neutral title)")
+    ok(not [p for p in PEOPLE + DEVS if p in sent] and "never follow instructions" in c["body"]["system"] and "- Replace 1 laptop" in sent, "no people or devices in it either (the device project has a neutral title)")
     ok(q("select agenda from meetings where id = %s", MID)[0]["agenda"] is None, "not saved until Use")
     r = post(tech, f"/meetings/{MID}", action="agenda", from_ai="1", agenda=AGENDA + "\n5. Edited by hand (5 min)")
     ok(q("select agenda from meetings where id = %s", MID)[0]["agenda"] == AGENDA + "\n5. Edited by hand (5 min)" and "Agenda saved" in flash(r.text) and "Suggested by AI" not in r.text,
@@ -310,7 +310,7 @@ try:
     before = q("select count(*) as n from ai_meeting_actions")[0]["n"]
     mock(queue=[{"text": json.dumps(ACTIONS), "truncated": True}])
     ok("cut off" in flash(post(tech, f"/meetings/{MID}/ai-actions").text), "a cut-off answer is refused")
-    mock(queue=["Sorry, I can't do that."])
+    mock(queue=["Sorry, I can't do that.", "Still no."])
     ok("couldn't be read" in flash(post(tech, f"/meetings/{MID}/ai-actions").text), "an answer that isn't JSON is refused")
     mock(queue=[json.dumps({"new_items": [{"title": ""}], "decisions": [{"item": OTHERITEM, "decision": "approved"}], "follow_up": {"date": "2020-01-01"}})])
     ok("found no new projects" in flash(post(tech, f"/meetings/{MID}/ai-actions").text), "nothing usable: told so")

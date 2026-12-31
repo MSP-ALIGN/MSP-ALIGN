@@ -623,6 +623,9 @@ final class Demo
                 'body_html' => \Align\Docs\Html::clean(\Align\Docs\Documents::fill((string) $t['body_html'], $client)), 'template_id' => $t['id'], 'version' => 1,
                 'portal_shared' => (int) in_array($t['category'], \Align\Docs\Documents::PORTAL_DEFAULT, true), 'review_due' => self::d('+' . (3 + $k * 4) . ' months'),
                 'created_by' => $userId, 'updated_by' => $userId]);
+            if (!($k === 2 && $i % 2)) { // 2.58.0 published: with its effective date
+                DB::run('UPDATE documents SET body_html = ? WHERE id = ?', [\Align\Docs\Stamp::publish((string) DB::value('SELECT body_html FROM documents WHERE id = ?', [$id]), 1), $id]);
+            }
             \Align\Docs\Documents::snapshot(\Align\Docs\Documents::load($id), 'created', 'Created from template: ' . $t['name'] . ' (demo)');
         }
     }

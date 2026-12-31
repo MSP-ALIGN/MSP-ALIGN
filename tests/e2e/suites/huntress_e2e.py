@@ -142,8 +142,8 @@ row = q("select security from client_health where client_id=%s and day=curdate()
 ok(row and row[0]["security"] is not None, f"the health score's Security area counts the Huntress checks ({row and row[0]['security']})")
 fw = q("select id from compliance_frameworks where slug='cis-v81-ig2'")[0]["id"]
 q("insert ignore into client_frameworks (client_id, framework_id) values (%s, %s)", C1, fw)
-t = st.get(B + f"/clients/{C1}/compliance/{fw}").text
-ok("have a Huntress agent checking in" in H.unescape(t) and 'data-value="not_met"' in t, "a linked compliance control shows the check and suggests Not met")
+t = st.get(B + f"/clients/{C1}/compliance/{fw}/controls/{q('select id from compliance_controls where framework_id=%s and ref=%s', fw, '10.1')[0]['id']}").text
+ok("have a Huntress agent checking in" in H.unescape(t) and 'data-status="not_met"' in t, "a linked compliance control shows the check and suggests Not met")
 ind = json.loads(phpo(f'echo json_encode(Align\\Alignment\\Alignment::indicators([], null, null, false, Align\\Health\\SecurityChecks::indicators({C1})));'))
 ok(ind["huntress_agents"]["suggest"] == "misaligned" and ind["huntress_identities"]["suggest"] == "aligned", "alignment hints from the Huntress checks")
 ok("huntress_ports" in st.get(B + f"/frameworks/{fw}").text, "the framework editor offers the new checks")

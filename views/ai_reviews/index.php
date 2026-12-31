@@ -56,18 +56,19 @@ $cid = (int) $client['id'];
                 <div class="small text-muted mt-2 mb-1">Also check against (not assigned to <?= e($client['name']) ?>; applying an answer adds the framework):</div>
               <?php endif; ?>
               <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="frameworks[]" value="<?= (int) $f['id'] ?>" id="aif-<?= (int) $f['id'] ?>" data-groups="<?= (int) $f['groups'] ?>"<?= $f['assigned'] ? ' checked' : '' ?>>
+                <input class="form-check-input" type="checkbox" name="frameworks[]" value="<?= (int) $f['id'] ?>" id="aif-<?= (int) $f['id'] ?>" data-groups="<?= (int) $f['groups'] ?>"<?= ($only ? $only === (int) $f['id'] : $f['assigned']) ? ' checked' : '' ?>>
                 <label class="form-check-label fw-normal" for="aif-<?= (int) $f['id'] ?>"><?= e($f['name']) ?></label>
               </div>
             <?php endforeach; ?>
-            <p class="small mt-3 mb-2" data-ai-estimate data-batch="<?= Review::BATCH ?>" data-remaining="<?= (int) $remaining ?>">
-              <i class="fas fa-gauge me-1 text-secondary"></i>This may use up to about <b data-ai-estimate-tokens>0</b> tokens. <?= e(number_format($remaining)) ?> are left this month.
+            <p class="small mt-3 mb-2" data-ai-estimate data-batch="<?= Review::BATCH ?>" data-per-doc="<?= (int) $perDoc ?>" data-per-step="<?= (int) $perStep ?>" data-remaining="<?= (int) $remaining ?>">
+              <i class="fas fa-gauge me-1 text-secondary"></i>This may use up to about <b data-ai-estimate-tokens>0</b> tokens, usually much less (more only when an answer has to be asked for twice). <?= e(number_format($remaining)) ?> are left this month.
               <span class="text-danger d-none" data-ai-estimate-over>That's more than is left: choose fewer documents or frameworks.</span>
             </p>
+            <?= \Align\View::fetch('ai_jobs/_sent', ['kind' => 'review']) ?>
             <button class="btn btn-primary" data-ai-submit><i class="fas fa-wand-magic-sparkles me-1"></i>Read with AI</button>
-            <span class="small text-muted ms-2 d-none" data-ai-wait><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Reading… this can take a minute.</span>
+            <span class="small text-muted ms-2 d-none" data-ai-wait><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Starting…</span>
           </form>
-          <p class="small text-muted mt-3 mb-0">What you choose is sent to your AI provider (Integrations → AI) and counts toward the monthly limit. AI first reads the documents, then checks the controls in steps on the next page. Uploaded files are kept only until you apply or discard the review.</p>
+          <p class="small text-muted mt-3 mb-0">What you choose is sent to your AI provider (Integrations → AI) and counts toward the monthly limit. AI works in the background: you can leave the page. Uploaded files are kept only until you apply or discard the review.</p>
         <?php endif; ?>
       </div>
     </div>
@@ -80,14 +81,22 @@ $cid = (int) $client['id'];
           <p class="small text-muted mb-0">None. Reviews left for 14 days are discarded.</p>
         <?php else: ?>
           <ul class="list-unstyled small mb-0">
-            <?php foreach ($waiting as $w): $names = array_column(json_decode((string) $w['sources'], true) ?: [], 'name'); ?>
+            <?php foreach ($waiting as $w): $names = array_column(json_decode((string) $w['sources'], true) ?: [], 'name') ?: (json_decode((string) $w['docs'], true)['names'] ?? []); ?>
               <li class="mb-2"><a href="/clients/<?= $cid ?>/ai-reviews/<?= (int) $w['id'] ?>"><?= e(mb_strimwidth(implode(', ', array_unique($names)) ?: 'Review', 0, 120, '…')) ?></a>
                 <div class="text-muted"><?= e(implode(', ', array_column(json_decode((string) $w['frameworks'], true) ?: [], 'name'))) ?></div>
-                <div class="text-muted"><?= e($w['created_name'] ?: '—') ?>, <?= e(rel_time($w['created_at'])) ?></div></li>
+                <div class="text-muted"><?= $w['status'] === 'reading' ? 'Not finished · ' : '' ?><?= e($w['created_name'] ?: '—') ?>, <?= e(rel_time($w['created_at'])) ?></div></li>
             <?php endforeach; ?>
           </ul>
         <?php endif; ?>
       </div>
     </div>
+    <?php if ($past): /* 2.59.0 */ ?>
+      <div class="card" id="ai-past"><div class="card-header py-2"><h3 class="card-title mt-1"><i class="fas fa-fw fa-clock-rotate-left me-2"></i>Earlier reviews</h3></div>
+        <div class="card-body"><ul class="list-unstyled small mb-0">
+          <?php foreach ($past as $w): $names = array_column(json_decode((string) $w['sources'], true) ?: [], 'name'); ?>
+            <li class="mb-2"><a href="/clients/<?= $cid ?>/ai-reviews/<?= (int) $w['id'] ?>"><?= e(mb_strimwidth(implode(', ', array_unique($names)) ?: 'Review', 0, 120, '…')) ?></a>
+              <div class="text-muted"><?= e(implode(', ', array_column(json_decode((string) $w['frameworks'], true) ?: [], 'name'))) ?> · applied <?= e(rel_time($w['done_at'])) ?></div></li>
+          <?php endforeach; ?></ul></div></div>
+    <?php endif; ?>
   </div>
 </div>

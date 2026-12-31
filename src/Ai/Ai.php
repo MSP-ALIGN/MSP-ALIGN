@@ -24,7 +24,12 @@ use Align\Staging;
  * The reservation is the request's text length / 3 (a token is about 4 characters of English, fewer for other
  * scripts, so this rounds up), plus 50 for what the provider wraps around it, plus the most the answer may use; the provider's own counts replace it afterwards. A
  * provider that counted more than reserved can take a month slightly over the limit once; the next request is then
- * refused.
+ * refused. 2.59.0 A request that failed after the provider may have charged for it (the connection dropped, the answer broke off,
+ * it was stopped) counts what it's likely to have used; one that was refused at the door counts nothing.
+ *
+ * 2.59.0 Today's models think before they answer, and thinking uses the answer's room: each request gets THINK tokens on top of what
+ * its answer needs, a level of thinking (low for reading, medium for judging and writing), and one more try with more room
+ * when it's cut off all the same.
  *
  * Security assumptions: only code calls ask() with a fixed feature name and Align's own instructions ($system); the
  * material ($user) may hold text from uploaded files and is sent to the provider as data. What the provider answers
@@ -72,6 +77,15 @@ final class Ai
 
     /** The monthly limit when none is saved: a million tokens. */
     public const DEFAULT_LIMIT = 1_000_000;
+
+    /** 2.59.0 Tokens of room for thinking, on top of the answer's, by effort. */
+    private const THINK = ['low' => 4_000, 'medium' => 12_000, 'high' => 24_000];
+
+    /** 2.59.0 The most tokens one answer may use, thinking included. */
+    private const MOST = 64_000;
+
+    /** 2.59.0 @var ?callable(int): bool told how much has been written while a request runs (Jobs); false stops it */
+    private static $watch = null;
 
     /** Tokens added to each reservation for what the provider wraps around a request (roles, chat template). */
     private const OVERHEAD = 50;
@@ -165,18 +179,81 @@ final class Ai
         return max(0, self::limit() - self::used());
     }
 
+    /** 2.59.0 Has $fn told how many characters were written while requests run (about every second or oftener); it stops one by returning false. Null: nobody. */
+    public static function watch(?callable $fn): void
+    {
+        self::$watch = $fn;
+    }
+
+    /** 2.59.0 The most tokens a request with $chars characters of material, $pages PDF pages and an answer of $answer tokens may use: what's reserved, and what the pages show before. */
+    public static function estimate(int $chars, int $answer, int $pages = 0, string $effort = 'medium'): int
+    {
+        return (int) ceil($chars / 3) + self::OVERHEAD + min(self::MOST, $answer + self::THINK[$effort]) + $pages * self::PDF_PAGE_TOKENS;
+    }
+
     /**
-     * Sends one request for $feature (a FEATURES key) and returns the answer's text and token counts. $maxOutput caps
-     * the answer. $switchOk: send even while AI is switched off (only the connection test; the limit still applies).
-     * $pdfs: PDFs sent as files (['name', 'bytes', 'pages']), only to a provider that readsPdf(); each page reserves
-     * PDF_PAGE_TOKENS. Throws AiException when AI can't be used (whyOff()), when the request could go past the monthly
-     * limit ($e->limit), or when the provider fails (recorded with its message).
+     * Sends one request for $feature (a FEATURES key) and returns the answer's text and token counts. $maxOutput: how long the answer
+     * itself may be, in tokens (2.59.0: room for thinking comes on top). $switchOk: send even while AI is switched off (only the
+     * connection test; the limit still applies). $pdfs: PDFs sent as files (['name', 'bytes', 'pages']), only to a provider that
+     * readsPdf(); each page reserves PDF_PAGE_TOKENS. $opt (2.59.0): 'effort' (low, medium, high), 'schema' (see Schema).
+     * Throws AiException when AI can't be used (whyOff()), when the request could go past the monthly limit ($e->limit), when the
+     * provider fails (recorded with its message), or (2.59.0) when it declined, or the material is too long for the model.
      *
-     * 2.30.0 'truncated' (the provider's own flag) says the answer was cut off at $maxOutput: callers refuse it.
+     * 2.30.0 'truncated' says the answer was cut off: callers refuse it. 2.59.0 Only after a second try with twice the room.
      *
      * @return array{text:string, input:int, output:int, truncated:bool}
      */
-    public static function ask(string $feature, string $system, string $user, int $maxOutput = 1024, bool $switchOk = false, array $pdfs = []): array
+    public static function ask(string $feature, string $system, string $user, int $maxOutput = 1024, bool $switchOk = false, array $pdfs = [], array $opt = []): array
+    {
+        $opt['effort'] = isset(self::THINK[$opt['effort'] ?? '']) ? $opt['effort'] : 'medium';
+        $room = min(self::MOST, max(1, $maxOutput) + self::THINK[$opt['effort']]);
+        $r = self::send($feature, $system, $user, $room, $switchOk, $pdfs, $opt);
+        $spent = [$r['input'], $r['output']];
+        // Cut off, or it couldn't keep to the format: once more, with twice the room, when this month's limit allows it
+        $more = min(self::MOST, $room * 2);
+        if (($r['stop'] === 'length' && $more > $room && $r['max'] >= $room) || $r['stop'] === 'schema') { // (no use when the model itself can't write more)
+            try {
+                $r = self::send($feature, $system, $user, $more, $switchOk, $pdfs, $r['stop'] === 'schema' ? ['schema' => null] + $opt : $opt);
+                $spent = [$spent[0] + $r['input'], $spent[1] + $r['output']];
+            } catch (AiException $e) {
+                if (!$e->limit) {
+                    throw $e;
+                }
+            }
+        }
+        $name = self::provider()?->name() ?? 'AI';
+        match ($r['stop']) {
+            'refused' => throw new AiException($name . ' declined this request. Its own safety rules stopped it, not Align. Try with fewer documents, or another model.', material: true),
+            'context' => throw new AiException('That is more than this model can read at once. Choose fewer or shorter documents, or a model with a larger context.', material: true),
+            'schema', 'other' => throw new AiException($name . ' stopped before it finished, without saying why. Nothing was used. Try again, or try another model.', material: true),
+            default => null,
+        };
+        return ['text' => $r['text'], 'input' => $spent[0], 'output' => $spent[1], 'truncated' => $r['stop'] === 'length'];
+    }
+
+    /**
+     * 2.59.0 As ask(), for an answer that must be a JSON object following $schema: returns it decoded, still untrusted (callers check every
+     * field). An answer that can't be read is asked for once more. $cut: the sentence for people when it's cut off all the same.
+     * $o: 'pdfs', 'effort'.
+     */
+    public static function json(string $feature, string $system, string $user, int $maxOutput, array $schema, string $cut, array $o = []): array
+    {
+        $system .= "\n\nWhere the format asks for text and there is none to give, use an empty string.";
+        for ($try = 0; $try < 2; $try++) {
+            $r = self::ask($feature, $system, $user, $maxOutput, false, $o['pdfs'] ?? [], ['effort' => $o['effort'] ?? 'medium', 'schema' => $schema]);
+            if ($r['truncated']) {
+                throw new AiException($cut, material: true);
+            }
+            $j = Documents\Extract::json($r['text']);
+            if ($j !== null) {
+                return $j;
+            }
+        }
+        throw new AiException('AI\'s answer couldn\'t be read, twice. Another model may do better: an admin can choose one under Integrations → AI.', material: true, doubt: true);
+    }
+
+    /** One request to the provider, checked against the limit, reserved and recorded (see ask()). $max: the most tokens it may write. */
+    private static function send(string $feature, string $system, string $user, int $max, bool $switchOk, array $pdfs, array $opt): array
     {
         if (!isset(self::FEATURES[$feature])) {
             throw new \InvalidArgumentException("Unknown AI feature $feature");
@@ -192,10 +269,12 @@ final class Ai
         if ($pdfs && !$provider->readsPdf()) {
             throw new \InvalidArgumentException($provider->name() . ' takes no PDF files: send their text');
         }
+        if (array_sum(array_map(fn($p) => strlen($p['bytes']), $pdfs)) > $provider->maxBytes()) {
+            throw new AiException('These PDFs are too large to send to ' . $provider->name() . ' at once (at most ' . intdiv($provider->maxBytes(), 1024 * 1024) . ' MB together). Use fewer or smaller files.', material: true);
+        }
         $model = self::model();
-        $maxOutput = max(1, min(64_000, $maxOutput));
-        $reserve = (int) ceil((strlen($system) + strlen($user)) / 3) + self::OVERHEAD + $maxOutput
-            + array_sum(array_map(fn($p) => max(1, (int) ($p['pages'] ?? 1)) * self::PDF_PAGE_TOKENS, $pdfs));
+        $in = (int) ceil((strlen($system) + strlen($user)) / 3) + self::OVERHEAD + array_sum(array_map(fn($p) => max(1, (int) ($p['pages'] ?? 1)) * self::PDF_PAGE_TOKENS, $pdfs));
+        $reserve = $in + $max;
         $u = Auth::user();
         $month = self::month();
 
@@ -229,18 +308,26 @@ final class Ai
         // (2.40.2) The provider can take a minute: let go of the session lock meanwhile, so the user's other tabs
         // keep working (PHP holds a session's file locked until the request ends), and take it back afterwards
         $released = self::releaseSession();
+        $seen = 0;
         try {
-            $r = $provider->ask($model, $system, $user, $maxOutput, $pdfs);
+            $r = $provider->ask($model, $system, $user, $max, $pdfs, ['effort' => $opt['effort'], 'schema' => $opt['schema'] ?? null,
+                'onText' => function (int $chars) use (&$seen): bool {
+                    $seen = $chars;
+                    return self::$watch === null || (self::$watch)($chars) !== false;
+                }]);
         } catch (\Throwable $e) {
             self::resumeSession($released);
             $msg = $e instanceof AiException ? $e->getMessage() : $provider->name() . ' failed: ' . safe_error($e);
-            DB::update('ai_usage', ['status' => 'error', 'error' => mb_substr($msg, 0, 300), 'finished_at' => date('Y-m-d H:i:s')], ['id' => $id]);
+            // 2.59.0 perhaps charged for: what was sent, and what was written so far with its thinking
+            $spent = $e instanceof AiException && $e->billed ? ['input_tokens' => $in, 'output_tokens' => min($max, (int) ceil($seen / 3) + self::THINK[$opt['effort']])] : [];
+            DB::update('ai_usage', ['status' => 'error', 'error' => mb_substr($msg, 0, 300), 'finished_at' => date('Y-m-d H:i:s')] + $spent, ['id' => $id]);
             throw $e instanceof AiException ? $e : new AiException($msg);
         }
         self::resumeSession($released);
-        DB::update('ai_usage', ['status' => 'ok', 'input_tokens' => $r['input'], 'output_tokens' => $r['output'], 'finished_at' => date('Y-m-d H:i:s')], ['id' => $id]);
+        DB::update('ai_usage', ['status' => 'ok', 'input_tokens' => $r['input'], 'output_tokens' => $r['output'], 'finished_at' => date('Y-m-d H:i:s')]
+            + ($r['stop'] === 'done' ? [] : ['error' => 'stopped: ' . $r['stop']]), ['id' => $id]);
         self::warnings($month);
-        return ['text' => (string) $r['text'], 'input' => (int) $r['input'], 'output' => (int) $r['output'], 'truncated' => (bool) ($r['truncated'] ?? false)];
+        return $r;
     }
 
     /**

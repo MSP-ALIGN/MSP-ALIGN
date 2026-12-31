@@ -90,7 +90,7 @@ $countersignOpen = array_values(array_filter($signatures, fn($r) => $r['status']
       <div class="modal-header bg-dark"><h5 class="modal-title" id="modal-send-sign-title"><i class="fas fa-pen-nib me-2"></i>Send for signature</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button></div>
       <div class="modal-body">
         <?= \Align\View::fetch('documents/_blank_warning', ['doc' => $doc]) /* 2.39.0 */ ?>
-        <?= \Align\View::fetch('documents/_sign_fields', ['contacts' => $signContacts, 'what' => $doc['kind'] === 'file' ? 'The PDF is sent as it is.' : 'The document is sent as a PDF, the way it prints now (version ' . (int) $doc['version'] . ').']) ?>
+        <?= \Align\View::fetch('documents/_sign_fields', ['contacts' => $signContacts, 'what' => $doc['kind'] === 'file' ? 'The PDF is sent as it is.' : 'The document is sent as a PDF, the way it prints now (v' . \Align\Docs\Publishing::number($doc) . ').']) ?>
       </div>
       <div class="modal-footer"><?php $mr = \Align\Mail\Mail::ready(); /* (2.34.0) "Create link only" works without email */ ?>
         <?php if (!$mr): ?><span class="small text-muted me-auto">Email isn't set up: create the links and send them yourself.</span><?php endif; ?>

@@ -25,15 +25,29 @@ interface Provider
     /** 2.29.0 Whether PDFs can be sent as they are (the provider reads the pages itself, scans included); else Align sends their text. */
     public function readsPdf(): bool;
 
+    /** 2.59.0 The most bytes of files the provider takes in one request (before they're encoded, which adds a third). */
+    public function maxBytes(): int;
+
+    /**
+     * 2.59.0 The models this key can use, for the Load models button: [['id' => …, 'name' => …]], the provider's order. Names are
+     * the provider's text: escaped where shown.
+     * @throws AiException
+     */
+    public function models(): array;
+
     /**
      * Sends one request: $system (Align's own instructions) and $user (the material), with at most $maxOutput tokens
-     * in the answer. $pdfs: PDFs sent as files, each ['name' => …, 'bytes' => …], only when readsPdf(). Returns the
-     * answer's text and the tokens the provider counted for it (input includes cached and system tokens; output
-     * includes any reasoning tokens), so the monthly limit counts what the provider bills. 2.30.0 'truncated': true
-     * when the provider stopped because the answer reached $maxOutput (the text is cut off; callers refuse it).
+     * in the answer, thinking included. $pdfs: PDFs sent as files, each ['name' => …, 'bytes' => …], only when readsPdf(). The
+     * answer is read as it's written (2.59.0), so a long one isn't cut by a time limit.
+     * $opt: 'effort' (low, medium or high: how much to think), 'schema' (a JSON schema the answer must follow) and 'onText' (called with
+     * the number of characters so far; returning false stops the request). A model that doesn't know effort or schema gets the
+     * request without it.
+     * Returns the answer's text and the tokens the provider counted (input includes cached and system tokens; output includes
+     * thinking), and 'stop', why it ended: done, length (cut off at $maxOutput), refused, context (the material is too long for
+     * the model), schema (it couldn't follow the schema) or other; 'max' is the room it really had. Callers use the text only when it's done.
      *
-     * @return array{text:string, input:int, output:int, truncated:bool}
+     * @return array{text:string, input:int, output:int, stop:string, max:int}
      * @throws AiException with a message an admin can act on (wrong key, unknown model, rate limit)
      */
-    public function ask(string $model, string $system, string $user, int $maxOutput, array $pdfs = []): array;
+    public function ask(string $model, string $system, string $user, int $maxOutput, array $pdfs = [], array $opt = []): array;
 }

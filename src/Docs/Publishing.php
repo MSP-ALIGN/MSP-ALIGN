@@ -7,9 +7,9 @@ use Align\Auth;
 use Align\DB;
 
 /**
- * 2.47.0 A written document's published text and working draft.
+ * 2.47.0 A written document's published text and draft.
  *
- * The editor saves to the working draft (documents.body_html). What the client portal, printouts, signing and
+ * The editor saves to the draft (documents.body_html). What the client portal, printouts, signing and
  * acknowledging use is the published text (documents.published_html), which only changes when someone presses
  * Publish: it then becomes the draft as it is, the published version goes up by one (v1, v2 …), the next review date
  * moves on (Overview::nextReview), and the history keeps a "Published vN" entry with the note. Status follows:
@@ -36,9 +36,12 @@ final class Publishing
         return (string) (($doc['kind'] ?? 'page') === 'page' && ($doc['published_html'] ?? null) !== null ? $doc['published_html'] : ($doc['body_html'] ?? ''));
     }
 
-    /** Whether the working draft differs from the published text (an Active written document only). */
+    /** Whether the draft differs from the published text (an Active written document only). */
     public static function pending(array $doc): bool
     {
+        if (isset($doc['is_pending'])) { // 2.58.0 a list asked the database, without the texts
+            return (bool) $doc['is_pending'];
+        }
         return ($doc['kind'] ?? 'page') === 'page' && ($doc['status'] ?? '') === 'active'
             && ($doc['published_html'] ?? null) !== null && (string) $doc['body_html'] !== (string) $doc['published_html'];
     }
@@ -74,14 +77,16 @@ final class Publishing
     }
 
     /**
-     * Publishes the working draft: [true, the published version, the next review date, whether the policy review task
+     * Publishes the draft: [true, the published version, the next review date, whether the policy review task
      * was done] or [false, a sentence for the person]. $base: the version the person was looking at (someone saving
-     * since means they publish what they haven't seen, so it's refused). $note: what changed (optional).
+     * since means they publish what they haven't seen, so it's refused). $note: what changed (optional). (2.58.0) $review: this was
+     * the full review, so the next one moves on; the first publish always counts as one. The effective date and version the
+     * template asked for are filled in (Stamp).
      */
-    public static function publish(int $id, int $base, string $note): array
+    public static function publish(int $id, int $base, string $note, bool $review = false): array
     {
         $note = mb_substr(trim((string) preg_replace('/\s+/u', ' ', $note)), 0, 200);
-        $out = DB::transaction(function () use ($id, $base, $note) {
+        $out = DB::transaction(function () use ($id, $base, $note, &$review) {
             self::freeze($id);
             $doc = DB::one('SELECT * FROM documents WHERE id = ? FOR UPDATE', [$id]);
             if (!$doc || $doc['kind'] !== 'page') {
@@ -100,9 +105,11 @@ final class Publishing
                 return [false, 'The document is empty.'];
             }
             $n = (int) $doc['published_version'] + 1;
-            $next = Overview::nextReview($doc['client_id'] ? (int) $doc['client_id'] : null);
-            DB::run("UPDATE documents SET published_html = body_html, published_version = ?, published_at = NOW(), published_by = ?, status = 'active', review_due = ?,
-                version = version + 1, updated_by = ?, updated_at = NOW() WHERE id = ?", [$n, Auth::id(), $next, Auth::id(), $id]);
+            $review = $review || $doc['status'] === 'draft';
+            $next = $review ? Overview::nextReview($doc['client_id'] ? (int) $doc['client_id'] : null) : $doc['review_due'];
+            $body = Stamp::publish((string) $doc['body_html'], $n);
+            DB::run("UPDATE documents SET body_html = ?, published_html = ?, published_version = ?, published_at = NOW(), published_by = ?, status = 'active', review_due = ?,
+                version = version + 1, updated_by = ?, updated_at = NOW() WHERE id = ?", [$body, $body, $n, Auth::id(), $next, Auth::id(), $id]);
             $fresh = DB::one('SELECT * FROM documents WHERE id = ?', [$id]);
             Documents::snapshot($fresh, 'publish', 'Published v' . $n . ($note !== '' ? ': ' . $note : ''));
             DB::run("UPDATE document_versions SET pub_version = ? WHERE document_id = ? AND kind = 'publish' ORDER BY id DESC LIMIT 1", [$n, $id]);
@@ -111,12 +118,12 @@ final class Publishing
         if (!$out[0]) {
             return $out;
         }
-        $done = $out[3]['client_id'] ? Overview::reviewDone($out[3]) : false;
+        $done = $review && $out[3]['client_id'] ? Overview::reviewDone($out[3]) : false;
         return [true, $out[1], $out[2], $done];
     }
 
     /**
-     * Puts the working draft back to the published text: true, or a sentence for the person. The draft is kept in
+     * Puts the draft back to the published text: true, or a sentence for the person. The draft is kept in
      * the history first, so nothing typed is lost.
      */
     public static function discard(int $id, int $base): true|string

@@ -2,7 +2,7 @@
 /**
  * 2.30.0 Update a client document with AI: keep its structure and wording, or move it onto one of Align's templates
  * (the best match preselected), using the facts of one of the client's compliance reviews (or none). 2.38.1 Where it
- * goes ($target, Draft::target): this page's working draft (2.47.0, Draft or Published), an uploaded file's Draft
+ * goes ($target, Draft::target): this page's draft (2.47.0, Draft or Published), an uploaded file's Draft
  * copy, or a new draft (null).
  * @var array $client, $doc; ?array $target; $templates (Templates::all), $reviews (id => row); ?int $best; int $pick, $remaining;
  *      bool $usable, $readable; ?string $why
@@ -62,10 +62,11 @@ $did = (int) $doc['id'];
               <?php endforeach; ?>
             </select>
             <div class="form-text mb-3">What an AI compliance review read in <?= e($client['name']) ?>'s documents. <a href="/clients/<?= $cid ?>/ai-reviews">Review documents with AI</a> to get newer facts.</div>
-            <p class="small text-muted"><?= e(number_format($remaining)) ?> tokens left this month. A long document can use 20,000 or more and take a few minutes.</p>
+            <p class="small text-muted mb-1">This may use up to about <b><?= e(number_format($estimate)) ?></b> tokens; <?= e(number_format($remaining)) ?> are left this month. It works in the background: you can leave the page.</p>
+            <?= \Align\View::fetch('ai_jobs/_sent', ['kind' => 'draft']) ?>
             <button class="btn btn-primary" data-ai-submit><i class="fas fa-wand-magic-sparkles me-1"></i><?= $target ? 'Update the draft' : 'Write the draft' ?></button>
             <a class="btn btn-default ms-1" href="/documents/<?= $did ?>">Cancel</a>
-            <span class="small text-muted ms-2 d-none" data-ai-wait><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Writing… this can take a few minutes.</span>
+            <span class="small text-muted ms-2 d-none" data-ai-wait><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Starting…</span>
           </form>
         <?php endif; ?>
       </div>

@@ -43,6 +43,7 @@ final class ComplianceController
             'frameworks' => $frameworks,
             'clients' => $clients,
             'assigned' => $assigned,
+            'progress' => \Align\Compliance\Reviews::progress(), 'drift' => \Align\Compliance\Drift::clients(), // 2.60.0
             // An archived client's scores used to pull the framework averages down (or up) (2.2.1)
             'scores' => array_intersect_key(Compliance::allScores(), array_column($clients, null, 'id')),
         ]);
@@ -86,9 +87,13 @@ final class ComplianceController
         Audit::access('compliance', "#$id {$client['name']}");
         $assigned = DB::all('SELECT f.*, cf.next_review, cf.last_reviewed FROM client_frameworks cf
             JOIN compliance_frameworks f ON f.id = cf.framework_id WHERE cf.client_id = ? ORDER BY f.name', [$id]);
+        $progress = \Align\Compliance\Reviews::progress($id)[$id] ?? [];
+        $drift = \Align\Compliance\Drift::clients($id)[$id] ?? [];
         foreach ($assigned as &$fw) {
             $fw['score'] = Compliance::score($id, (int) $fw['id']);
-            $fw['gaps'] = DB::all("SELECT c.ref, c.title, s.status, s.owner, s.due_date FROM compliance_controls c
+            $fw['review'] = $progress[(int) $fw['id']] ?? null; // 2.60.0
+            $fw['drift'] = $drift['fws'][(int) $fw['id']] ?? null;
+            $fw['gaps'] = DB::all("SELECT c.id, c.ref, c.title, s.status, s.owner, s.due_date FROM compliance_controls c
                 JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
                 WHERE c.framework_id = ? AND s.status IN ('not_met','partial') ORDER BY s.status = 'not_met' DESC, c.sort, c.id LIMIT 8", [$id, $fw['id']]);
         }
@@ -105,6 +110,7 @@ final class ComplianceController
             'available' => $available,
             'indicators' => Compliance::indicators((new Lifecycle())->devices($id)),
             'tasks' => \Align\Compliance\Tasks::forClient($id, true), // 2.40.0 recurring compliance tasks (switched-off ones last)
+            'pastReviews' => \Align\Compliance\Reviews::finished($id),
             'waitingAnswers' => count(\Align\Compliance\ClientQuestions::waiting($id)),
             'docs' => Auth::can('tech') ? \Align\Docs\Documents::forClient($id) : [],
         ]);
@@ -164,17 +170,10 @@ final class ComplianceController
         if (!$link) {
             redirect("/clients/$id/compliance");
         }
-        $controls = DB::all('SELECT c.*, COALESCE(s.status, \'not_assessed\') AS status, s.notes, s.evidence, s.document_id, s.owner, s.due_date, dd.title AS doc_title,
-                s.updated_at AS s_updated, u.name AS updated_by_name
-            FROM compliance_controls c
-            LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
-            LEFT JOIN users u ON u.id = s.updated_by
-            LEFT JOIN documents dd ON dd.id = s.document_id AND dd.client_id = s.client_id
-            WHERE c.framework_id = ? ORDER BY c.sort, c.id', [$id, $fw]);
-        $sections = [];
-        foreach ($controls as $c) {
-            $sections[$c['section'] ?: 'General'][] = $c;
-        }
+        $controls = \Align\Compliance\Checklist::rows($id, $f); // 2.57.0
+        $open = (int) query('open');
+        $project = (int) query('project') ? DB::one('SELECT id, title, status FROM roadmap_items WHERE id = ? AND client_id = ?', [(int) query('project'), $id]) : null;
+        $canEdit = Auth::can('tech');
         View::render('compliance/checklist', [
             'title' => $client['name'] . ' · ' . $f['name'],
             'nav' => 'clients',
@@ -182,44 +181,30 @@ final class ComplianceController
             'clientNav' => 'compliance',
             'fw' => $f,
             'link' => $link,
-            'sections' => $sections,
+            'review' => \Align\Compliance\Reviews::open($id, $fw), // 2.60.0
+            'controls' => $controls,
             'score' => Compliance::score($id, $fw),
-            'indicators' => Compliance::forClient($id, (new Lifecycle())->devices($id)), // 2.6.1: Microsoft 365 checks too
-            'filter' => query('filter'),
-            'docs' => \Align\Docs\Documents::forClient($id),
-            'crosswalk' => self::withAlignment($id, Compliance::crosswalk($id, $fw, $controls), $controls),
+            'summary' => \Align\Compliance\Checklist::summary($id, $fw),
+            'filter' => $project ? 'project' : (isset(\Align\Compliance\Checklist::FILTERS[query('filter')]) ? query('filter') : ''),
+            'project' => $project,
+            'conflicts' => self::conflicts($id, $fw, $controls), // 2.56.0
+            'open' => in_array($open, array_map(intval(...), array_column($controls, 'id')), true) ? $open : 0,
+            'docs' => $open ? \Align\Docs\Documents::forClient($id) : [],
+            'history' => $open ? \Align\Compliance\Answers::history($id, $open, 50) : [],
+            'quarters' => \Align\Roadmap\Plan::choices(2),
+            'canEdit' => $canEdit,
             'related' => \Align\Docs\Related::status($id, \Align\Docs\Related::forFramework((string) $f['slug'])), // 2.38.1
+            'checklistJs' => true,
         ]);
-    }
-
-    /**
-     * 2.3.0: adds the client's latest alignment answers to the crosswalk, as matches from "Alignment review (date)"
-     * (Aligned = Met, Misaligned = Not met, N/A = N/A), so a control can be filled from the matching standard. A
-     * control with no suggestion yet gets one when its strongest alignment matches agree.
-     */
-    private static function withAlignment(int $clientId, array $xw, array $controls): array
-    {
-        foreach (\Align\Alignment\Alignment::forCrosswalk($clientId, $controls) as $cid => $ms) {
-            usort($ms, fn($a, $b) => $b['score'] <=> $a['score']);
-            $x = $xw[$cid] ?? ['matches' => [], 'answered' => 0, 'suggest' => null];
-            $x['matches'] = array_merge($ms, $x['matches']);
-            $x['answered'] += count($ms);
-            if ($x['suggest'] === null && $ms[0]['score'] >= 3) {
-                $top = array_filter($ms, fn($m) => $m['score'] === $ms[0]['score']);
-                if (count(array_unique(array_column($top, 'status'))) === 1) {
-                    $x['suggest'] = $ms[0];
-                }
-            }
-            $xw[$cid] = $x;
-        }
-        return $xw;
     }
 
     /**
      * Saves the checklist (tech). The form posts only the rows that changed (app.js, data-post-changed), as
      * c[control id][field]. Untrusted: control ids must be the framework's, statuses one of STATUSES, dates real
      * dates, a document the client's own (else none), text cut to the column sizes. Only rows whose values really
-     * changed are written, so "Updated by" stays true. The framework must be assigned to the client, as on the
+     * changed are written, so "Updated by" stays true. 2.56.0: only the fields that changed are posted, with a
+     * fingerprint of the answer the page showed (seen, Compliance::mark): when somebody saved the control since and a posted field differs from what it holds
+     * now, theirs is kept and the page shows both (conflicts()). ok = 1 confirms an answer that was asked about (Recheck). The framework must be assigned to the client, as on the
      * checklist page (2.2.1: answers could be written for a framework the client doesn't have).
      */
     public static function save(int $id, int $fw): void
@@ -234,46 +219,48 @@ final class ComplianceController
         $valid = array_column(DB::all('SELECT id FROM compliance_controls WHERE framework_id = ?', [$fw]), 'id', 'id');
         $clientDocs = array_column(DB::all('SELECT id FROM documents WHERE client_id = ?', [$id]), 'id', 'id');
         $posted = is_array($_POST['c'] ?? null) ? $_POST['c'] : [];
-        $existing = [];
-        foreach (DB::all('SELECT * FROM client_control_status WHERE client_id = ?', [$id]) as $r) {
-            $existing[$r['control_id']] = $r;
-        }
         $changed = 0;
-        DB::transaction(function () use ($posted, $valid, $existing, $id, $clientDocs, &$changed) {
+        $held = [];
+        // 2.57.0 The page saves each control by itself (ChecklistController); this saves the review dates, and answers from a page
+        // without JavaScript (c[control id][field]), by the same rules
+        DB::transaction(function () use ($posted, $valid, $id, $clientDocs, &$changed, &$held) {
+            \Align\Compliance\Answers::lock($id);
             foreach ($posted as $cid => $row) {
                 $cid = (int) $cid;
                 if (!isset($valid[$cid]) || !is_array($row)) {
                     continue;
                 }
                 $row = array_map(fn($v) => is_scalar($v) ? (string) $v : '', $row); // ignore malformed (array) input
-                $status = isset(Compliance::STATUSES[$row['status'] ?? '']) ? $row['status'] : 'not_assessed';
-                $due = self::date($row['due_date'] ?? '');
-                $new = [
-                    'status' => $status,
-                    'notes' => mb_substr(trim((string) ($row['notes'] ?? '')), 0, 5000) ?: null,
-                    'evidence' => mb_substr(trim((string) ($row['evidence'] ?? '')), 0, 2000) ?: null,
-                    'owner' => mb_substr(trim((string) ($row['owner'] ?? '')), 0, 190) ?: null,
-                    'due_date' => $due,
-                    'document_id' => isset($clientDocs[(int) ($row['document_id'] ?? 0)]) ? (int) $row['document_id'] : null,
-                ];
-                $old = $existing[$cid] ?? ['status' => 'not_assessed', 'notes' => null, 'evidence' => null, 'owner' => null, 'due_date' => null, 'document_id' => null];
-                // Compared as text, strictly (2.2.1, as the API since batch 1): a loose == treats numeric strings as
-                // numbers ("10" == "1e1"), so such a change to notes or owner counted as unchanged and wasn't saved.
-                // Database values come back as strings or ints.
-                $text = fn(mixed $v) => $v === null ? null : (string) $v;
-                if (!array_any($new, fn($v, $k) => $text($old[$k] ?? null) !== $text($v))) {
-                    continue;
+                $in = array_intersect_key($row, \Align\Compliance\Answers::FIELDS);
+                if (($in['status'] ?? null) === \Align\Compliance\Answers::get($id, $cid)['status']) {
+                    unset($in['status']); // 2.60.0 the form always sends it: saving a note isn't confirming the answer (its Still correct button is)
                 }
-                DB::upsert('client_control_status', $new + ['client_id' => $id, 'control_id' => $cid, 'updated_by' => Auth::id()], ['client_id', 'control_id']);
-                $changed++;
+                if (isset($in['due_date'])) {
+                    $in['due_date'] = self::date($in['due_date']);
+                }
+                if (isset($in['document_id'])) {
+                    $in['document_id'] = isset($clientDocs[(int) $in['document_id']]) ? (int) $in['document_id'] : null;
+                }
+                $h = \Align\Compliance\Answers::write($id, $cid, $in, 'person', ['confirm' => ($row['ok'] ?? '') === '1'] + (isset($row['seen']) ? ['seen' => $row['seen']] : []));
+                if ($h !== false && ($row['ok'] ?? '') === '1') { // 2.60.0 "Still correct"
+                    $h = \Align\Compliance\Answers::confirm($id, $cid) ?? $h;
+                }
+                if ($h === false) {
+                    $held[$cid] = array_filter($in, fn($v, $k) => (string) \Align\Compliance\Answers::get($id, $cid)[$k] !== (string) $v, ARRAY_FILTER_USE_BOTH);
+                }
+                $changed += $h ? 1 : 0;
             }
         });
         $review = [];
-        if ($next = self::date(post('next_review'))) {
+        if (($next = self::date(post('next_review'))) && $next !== ($_POST['next_review_was'] ?? null)) { // 2.56.0 only when changed
             $review['next_review'] = $next;
         }
         if (isset($_POST['mark_reviewed'])) {
             $review['last_reviewed'] = date('Y-m-d');
+            // 2.57.0 the next one moves on too when its date has passed or there is none, so "review due" goes away
+            if (!isset($review['next_review']) && (string) DB::value('SELECT COALESCE(next_review, \'\') FROM client_frameworks WHERE client_id = ? AND framework_id = ?', [$id, $fw]) <= date('Y-m-d')) {
+                $review['next_review'] = date('Y-m-d', strtotime('+1 year'));
+            }
         }
         if ($review) {
             $sets = implode(', ', array_map(fn($k) => "`$k` = ?", array_keys($review)));
@@ -282,10 +269,35 @@ final class ComplianceController
         Audit::log('compliance.save', "{$client['name']} / {$f['name']}: $changed control(s)");
         if (self::truncated()) {
             flash('error', "Saved $changed change" . ($changed === 1 ? '' : 's') . ", but the form was too large for the server and some changes may be missing. Check the last controls you edited, or raise max_input_vars in PHP.");
-        } else {
+        } elseif ($changed || !$held) { // 2.56.0 not "Saved." when the only change was held back
             flash('success', $changed ? "Saved $changed change" . ($changed === 1 ? '' : 's') . '.' : 'Saved.');
         }
-        redirect("/clients/$id/compliance/$fw" . (post('filter') ? '?filter=' . urlencode(post('filter')) : ''));
+        if ($held) { // 2.56.0 shown once on the page that opens now
+            $_SESSION['checklist_held'] = ['client' => $id, 'fw' => $fw, 'rows' => $held];
+            flash('warning', count($held) . (count($held) === 1 ? ' answer was' : ' answers were') . ' not saved: somebody else changed ' . (count($held) === 1 ? 'it' : 'them') . ' while you had the page open. Choose below.');
+        }
+        redirect("/clients/$id/compliance/$fw" . (post('filter') ? '?filter=' . urlencode(post('filter')) : ((int) post('open') ? '?open=' . (int) post('open') . '#c' . (int) post('open') : '')));
+    }
+
+    /**
+     * 2.56.0 The answers the last save held back because somebody else changed the control meanwhile, shown once: [[control
+     * (as the checklist's rows), 'mine' => the fields that weren't saved], …]. Theirs is what the control holds now.
+     */
+    private static function conflicts(int $id, int $fw, array $controls): array
+    {
+        $h = $_SESSION['checklist_held'] ?? null;
+        if (!is_array($h) || $h['client'] !== $id || $h['fw'] !== $fw) {
+            return [];
+        }
+        unset($_SESSION['checklist_held']);
+        $by = array_column($controls, null, 'id');
+        $out = [];
+        foreach ($h['rows'] as $cid => $mine) {
+            if (isset($by[$cid])) {
+                $out[] = ['control' => $by[$cid], 'mine' => $mine];
+            }
+        }
+        return $out;
     }
 
     /**
@@ -297,18 +309,18 @@ final class ComplianceController
         Auth::require();
         $client = ClientController::load($id);
         $f = self::framework($fw);
-        $rows = DB::all('SELECT c.section, c.ref, c.title, COALESCE(s.status, \'not_assessed\') AS status, s.owner, s.due_date, s.notes, s.evidence, s.updated_at, dd.title AS doc_title
+        $rows = DB::all('SELECT c.section, c.ref, c.title, COALESCE(s.status, \'not_assessed\') AS status, s.owner, s.due_date, s.notes, s.evidence, s.response, s.updated_at, c.id
             FROM compliance_controls c LEFT JOIN client_control_status s ON s.control_id = c.id AND s.client_id = ?
-            LEFT JOIN documents dd ON dd.id = s.document_id AND dd.client_id = s.client_id
             WHERE c.framework_id = ? ORDER BY c.sort, c.id', [$id, $fw]);
         Audit::log('compliance.export', "{$client['name']} / {$f['name']}");
         $name = preg_replace('/[^A-Za-z0-9]+/', '-', $client['name'] . '-' . $f['name']) . '-' . date('Y-m-d') . '.csv';
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . $name . '"');
+        $proofs = \Align\Compliance\Proofs::forClient($id, $fw); // 2.57.0
         $out = fopen('php://output', 'w');
-        fputcsv($out, ['Section', 'Ref', 'Control', 'Status', 'Owner', 'Due', 'Notes', 'Evidence', 'Evidence document', 'Last updated'], escape: '');
+        fputcsv($out, ['Section', 'Ref', 'Control', 'Status', 'Owner', 'Due', 'Notes', 'Evidence', 'Proofs', 'Last updated', 'Response for the auditor'], escape: '');
         foreach ($rows as $r) {
-            fputcsv($out, array_map([\Align\Security::class, 'csvCell'], [$r['section'], $r['ref'], $r['title'], Compliance::STATUSES[$r['status']][0], $r['owner'], $r['due_date'], $r['notes'], $r['evidence'], $r['doc_title'], $r['updated_at']]), escape: '');
+            fputcsv($out, array_map([\Align\Security::class, 'csvCell'], [$r['section'], $r['ref'], $r['title'], Compliance::STATUSES[$r['status']][0], $r['owner'], $r['due_date'], $r['notes'], $r['evidence'], implode('; ', array_map(fn($p) => \Align\Compliance\Proofs::name($p) . ($p['url'] !== null && $p['label'] ? ' ' . $p['url'] : ''), $proofs[(int) $r['id']] ?? [])), $r['updated_at'], $r['response']]), escape: '');
         }
         fclose($out);
     }

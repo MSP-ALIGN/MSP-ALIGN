@@ -163,7 +163,7 @@ define('WORK', STATE . '/work');
 define('REQ', RUN . '/requests');
 define('KEYS', RUN . '/keys');
 define('UNIT', $path('/etc/systemd/system/msp-align-sync.timer', '/etc/systemd/system/mountaineer-align-sync.timer') === '/etc/systemd/system/msp-align-sync.timer' ? 'msp-align' : 'mountaineer-align');
-define('TIMERS', [UNIT . '-sync', UNIT . '-psa', UNIT . '-mail']);   // -psa was -itflow before 1.34
+define('TIMERS', [UNIT . '-sync', UNIT . '-psa', UNIT . '-mail', UNIT . '-ai']);   // -psa was -itflow before 1.34
 define('ID_RE', '/^[0-9]{8}-[0-9]{6}-[a-f0-9]{6}$/');
 define('KEY_RE', '/^AGE-SECRET-KEY-1[0-9A-Z]{58}$/');
 define('TOKEN_RE', '/^[a-f0-9]{32}$/');
@@ -514,7 +514,7 @@ function timers(Job $job, bool $start): void
         // Docker: no timers to stop. Maintenance mode (already on) stops new runs; wait for email, sync or the PSA
         // check to finish if one is mid-run (up to 5 minutes), as systemd's services are waited for below.
         for ($i = 0; $i < 150; $i++) {
-            $busy = array_intersect(readJson(RUN . '/scheduler-running.json') ?? [], ['mail', 'psa', 'sync']);
+            $busy = array_intersect(readJson(RUN . '/scheduler-running.json') ?? [], ['mail', 'psa', 'sync', 'ai']);
             if (!$busy) {
                 break;
             }
@@ -1650,7 +1650,7 @@ switch ($cmd) {
     case 'nightly':
         cleanup();
         auditCheckpoint();
-        foreach (['audit:verify', 'audit:prune'] as $c) {
+        foreach (['audit:verify', 'audit:prune', 'compliance:nightly'] as $c) { // (2.60.0 the last one)
             passthru(asUser('php ' . q(APP . '/bin/align') . ' ' . $c), $code);
             if ($code !== 0 && $c === 'audit:verify') {
                 fwrite(STDERR, "ALERT: audit log verification failed\n");

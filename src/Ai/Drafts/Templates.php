@@ -129,6 +129,49 @@ final class Templates
     }
 
     /**
+     * 2.59.0 The policy or plan that covers each of controls $ids (id => template row, with 'doc': the client's document for it, or null):
+     * the built-in template with the fewest topics that has one of the control's tags. Controls none covers are left out.
+     */
+    public static function covering(int $clientId, array $ids): array
+    {
+        if (!$ids) {
+            return [];
+        }
+        $all = self::all();
+        $have = array_column(\Align\Docs\Related::status($clientId, $all), 'doc', 'id');
+        $out = [];
+        foreach (DB::all('SELECT id, tags FROM compliance_controls WHERE id IN (' . implode(',', array_map('intval', $ids)) . ')') as $c) {
+            $best = null;
+            foreach ($all as $t) {
+                $m = self::MAP[(string) $t['slug']] ?? null;
+                if ($m && $m['tags'] && empty($m['frameworks']) && self::matches($m['tags'], (string) $c['tags']) && (!$best || count($m['tags']) < count(self::MAP[(string) $best['slug']]['tags']))) {
+                    $best = $t;
+                }
+            }
+            if ($best) {
+                $out[(int) $c['id']] = $best + ['doc' => $have[$best['id']] ?? null];
+            }
+        }
+        return $out;
+    }
+
+    /** 2.59.0 The controls of the client's frameworks that document $doc is for: those it's proof of, and those its template covers. */
+    public static function controls(array $doc): array
+    {
+        $slug = $doc['template_id'] ? DB::value('SELECT slug FROM document_templates WHERE id = ?', [(int) $doc['template_id']]) : null;
+        $slug ??= DB::value('SELECT t.slug FROM client_required_documents r JOIN document_templates t ON t.id = r.template_id WHERE r.document_id = ? LIMIT 1', [(int) $doc['id']]);
+        $m = self::MAP[(string) $slug] ?? ['tags' => []];
+        $out = array_map('intval', array_column(DB::all('SELECT p.control_id FROM control_proofs p JOIN compliance_controls c ON c.id = p.control_id JOIN client_frameworks f ON f.framework_id = c.framework_id AND f.client_id = p.client_id
+            WHERE p.document_id = ? AND p.client_id = ?', [(int) $doc['id'], (int) $doc['client_id']]), 'control_id'));
+        foreach ($m['tags'] ? DB::all('SELECT c.id, c.tags, f.slug FROM compliance_controls c JOIN client_frameworks cf ON cf.framework_id = c.framework_id AND cf.client_id = ? JOIN compliance_frameworks f ON f.id = c.framework_id', [(int) $doc['client_id']]) : [] as $c) {
+            if ((empty($m['frameworks']) || in_array($c['slug'], $m['frameworks'], true)) && self::matches($m['tags'], (string) $c['tags'])) {
+                $out[] = (int) $c['id'];
+            }
+        }
+        return array_values(array_unique($out));
+    }
+
+    /**
      * The template that best fits a client document, for preselecting "Move it onto Align's template": the one it was
      * made from, else a built-in template whose name shares the most words with the document's title (at least one
      * word besides "policy", "plan" and the like), else the first of the same category. Null when none.

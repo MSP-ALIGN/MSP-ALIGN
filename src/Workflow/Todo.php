@@ -21,7 +21,7 @@ final class Todo
      * come first, one line each, with 'project' set (2.2.2: the view shows Not yet and Ready to start for them instead of
      * the usual button). 'category' is one of WorkList::CATEGORIES; client and client_id are null for work that isn't one
      * client's.
-     * @return list<array{key:string,category:string,icon:string,tone:string,title:string,detail:string,link:string,action:string,count:int,client?:?string,client_id?:?int,project?:array}>
+     * @return list<array{key:string,category:string,icon:string,tone:string,title:string,detail:string,link:string,action:string,count:int,client?:?string,client_id?:?int,project?:array,owner_id?:?int}>
      */
     public static function found(): array
     {
@@ -101,7 +101,26 @@ final class Todo
         // 2.40.0 recurring compliance tasks due within 30 days or overdue, and client answers waiting for review
         try {
             $byClient = [];
+            try { // 2.58.0 a client whose documents to review are listed below isn't also asked to review its policies
+                $docWork = \Align\Docs\Status::work();
+            } catch (\Throwable) {
+                $docWork = ['reviews' => [], 'signing' => []]; // before the 2.58.0 migration has run
+            }
+            $listed = [];
+            foreach ($docWork['reviews'] as $docs) {
+                $listed[(int) $docs[0]['client_id']] = ($listed[(int) $docs[0]['client_id']] ?? []) + array_fill_keys(array_column($docs, 'id'), true);
+            }
+            // Only when each required document is there, and every one the task still waits for is among those listed
+            $covered = function (array $t) use ($listed): bool {
+                $mine = $listed[(int) $t['client_id']] ?? [];
+                $need = $mine ? array_column(\Align\Docs\Overview::required((int) $t['client_id']), 'doc') : [];
+                $due = array_filter($need, fn($d) => $d && (string) $d['review_due'] <= (string) $t['next_due']);
+                return $due && !array_filter($need, fn($d) => !$d || $d['status'] !== 'active') && !array_filter($due, fn($d) => !isset($mine[$d['id']]));
+            };
             foreach (\Align\Compliance\Tasks::dueAll() as $t) {
+                if ($t['kind'] === 'policy_review' && $covered($t)) {
+                    continue;
+                }
                 $byClient[$t['client_id']]['name'] = $t['client_name'];
                 $byClient[$t['client_id']]['tasks'][] = $t;
             }
@@ -112,6 +131,38 @@ final class Todo
                     'title' => $plural($over ?: $n, 'compliance task', 'compliance tasks') . ($over ? ' overdue' . ($n > $over ? ', ' . ($n - $over) . ' due soon' : '') : ' due soon'), 'client' => $b['name'], 'client_id' => (int) $cid,
                     'detail' => implode(', ', array_map(fn($t) => $t['label'], array_slice($b['tasks'], 0, 4))) . ($n > 4 ? ', …' : '') . '. Mark each done with a note or document.',
                     'link' => '/clients/' . (int) $cid . '/compliance#compliance-tasks', 'action' => 'Open', 'count' => $over ?: $n]; // (what makes it this urgent)
+            }
+            foreach (\Align\Compliance\Reviews::due() as $w) { // 2.60.0 a review to start, or to finish
+                $late = $w['due_date'] < date('Y-m-d');
+                $start = $w['state'] === 'start';
+                $out[] = ['key' => "creview-{$w['state']}-{$w['client_id']}-{$w['framework_id']}", 'category' => 'compliance', 'icon' => 'fa-calendar-check', 'tone' => $late ? 'warning' : 'info',
+                    'title' => $start ? 'Start the ' . \Align\Compliance\Reviews::suggest((int) $w['client_id'], (int) $w['framework_id'], $w['due_date']) . ': ' . $w['framework'] : 'Finish ' . $w['name'] . ': ' . $w['framework'], 'client' => $w['client_name'], 'client_id' => (int) $w['client_id'],
+                    'detail' => ($late ? 'Was due ' : 'Due ') . fmt_date($w['due_date']) . '. ' . ($start ? 'Confirm or change each answer; a copy is kept for next year and for audits.' : 'Look at the controls that are left, then finish it.'),
+                    'link' => '/clients/' . (int) $w['client_id'] . '/compliance/' . (int) $w['framework_id'] . '/reviews', 'action' => $start ? 'Start' : 'Open', 'count' => 1];
+            }
+            foreach (\Align\Compliance\Drift::clients() as $cid => $w) { // 2.60.0
+                foreach (['slipped' => ['fa-arrow-trend-down', 'danger', 'compliance answer may have slipped', 'compliance answers may have slipped', 'Marked Met, but an automatic check says otherwise two nights in a row.'],
+                    'old' => ['fa-hourglass-end', 'info', 'control with old proof', 'controls with old proof', 'Add newer proof, or say it\'s still current.']] as $k => [$icon, $tone, $one, $many, $why]) {
+                    if ($w[$k]) {
+                        $first = array_key_first(array_filter($w['fws'], fn($x) => $x[$k]));
+                        $out[] = ['key' => "cdrift-$k-$cid", 'category' => 'compliance', 'icon' => $icon, 'tone' => $tone, 'title' => $plural($w[$k], $one, $many), 'client' => $w['name'], 'client_id' => $cid, 'detail' => $why,
+                            'link' => "/clients/$cid/compliance/$first?filter=" . ($k === 'old' ? 'oldproof' : 'slipped'), 'action' => 'Review', 'count' => $w[$k]];
+                    }
+                }
+            }
+            foreach (\Align\Compliance\Fixes::done() as $w) { // 2.57.0 a finished project whose controls still say Not met or Partial
+                $n = (int) $w['n'];
+                $out[] = ['key' => "cfixed-{$w['id']}-{$w['framework_id']}", 'category' => 'compliance', 'icon' => 'fa-clipboard-check', 'tone' => 'info',
+                    'title' => 'Update ' . $plural($n, 'control', 'controls') . ': "' . $w['title'] . '" is done', 'client' => $w['client_name'], 'client_id' => (int) $w['client_id'],
+                    'detail' => 'The project was made to fix ' . ($n === 1 ? 'it' : 'them') . '. Check ' . ($n === 1 ? 'it' : 'each one') . ' and set the new answer.',
+                    'link' => '/clients/' . (int) $w['client_id'] . '/compliance/' . (int) $w['framework_id'] . '?project=' . (int) $w['id'], 'action' => 'Update', 'count' => $n];
+            }
+            foreach (\Align\Compliance\Recheck::clients() as $w) { // 2.56.0 Met answers from before it to confirm
+                $n = (int) $w['n'];
+                $out[] = ['key' => "crecheck-{$w['client_id']}", 'category' => 'compliance', 'icon' => 'fa-clipboard-question', 'tone' => 'warning',
+                    'title' => $plural($n, 'compliance answer', 'compliance answers') . ' to re-check', 'client' => $w['client_name'], 'client_id' => (int) $w['client_id'],
+                    'detail' => 'Marked Met by an automatic check or an AI review that may not show it (' . $w['frameworks'] . '). Confirm or change each one.',
+                    'link' => '/clients/' . (int) $w['client_id'] . '/compliance/' . (int) $w['framework_id'] . '?filter=recheck', 'action' => 'Review', 'count' => $n];
             }
             foreach (\Align\Compliance\ClientQuestions::waitingAll() as $w) {
                 $n = (int) $w['n'];
@@ -133,6 +184,38 @@ final class Todo
             }
         } catch (\Throwable) {
             // before the 2.44.0 migration has run
+        }
+        try { // 2.59.0 what AI finished and nobody looked at yet, for whoever started it
+            foreach (\Align\Ai\Jobs::waiting() as $w) {
+                [$title, $detail, $icon] = ['draft' => ['AI wrote "' . $w['title'] . '"', 'Check every part, then publish it.', 'fa-file-pen'], 'review' => ['AI compliance review to look over', 'Choose which suggested answers to save. It is discarded after 14 days.', 'fa-clipboard-check'],
+                    'document' => ['A document AI read, to look over', 'Choose which vendors and licenses to save. It is discarded after 14 days.', 'fa-file-invoice']][$w['what']];
+                $out[] = ['key' => "ai-{$w['what']}-" . (int) $w['id'], 'category' => ['draft' => 'documents', 'review' => 'compliance', 'document' => 'licensing'][$w['what']], 'icon' => $icon, 'tone' => 'info', 'title' => $title, 'client' => $w['client_name'], 'client_id' => (int) $w['client_id'],
+                    'owner_id' => $w['user_id'] !== null ? (int) $w['user_id'] : null, 'detail' => $detail, 'link' => (string) $w['url'], 'action' => 'Open', 'count' => 1];
+            }
+        } catch (\Throwable) {
+            // before the 2.59.0 migration has run
+        }
+        try { // 2.58.0 documents to review, and signatures that need us; each goes to the document's owner
+            $w = $docWork ?? \Align\Docs\Status::work();
+            foreach ($w['reviews'] as $key => $docs) {
+                $d = $docs[0];
+                $n = count($docs);
+                $over = count(array_filter($docs, fn($x) => $x['review_due'] < date('Y-m-d')));
+                $out[] = ['key' => "docreview-$key", 'category' => 'documents', 'icon' => 'fa-file-lines', 'tone' => $over ? 'warning' : 'info',
+                    'title' => $over ? $plural($over, 'document review', 'document reviews') . ' overdue' . ($n > $over ? ', ' . ($n - $over) . ' due soon' : '') : $plural($n, 'document', 'documents') . ' to review soon',
+                    'client' => $d['client_name'], 'client_id' => $d['client_id'] !== null ? (int) $d['client_id'] : null, 'owner_id' => $d['owner_id'] !== null ? (int) $d['owner_id'] : null,
+                    'detail' => implode(', ', array_map(fn($x) => $x['title'], array_slice($docs, 0, 4))) . ($n > 4 ? ', …' : '') . '. Read each one, then mark it reviewed or publish changes.',
+                    'link' => $n === 1 ? '/documents/' . (int) $d['id'] : '/documents?show=review&scope=' . ($d['client_id'] !== null ? (int) $d['client_id'] : 'internal'), 'action' => 'Review', 'count' => $over ?: $n];
+            }
+            foreach ($w['signing'] as $d) {
+                $out[] = ['key' => 'docsign-' . (int) $d['request'], 'category' => 'documents', 'icon' => 'fa-file-signature', 'tone' => 'warning',
+                    'title' => ['countersign' => 'Countersign: ', 'declined' => 'Signature declined: ', 'expired' => 'Signing links ran out: '][$d['sign']] . $d['title'],
+                    'client' => $d['client_name'], 'client_id' => (int) $d['client_id'], 'owner_id' => $d['owner_id'] !== null ? (int) $d['owner_id'] : null,
+                    'detail' => ['countersign' => 'Everyone at the client has signed. It\'s complete once you sign.', 'declined' => 'See why, then change it or send it again.', 'expired' => 'Send new links to whoever hasn\'t signed, or cancel the request.'][$d['sign']],
+                    'link' => '/documents/' . (int) $d['id'] . '#signatures', 'action' => 'Open', 'count' => 1];
+            }
+        } catch (\Throwable) {
+            // before the 2.58.0 migration has run
         }
         return $out;
     }

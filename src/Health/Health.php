@@ -382,10 +382,10 @@ final class Health
         $lines = [];
         $fws = [];
         foreach ($ctx['compliance'][$cid] ?? [] as $fid => $s) {
-            if ($s['assessed'] > 0) {
+            if ($s['counts']) { // 2.56.0
                 $fws[$fid] = $s;
             } else {
-                $lines[] = [($ctx['frameworks'][$fid] ?? 'Framework') . ': not assessed yet (not counted)', 'warn'];
+                $lines[] = [($ctx['frameworks'][$fid] ?? 'Framework') . ($s['assessed'] > 0 ? ': nothing applies (not counted)' : ': not assessed yet (not counted)'), 'warn'];
             }
         }
         foreach ($fws as $fid => $s) {
@@ -394,7 +394,7 @@ final class Health
                 $lines[] = [($ctx['frameworks'][$fid] ?? 'Framework') . ': ' . $s['score'] . '%' . ($what ? ' (' . implode(', ', $what) . ')' : ''), $s['score'] >= 80 ? 'warn' : 'bad'];
             }
         }
-        $p['compliance'] = [$fws ? (int) round(array_sum(array_column($fws, 'score')) / count($fws)) : null, $lines];
+        $p['compliance'] = [Compliance::average($fws), $lines];
 
         // Service levels: SLA targets met in the last 90 days
         $sla = $ctx['sla'][$cid] ?? null;

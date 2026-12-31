@@ -61,7 +61,7 @@ $tabs = ['active' => 'In planning', 'removed' => 'Removed from planning', 'archi
           $s = $stats[$c['id']] ?? ['total' => 0, 'bad' => 0, 'warn' => 0, 'cost12' => 0];
           $cad = $cadence[$c['id']] ?? null;
           $sc = $scores[$c['id']] ?? [];
-          $avg = $sc ? (int) round(array_sum(array_column($sc, 'score')) / count($sc)) : null;
+          $avg = \Align\Compliance\Compliance::average($sc);
           ?>
         <tr class="<?= $c['planning_excluded'] ? 'text-muted' : '' ?>">
           <?php if ($canEdit): ?><td><input type="checkbox" name="ids[]" value="<?= (int) $c['id'] ?>" class="row-check" aria-label="Select <?= e($c['name']) ?>"></td><?php endif; ?>

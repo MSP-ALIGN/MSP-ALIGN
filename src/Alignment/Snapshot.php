@@ -50,7 +50,7 @@ final class Snapshot
             'os_eos_ids' => $ids('os_eos'),
             'warranty_expired_ids' => $ids('warranty_expired'),
             'projects' => array_column(DB::all('SELECT id, status FROM roadmap_items WHERE client_id = ?', [$clientId]), 'status', 'id'),
-            'compliance' => array_map(fn($s) => $s['score'], \Align\Compliance\Compliance::allScores()[$clientId] ?? []),
+            'compliance' => array_map(fn($s) => $s['counts'] ? $s['score'] : null, \Align\Compliance\Compliance::allScores()[$clientId] ?? []),
             'alignment' => $al ? ['review_id' => (int) $al['id'], 'score' => $al['score'] !== null ? (int) $al['score'] : null, 'misaligned' => (int) $al['misaligned']] : null,
             'licenses' => ['count' => $lic['count'], 'annual' => round((float) $lic['annual'], 2), 'seats' => $lic['seats']],
             'backup' => $bk ? array_intersect_key($bk['stats'], array_flip(['protected', 'unprotected', 'failed', 'rate'])) : null,

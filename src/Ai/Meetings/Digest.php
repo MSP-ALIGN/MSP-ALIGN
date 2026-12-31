@@ -35,9 +35,10 @@ final class Digest
 
     /**
      * The digest for $client (a loaded clients row) as plain text, one fact per line, under short headings.
-     * $costs false leaves out money (not used by Align now; kept for a future portal-safe version).
+     * 2.56.0 $costs false leaves out money and $scores false the health, compliance and alignment scores: for an agenda,
+     * which the client reads.
      */
-    public static function build(array $client, bool $costs = true): string
+    public static function build(array $client, bool $costs = true, bool $scores = true): string
     {
         $id = (int) $client['id'];
         $out = ['Client: ' . self::l($client['name']) . (!empty($client['industry']) ? ' (industry: ' . self::l($client['industry']) . ')' : ''),
@@ -55,12 +56,18 @@ final class Digest
             'Roadmap (open items)' => fn() => self::roadmap($id, $costs),
             'Budget' => fn() => $costs ? self::budget($id) : [],
         ];
+        if (!$scores) {
+            unset($parts['Health score'], $parts['Compliance'], $parts['Alignment with the IT provider\'s standards']);
+        }
         foreach ($parts as $title => $fn) {
             try {
                 $lines = $fn();
             } catch (\Throwable $e) {
                 error_log('[msp-align] AI digest (' . $title . '): ' . $e->getMessage());
                 $lines = [];
+            }
+            if (!$scores) {
+                $lines = array_filter($lines, fn($l) => !preg_match('/\bscore\b|^(alignment|compliance|health)\b.*%/i', (string) $l));
             }
             if ($lines) {
                 $out[] = '';
@@ -259,7 +266,7 @@ final class Digest
         $c = ReportData::compliance($id);
         $out = [];
         foreach ($c['frameworks'] as $f) {
-            $out[] = self::l($f['name'], 100) . ': ' . (int) $f['score']['score'] . '% (' . (int) $f['score']['not_met'] . ' not met, ' . (int) $f['score']['partial'] . ' partial, '
+            $out[] = self::l($f['name'], 100) . ': ' . $f['score']['label'] . ' (' . (int) $f['score']['not_met'] . ' not met, ' . (int) $f['score']['partial'] . ' partial, '
                 . (int) $f['score']['not_assessed'] . ' not assessed)';
         }
         return $out;

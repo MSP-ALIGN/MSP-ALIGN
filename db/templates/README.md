@@ -14,11 +14,13 @@ Rules for the HTML
 - Only these tags (anything else is stripped by the editor's sanitizer): p, br, h1, h2, h3, h4,
   strong, em, u, ul, ol, li, blockquote, hr, a. **No tables, images, styles or classes.**
 - Start with `<h1>Title</h1>` then a line like
-  `<p><strong>{{client_name}}</strong> · Effective {{today}} · Maintained with {{company_name}}</p>`.
+  `<p><strong>{{client_name}}</strong> · Effective {{effective_date}} · Maintained with {{company_name}}</p>`.
 - Placeholders filled in when a document is created for a client:
   {{client_name}}, {{client_address}}, {{client_contact}}, {{client_contact_email}}, {{client_phone}},
   {{client_website}}, {{vcio_name}}, {{company_name}}, {{company_phone}}, {{company_emergency_phone}},
   {{company_email}}, {{company_website}}, {{today}}, {{year}}.
+- (2.58.0) {{effective_date}} and {{version}} are filled in each time the document is published (src/Docs/Stamp.php);
+  {{today}} is the day the draft was made, for things like an assessment date.
   {{company_emergency_phone}} is the MSP's 24/7 security line (Settings → General); when it's blank it
   falls back to {{company_phone}}. Use it wherever someone must reach the MSP about an incident.
 - (2.41.0) Answers shared by many documents are named form fields: `{{field:key}}`, with the keys listed in

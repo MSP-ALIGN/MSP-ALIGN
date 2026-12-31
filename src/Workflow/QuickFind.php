@@ -106,6 +106,7 @@ final class QuickFind
             if ($tech) {
                 $out[] = self::item('Add project', $client['name'], 'fa-plus', "$c/roadmap?add=1", ['words' => 'new roadmap']);
                 $out[] = self::item('Add action item', $client['name'], 'fa-plus', '/todo?add=1&client=' . (int) $client['id'], ['words' => 'new task todo to do']);
+                $out[] = self::item('Add document', $client['name'], 'fa-plus', '/documents/add?client=' . (int) $client['id'], ['words' => 'new policy upload file template']);
                 $out[] = self::item('Add device', $client['name'], 'fa-plus', "$c/devices?add=1", ['words' => 'new asset']);
             }
             $out[] = self::item('Business review pack (QBR)', $client['name'], 'fa-book-open', "$c/report/qbr", ['blank' => true, 'words' => 'report print']);
@@ -114,6 +115,9 @@ final class QuickFind
             $out[] = self::item('Schedule meeting', null, 'fa-handshake', null, ['modal' => '#modal-meeting', 'words' => 'new book review qbr']);
             if (!$client) {
                 $out[] = self::item('Add action item', null, 'fa-plus', '/todo?add=1', ['words' => 'new task todo to do']);
+            }
+            if (!$client) {
+                $out[] = self::item('Add document', null, 'fa-plus', '/documents/add', ['words' => 'new policy upload file template']);
             }
             $out[] = self::item('New client', null, 'fa-user-plus', '/clients?add=1', ['words' => 'add']);
         }
@@ -183,7 +187,7 @@ final class QuickFind
     }
 
     /**
-     * Devices, contacts and licenses of clients in planning, a few of each, by the fields the Search page uses. Contacts
+     * Documents (2.58.0, by title), devices, contacts and licenses of clients in planning, a few of each, by the fields the Search page uses. Contacts
      * first: noting that they were seen writes to the session, which is closed after.
      */
     private static function records(string $q): array
@@ -206,7 +210,10 @@ final class QuickFind
                 ORDER BY name LIMIT ' . self::EACH, array_fill(0, 7, $like)));
         $licenses = DB::all('SELECT l.name, l.client_id, c.name AS client_name FROM licenses l JOIN clients c ON c.id = l.client_id
             WHERE l.retired_at IS NULL AND c.is_archived = 0 AND c.planning_excluded = 0 AND (l.name LIKE ? OR l.vendor LIKE ?) ORDER BY l.name, c.name LIMIT ' . self::EACH, [$like, $like]);
+        $docs = DB::all("SELECT d.id, d.title, d.status, c.name AS client_name FROM documents d LEFT JOIN clients c ON c.id = d.client_id
+            WHERE d.status <> 'archived' AND (d.client_id IS NULL OR (c.is_archived = 0 AND c.planning_excluded = 0)) AND d.title LIKE ? ORDER BY d.updated_at DESC LIMIT " . self::EACH, [$like]); // 2.58.0
         return [
+            ['label' => 'Documents', 'items' => array_map(fn($d) => self::item($d['title'], implode(' · ', array_filter([$d['client_name'] ?? 'Internal', $d['status'] === 'draft' ? 'Draft' : null])), 'fa-file-lines', '/documents/' . (int) $d['id']), $docs)],
             ['label' => 'Devices', 'items' => $devices],
             ['label' => 'Contacts', 'items' => array_map(fn($k) => self::item($k['name'], implode(' · ', array_filter([$k['client_name'], $k['title']])), 'fa-address-book', '/clients/' . (int) $k['client_id'] . '/contacts'), $contacts)],
             ['label' => 'Licenses', 'items' => array_map(fn($l) => self::item($l['name'], $l['client_name'], 'fa-key', '/clients/' . (int) $l['client_id'] . '/licenses'), $licenses)],

@@ -74,6 +74,19 @@ IDs. Keep that kind of information out of notes, meeting notes and documents.
   hard stop for everyone (tokens are reserved before each request goes out), with emails to admins at 80% and when
   it stops. Answers are treated as untrusted text. A self-hosted Ollama may use plain http:// only to an address
   on a private network (checked when saved and again on the address connected to); a public address needs https.
+- Yearly compliance reviews (2.60.0): a finished review is a copy with a SHA-256 fingerprint; the app has no way to change it, and says so when the
+  database was changed behind its back (somebody who can write to the database could also change the fingerprint: the audit package's
+  "Read me" has it too). The portal gets only statuses and the score of reviews staff shared.
+- Audit packages (2.60.0, techs and admins): a ZIP with a random name outside the web folder, made as the person who asked, served only through a
+  page that checks the role and the client, audited per download, and deleted after 7 days. Documents are read with the client's id, file
+  names in the ZIP are cleaned, CSV cells can't run as formulas, links are listed and never fetched, and internal notes are left out unless
+  ticked. It holds the client's proof files: send it to the auditor over something you trust.
+- AI work in the background (2.59.0): started only by a tech or admin, after the same checks as before, and done as that person
+  by a worker process (`align ai:run`, as the web user); if their account was disabled or is no longer a tech or admin by
+  then, it's refused. A job holds ids and choices, never a document's text, and every id is looked up again with the
+  client's when it runs. Finished jobs are deleted after 30 days. Techs and admins see everyone's jobs.
+- What a model answers is still untrusted when it follows a format: every field is checked as before. A request that broke off
+  after it was sent counts toward the monthly limit, because the provider may have charged for it.
 - AI document reading (2.29.0, techs and admins): uploads are at most 5 files of 10 MB, checked by their content,
   kept under random names only until the review is applied or discarded (14 days at most). Word and Excel files are
   read with ZIP-bomb and XML-entity limits, emails with depth and attachment limits. The documents are sent to the AI
@@ -86,11 +99,25 @@ IDs. Keep that kind of information out of notes, meeting notes and documents.
   review is applied or discarded (14 days at most). Documents go to the AI provider between random-boundary markers
   with the never-follow-instructions rule; so do the facts AI read in them when they are compared with the controls.
   AI's answers are taken only as fixed fields (statuses from a fixed list, cited facts that exist, sizes cut), an
-  answer that cites nothing is dropped, and nothing changes until a person ticks it. Only the rows Align offers can be
+  answer that cites nothing is dropped, and nothing changes until a person ticks it. (2.56.0) Words AI quotes are looked
+  up in the document's text; ones that aren't there are never shown or saved as a quote, and a written policy alone never
+  marks a technical control Met. Only the rows Align offers can be
   applied, with the checklist's own rules, and every change is audited, marked "from AI review". An answer the
   provider cut off at its length limit is refused, never half-used. The facts AI read are cleared when a review is
   discarded, and 90 days after it was applied (what was applied stays in the checklist).
-- AI drafting (2.30.0, techs and admins): a template is filled, or a client document updated, with one AI request.
+- Starting and publishing documents (2.58.0): only techs and admins can add a document, publish it, choose which document
+  counts as a required one, or say that one needs no signature; the document must belong to the client in the address. A
+  new document is never shared in the client portal until somebody says so. Replacing a version that is out for signature
+  goes only to the same people, never by email to somebody who was given their link in person, and stops when one of them
+  is no longer a contact.
+- The compliance checklist (2.57.0) saves each control by itself: every request checks the role (viewers read only), that
+  the framework is assigned to the client and that the control is in it. A control's history (who, when, before and
+  after) and its notes, evidence text and links are for staff; the client portal and its report name only published
+  documents shared there. Files dropped on a control go through the same checks as any uploaded document and start
+  unshared; links must be http or https and open without a referrer.
+- AI drafting (2.30.0, techs and admins): a template is filled, or a client document updated, with one AI request. It carries
+  the client's name, address, phone, website and main contact, and all its client answers (roles with contact details,
+  lawyer, insurer and policy number, bank fraud line, tools).
   The source document must be the client's own and the review the client's own (both looked up with the client's id
   from the URL). The source document and the review's facts go to the AI provider between random-boundary markers
   with the never-follow-instructions rule. AI's answer is stored only after the same HTML allowlist as the editor (no

@@ -76,6 +76,7 @@ foreach ($groups as $rows) {
         <?php endif; ?>
       <?php endif; ?>
     </div>
+    <?php if ($aiUsable): ?><div class="px-3"><?= \Align\View::fetch('ai_jobs/_sent', ['kind' => 'writeup']) ?></div><?php endif; ?>
     <div class="card-body">
       <?php if ($writeup): ?>
         <div class="ai-summary"><?= \Align\Ai\Meetings\Summary::html((string) $writeup['body']) ?></div>

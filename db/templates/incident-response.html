@@ -1,5 +1,5 @@
 <h1>Incident Response Plan</h1>
-<p><strong>{{client_name}}</strong> · Effective {{today}} · Maintained with {{company_name}}</p>
+<p><strong>{{client_name}}</strong> · Effective {{effective_date}} · Maintained with {{company_name}}</p>
 <p><em>Keep a printed copy of this plan, and a copy somewhere you can reach if company systems are down. Replace every [bracketed] item before relying on it.</em></p>
 
 <h2>1. Purpose</h2>
@@ -89,6 +89,7 @@
 <li>☐ <strong>Vendors:</strong> involve the vendors whose systems or services are affected ([e.g. line-of-business software vendor, cloud provider, payment processor]) and use their incident contacts and contract terms.</li>
 <li>☐ <strong>Contain:</strong> isolate affected devices through endpoint protection, disable or block affected accounts, revoke active sessions and block malicious senders, domains and IP addresses.</li>
 <li>☐ <strong>Notify the insurer:</strong> with the Service Manager's approval, contact the cyber insurance carrier before engaging outside vendors or rebuilding systems, if the policy requires it.</li>
+<li>☐ <strong>Ransom:</strong> nobody contacts the attacker or pays without the agreement of the Service Manager, legal counsel and the insurer. Counsel checks the sanctions (OFAC) rules first.</li>
 <li>☐ <strong>Required reports:</strong> with the Service Manager, make any report a parent organization, funder or contract requires (section 5) within its deadline, even before the investigation is finished. Record when and to whom it was made.</li>
 <li>☐ <strong>Accounts:</strong> reset passwords for affected accounts (and privileged accounts if there is any sign of wider access), verify each account's MFA methods and remove any the user didn't add, and check mailbox rules, forwarding and app consents.</li>
 <li>☐ <strong>Devices:</strong> clean or reimage affected devices; reimage when in doubt.</li>
@@ -124,7 +125,7 @@
 <li><strong>Determine what was accessed:</strong> {{company_name}} establishes which systems, accounts, files and records were reached, for how long, and whether data left the environment.</li>
 <li><strong>Scope:</strong> identify whose information was involved (customers, patients, employees) and in which states or countries they live, since notification laws depend on residence.</li>
 <li><strong>The client's part:</strong> the Service Manager provides business context, confirms who owns the affected data and what it contains, and approves notifications.</li>
-<li><strong>Notifications:</strong> {{company_name}} guides {{client_name}} through the process; {{client_name}}, with legal counsel, decides on notices to affected individuals, regulators (for example HHS under HIPAA, or the FTC within 30 days for 500 or more consumers under the Safeguards Rule), state attorneys general, the acquiring bank or payment processor for card data, and the DoD within 72 hours for CUI (through DIBNet, under DFARS 252.204-7012, keeping images of affected systems for at least 90 days), within the required timeframes. Examples of deadlines: HIPAA requires notice to individuals without unreasonable delay and within 60 days of discovery; some state laws are shorter (California, for example, requires notice to residents within 30 calendar days of discovery). Healthcare incidents also follow the HIPAA Breach Notification Procedure.</li>
+<li><strong>Notifications:</strong> {{company_name}} guides {{client_name}} through the process; {{client_name}}, with legal counsel, decides on notices to affected individuals, regulators (for example HHS under HIPAA, or the FTC within 30 days for 500 or more consumers under the Safeguards Rule), state attorneys general, the acquiring bank or payment processor for card data, and the DoD within 72 hours for CUI (through the portal named at dc3.mil, under DFARS 252.204-7012, keeping images of affected systems for at least 90 days), within the required timeframes. Examples of deadlines: HIPAA requires notice to individuals without unreasonable delay and within 60 days of discovery; some state laws are shorter (California, for example, requires notice to residents within 30 calendar days of discovery, and some other states also use 30 days; confirm each one with counsel). Healthcare incidents also follow the HIPAA Breach Notification Procedure.</li>
 <li><strong>Vendors that hold {{client_name}}'s data:</strong> are required by contract to report incidents involving it within [24 / 48 / 72] hours, and their reports are handled under this plan.</li>
 <li><strong>Record of disclosures:</strong> every unauthorized disclosure of personal information is recorded in the incident log, whether or not notification turns out to be required.</li>
 </ul>

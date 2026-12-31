@@ -92,7 +92,7 @@ $devLink = fn(array $r) => $staff ? '<a href="/devices/' . (int) $r['id'] . '">'
         <table class="table table-sm mb-0">
           <thead><tr><th>Finished</th><th class="text-nowrap">Date</th><?php if ($costs): ?><th class="text-end">Cost</th><?php endif; ?></tr></thead>
           <tbody><?php foreach ($p['done'] as $r): ?>
-            <tr><td><?= e($r['title']) ?></td><td class="text-nowrap"><?= $r['date'] ? e(fmt_date($r['date'])) : '' ?></td><?php if ($costs): ?><td class="text-end"><?= $r['cost'] ? e(money($r['cost'])) : '—' ?></td><?php endif; ?></tr>
+            <tr><td><?= e($r['title']) ?></td><td class="text-nowrap"><?= $r['date'] ? e(fmt_date($r['date'])) : '' ?></td><?php if ($costs): ?><td class="text-end"><?= (float) $r['cost'] ? e(money($r['cost'])) : '—' ?></td><?php endif; ?></tr>
           <?php endforeach; ?></tbody>
           <?php if ($costs && $sp && $sp['done_cost']): ?><tfoot><tr><th colspan="2">Total</th><th class="text-end"><?= e(money($sp['done_cost'])) ?><?= $sp['done_monthly'] ? '<div class="small text-muted fw-normal">+' . e(money($sp['done_monthly'])) . '/mo</div>' : '' ?></th></tr></tfoot><?php endif; ?>
         </table>

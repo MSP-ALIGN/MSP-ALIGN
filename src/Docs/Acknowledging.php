@@ -702,12 +702,15 @@ final class Acknowledging
             return null;
         }
         $doc = DB::transaction(function () use ($r, $controlId, $text, $replaceDoc) {
+            \Align\Compliance\Answers::lock((int) $r['client_id']);
             $old = DB::one('SELECT evidence, document_id FROM client_control_status WHERE client_id = ? AND control_id = ? FOR UPDATE', [$r['client_id'], $controlId]);
             $was = $old['document_id'] ?? null;
             $doc = $was === null ? 'linked' : ((int) $was === (int) $r['document_id'] ? 'linked' : ($replaceDoc ? 'replaced' : 'kept'));
-            DB::run('INSERT INTO client_control_status (client_id, control_id, evidence, document_id, updated_by) VALUES (?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE evidence = VALUES(evidence), document_id = VALUES(document_id), updated_by = VALUES(updated_by)',
-                [$r['client_id'], $controlId, self::mergeEvidence($old['evidence'] ?? null, $text, self::ref($r)), $doc === 'kept' ? $was : $r['document_id'], Auth::id()]);
+            // 2.57.0 the document becomes one of the control's proofs either way; the first one stays unless staff ticked replacing it
+            \Align\Compliance\Answers::write((int) $r['client_id'], $controlId, ['evidence' => self::mergeEvidence($old['evidence'] ?? null, $text, self::ref($r)), 'document_id' => $doc === 'kept' ? $was : $r['document_id']], 'ack');
+            if ($doc === 'kept') {
+                \Align\Compliance\Proofs::add((int) $r['client_id'], $controlId, (int) $r['document_id'], source: 'ack');
+            }
             DB::run('UPDATE doc_sign_requests SET control_id = ?, evidence_at = NOW() WHERE id = ?', [$controlId, $r['id']]);
             return $doc;
         });

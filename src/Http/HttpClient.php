@@ -7,7 +7,7 @@ use Align\Config;
 
 /**
  * Minimal curl wrapper for calls to outside services (ITFlow, NinjaOne, Veeam, Dell, Lenovo, Microsoft, Google),
- * with JSON decoding and retries on 429 / 5xx.
+ * with JSON decoding and retries on 429 / 5xx. 2.59.0 stream() reads a long answer as it's written (AI providers).
  *
  * Security assumptions: URLs are built by code from admin-entered settings (base URLs, keys), never from a request.
  * The admin chooses the server, but must not be able to reach this server itself or the cloud it runs in, so every
@@ -74,57 +74,8 @@ final class HttpClient
     public function request(string $method, string $url, array $headers = [], string|array|null $body = null, bool $retrySafe = false): array
     {
         $method = strtoupper($method);
-        $insecure = (bool) Config::get('allow_insecure_integrations', false);
-        $local = self::loopbackOk();
-        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
-        $checkConnected = defined('CURLOPT_PREREQFUNCTION') && !self::viaProxy($scheme, strtolower(trim((string) parse_url($url, PHP_URL_HOST), '[]')));
-        $privateOnly = $this->privateHttp && $scheme === 'http' && !$insecure; // 2.29.0 plain http: private addresses only
-        $host = self::check($url, !$checkConnected || $privateOnly, $this->privateHttp);
-
-        $hdrs = [];
-        foreach ($headers as $k => $v) {
-            $k = (string) $k;
-            $v = (string) $v;
-            if (!preg_match('/^[A-Za-z0-9!#$%&\'*+.^_`|~-]+$/', $k) || preg_match('/[\r\n\0]/', $v)) {
-                throw new HttpException("A header for $host has a line break or an invalid name, so nothing was sent. Check the saved keys.");
-            }
-            $hdrs[] = "$k: $v";
-        }
-        // Built once, outside the retry loop: a retried form POST still says what it carries
-        if (is_array($body)) {
-            $body = http_build_query($body);
-            $hdrs[] = 'Content-Type: application/x-www-form-urlencoded';
-        }
-
         $blocked = null;
-        $opts = [
-            CURLOPT_URL => $url,
-            CURLOPT_CUSTOMREQUEST => $method,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER => $hdrs,
-            CURLOPT_TIMEOUT => $this->timeout,
-            CURLOPT_CONNECTTIMEOUT => 15,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_USERAGENT => 'MSP-ALIGN/' . APP_VERSION,
-            CURLOPT_PROTOCOLS => $insecure || $privateOnly ? CURLPROTO_HTTPS | CURLPROTO_HTTP : CURLPROTO_HTTPS,
-            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_SSLVERSION => CURL_SSLVERSION_TLSv1_2,
-            CURLOPT_MAXFILESIZE_LARGE => self::MAX_BYTES,
-            CURLOPT_NOPROGRESS => false,
-            CURLOPT_XFERINFOFUNCTION => fn($c, $downTotal, $down) => $down > self::MAX_BYTES ? 1 : 0, // no Content-Length: stop anyway
-        ];
-        if ($checkConnected) {
-            // Runs after connecting, before anything is sent: judges the address really connected to
-            $opts[CURLOPT_PREREQFUNCTION] = function ($c, string $ip) use (&$blocked, $local, $privateOnly): int {
-                $blocked = self::refusedIp($ip, $local) ?? ($privateOnly && !self::privateIp($ip) ? 'a public address, and plain http:// is only used on a private network' : null);
-                return $blocked === null ? CURL_PREREQFUNC_OK : CURL_PREREQFUNC_ABORT;
-            };
-        }
-        if ($body !== null) {
-            $opts[CURLOPT_POSTFIELDS] = $body;
-        }
+        [$opts, $host] = $this->prepare($method, $url, $headers, $body, $blocked);
 
         $attempt = 0;
         while (true) {
@@ -170,6 +121,120 @@ final class HttpClient
             }
             return ['status' => $status, 'body' => (string) $resp, 'json' => $json];
         }
+    }
+
+    /**
+     * The curl options for one request, with every check of the class comment (2.59.0: split out of request() for stream()).
+     * $blocked is set while the request runs when the address connected to is refused. Returns [options, the host for messages].
+     */
+    private function prepare(string $method, string $url, array $headers, string|array|null $body, ?string &$blocked): array
+    {
+        $insecure = (bool) Config::get('allow_insecure_integrations', false);
+        $local = self::loopbackOk();
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        $checkConnected = defined('CURLOPT_PREREQFUNCTION') && !self::viaProxy($scheme, strtolower(trim((string) parse_url($url, PHP_URL_HOST), '[]')));
+        $privateOnly = $this->privateHttp && $scheme === 'http' && !$insecure; // 2.29.0 plain http: private addresses only
+        $host = self::check($url, !$checkConnected || $privateOnly, $this->privateHttp);
+
+        $hdrs = [];
+        foreach ($headers as $k => $v) {
+            $k = (string) $k;
+            $v = (string) $v;
+            if (!preg_match('/^[A-Za-z0-9!#$%&\'*+.^_`|~-]+$/', $k) || preg_match('/[\r\n\0]/', $v)) {
+                throw new HttpException("A header for $host has a line break or an invalid name, so nothing was sent. Check the saved keys.");
+            }
+            $hdrs[] = "$k: $v";
+        }
+        // Built once, outside the retry loop: a retried form POST still says what it carries
+        if (is_array($body)) {
+            $body = http_build_query($body);
+            $hdrs[] = 'Content-Type: application/x-www-form-urlencoded';
+        }
+
+        $opts = [
+            CURLOPT_URL => $url,
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => $hdrs,
+            CURLOPT_TIMEOUT => $this->timeout,
+            CURLOPT_CONNECTTIMEOUT => 15,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_USERAGENT => 'MSP-ALIGN/' . APP_VERSION,
+            CURLOPT_PROTOCOLS => $insecure || $privateOnly ? CURLPROTO_HTTPS | CURLPROTO_HTTP : CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_SSLVERSION => CURL_SSLVERSION_TLSv1_2,
+            CURLOPT_MAXFILESIZE_LARGE => self::MAX_BYTES,
+            CURLOPT_NOPROGRESS => false,
+            CURLOPT_XFERINFOFUNCTION => fn($c, $downTotal, $down) => $down > self::MAX_BYTES ? 1 : 0, // no Content-Length: stop anyway
+        ];
+        if ($checkConnected) {
+            // Runs after connecting, before anything is sent: judges the address really connected to
+            $opts[CURLOPT_PREREQFUNCTION] = function ($c, string $ip) use (&$blocked, $local, $privateOnly): int {
+                $blocked = self::refusedIp($ip, $local) ?? ($privateOnly && !self::privateIp($ip) ? 'a public address, and plain http:// is only used on a private network' : null);
+                return $blocked === null ? CURL_PREREQFUNC_OK : CURL_PREREQFUNC_ABORT;
+            };
+        }
+        if ($body !== null) {
+            $opts[CURLOPT_POSTFIELDS] = $body;
+        }
+        return [$opts, $host];
+    }
+
+    /**
+     * 2.59.0 POSTs $body and hands the answer over as it arrives: $onData gets each piece of a 2xx answer, and stops the request by
+     * returning false. For answers that take minutes to write: there is no limit on the whole request but $total, only on
+     * silence ($idle seconds without a byte either way). Not retried here. Same checks as request().
+     *
+     * @return array{status:int, body:string, retry_after:int, started:bool, error:string, sent:bool, stopped:bool} body: the start of an error's
+     *   answer (untrusted); started: whether any of the answer came; error: why the connection failed ('' when it didn't); sent: whether
+     *   the request may have reached the server
+     */
+    public function stream(string $url, array $headers, string $body, callable $onData, int $idle = 300, int $total = 3600): array
+    {
+        $blocked = null;
+        [$opts, $host] = $this->prepare('POST', $url, $headers, $body, $blocked);
+        $r = ['status' => 0, 'body' => '', 'retry_after' => 0, 'started' => false, 'error' => '', 'sent' => false, 'stopped' => false];
+        unset($opts[CURLOPT_RETURNTRANSFER]);
+        $size = 0;
+        $opts = [CURLOPT_TIMEOUT => $total, CURLOPT_LOW_SPEED_LIMIT => 1, CURLOPT_LOW_SPEED_TIME => $idle,
+            CURLOPT_WRITEFUNCTION => function ($ch, string $data) use (&$r, &$size, $onData): int {
+                $size += strlen($data);
+                $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+                if ($size > self::MAX_BYTES) {
+                    return 0;
+                }
+                if ($status < 200 || $status >= 300) {
+                    $r['body'] = substr($r['body'] . $data, 0, 4000);
+                    return strlen($data);
+                }
+                $r['started'] = true;
+                if ($onData($data) === false) {
+                    $r['stopped'] = true;
+                    return 0;
+                }
+                return strlen($data);
+            }] + $opts;
+        $ch = curl_init();
+        if (!curl_setopt_array($ch, $opts)) {
+            curl_close($ch);
+            throw new HttpException("This server's curl refused a security option, so nothing was sent to $host.");
+        }
+        $ok = curl_exec($ch);
+        $errno = curl_errno($ch);
+        $r['status'] = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $r['retry_after'] = defined('CURLINFO_RETRY_AFTER') ? (int) curl_getinfo($ch, CURLINFO_RETRY_AFTER) : 0;
+        $r['sent'] = $blocked === null && curl_getinfo($ch, CURLINFO_SIZE_UPLOAD) > 0; // some of the request went out: a server that was never reached hasn't
+        $err = curl_error($ch);
+        curl_close($ch);
+        if ($blocked !== null) {
+            throw new HttpException("Align won't connect to $host: it is $blocked.");
+        }
+        if ($ok === false && !$r['stopped']) {
+            $r['error'] = $errno === CURLE_OPERATION_TIMEDOUT ? ($r['sent'] ? 'nothing came for ' . $idle . ' seconds' : 'it didn\'t answer the call') : ($size > self::MAX_BYTES ? 'the answer was too large' : $err);
+        }
+        return $r;
     }
 
     /** GET with Accept: application/json; returns the decoded JSON (untrusted: check its type). Throws like request(). */

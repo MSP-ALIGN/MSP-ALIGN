@@ -86,10 +86,18 @@ $r->post('/clients/{id}/ai-documents', [\Align\Controllers\AiDocumentController:
 $r->get('/clients/{id}/ai-documents/{doc}', [\Align\Controllers\AiDocumentController::class, 'show']);
 $r->post('/clients/{id}/ai-documents/{doc}', [\Align\Controllers\AiDocumentController::class, 'update']);
 // 2.30.0 AI compliance review: the client's documents checked against its frameworks (the step URL is called by the review page)
+$J = \Align\Controllers\AiJobController::class; // 2.59.0 AI work in the background
+$r->get('/ai/jobs', [$J, 'index']);
+$r->get('/ai/jobs/summary', [$J, 'summary']);
+$r->get('/ai/jobs/{id}', [$J, 'show']);
+$r->post('/ai/jobs/{id}', [$J, 'update']);
+$r->get('/ai/jobs/{id}/status', [$J, 'status']);
 $r->get('/clients/{id}/ai-reviews', [\Align\Controllers\AiReviewController::class, 'index']);
 $r->post('/clients/{id}/ai-reviews', [\Align\Controllers\AiReviewController::class, 'start']);
 $r->get('/clients/{id}/ai-reviews/{rid}', [\Align\Controllers\AiReviewController::class, 'show']);
 $r->post('/clients/{id}/ai-reviews/{rid}', [\Align\Controllers\AiReviewController::class, 'update']);
+$r->post('/clients/{id}/ai-reviews/{rid}/fix', [\Align\Controllers\AiReviewController::class, 'fix']); // 2.59.0
+$r->post('/clients/{id}/ai-reviews/recheck', [\Align\Controllers\AiReviewController::class, 'recheck']);
 $r->post('/clients/{id}/ai-reviews/{rid}/step', [\Align\Controllers\AiReviewController::class, 'step']);
 // 2.30.0 AI drafting: a template drafted from a review's facts; a client document updated (always as a new draft)
 $r->post('/clients/{id}/ai-reviews/{rid}/draft', [\Align\Controllers\AiDraftController::class, 'fromReview']);
@@ -185,6 +193,25 @@ $r->get('/clients/{id}/compliance/{fw}', [ComplianceController::class, 'checklis
 $r->post('/clients/{id}/compliance/{fw}', [ComplianceController::class, 'save']);
 $r->post('/clients/{id}/compliance/{fw}/remove', [ComplianceController::class, 'unassign']);
 $r->get('/clients/{id}/compliance/{fw}/export', [ComplianceController::class, 'export']);
+// 2.57.0 each control saves by itself (public/assets/checklist.js)
+$CK = \Align\Controllers\ChecklistController::class;
+$r->get('/clients/{id}/compliance/{fw}/controls/token', [$CK, 'token']);
+$r->post('/clients/{id}/compliance/{fw}/controls/bulk', [$CK, 'bulk']);
+$r->post('/clients/{id}/compliance/{fw}/controls/undo', [$CK, 'undo']);
+$r->post('/clients/{id}/compliance/{fw}/controls/project', [$CK, 'project']);
+$r->post('/clients/{id}/compliance/{fw}/projects/{pid}/settle', [$CK, 'settle']);
+$r->get('/clients/{id}/compliance/{fw}/controls/{control}', [$CK, 'detail']);
+$r->post('/clients/{id}/compliance/{fw}/controls/{control}', [$CK, 'save']);
+$r->post('/clients/{id}/compliance/{fw}/controls/{control}/proof', [$CK, 'proof']);
+$r->post('/clients/{id}/compliance/{fw}/controls/{control}/proof/{pid}/remove', [$CK, 'proofRemove']);
+$RV = \Align\Controllers\ComplianceReviewController::class; // 2.60.0 yearly reviews and audit packages
+$r->get('/clients/{id}/compliance/{fw}/reviews', [$RV, 'index']);
+$r->post('/clients/{id}/compliance/{fw}/reviews', [$RV, 'update']);
+$r->get('/clients/{id}/compliance/{fw}/package', [$RV, 'package']);
+$r->post('/clients/{id}/compliance/{fw}/package', [$RV, 'make']);
+$r->get('/clients/{id}/compliance-reviews/{rid}', [$RV, 'show']);
+$r->post('/clients/{id}/compliance-reviews/{rid}', [$RV, 'share']);
+$r->get('/clients/{id}/compliance-packages/{pid}', [$RV, 'download']);
 $r->get('/clients/{id}/compliance/{fw}/setup', [\Align\Controllers\ComplianceSetupController::class, 'show']); // 2.40.0 guided setup
 $r->post('/clients/{id}/compliance/{fw}/setup/{action:str}', [\Align\Controllers\ComplianceSetupController::class, 'action']);
 $r->post('/clients/{id}/compliance-tasks/{tid}/done', [\Align\Controllers\ComplianceSetupController::class, 'taskDone']); // 2.40.0 recurring tasks
@@ -261,6 +288,10 @@ $r->post('/documents/templates', [DocumentController::class, 'templateCreate']);
 $r->get('/documents/templates/{id}', [DocumentController::class, 'templateShow']);
 $r->post('/documents/templates/{id}', [DocumentController::class, 'templateSave']);
 $r->post('/documents/templates/{id}/corrections/{cid}', [\Align\Controllers\CorrectionController::class, 'template']); // 2.38.3
+$r->get('/documents/add', [\Align\Controllers\DocumentAddController::class, 'show']); // 2.58.0 the one way to start a document
+$r->get('/documents/status', [DocumentController::class, 'status']);
+$r->post('/documents/{id}/no-sign', [\Align\Controllers\DocumentAddController::class, 'noSign']);
+$r->post('/clients/{id}/required-documents', [\Align\Controllers\DocumentAddController::class, 'standIn']);
 $r->get('/documents/{id}', [DocumentController::class, 'show']);
 $r->post('/documents/{id}/save', [DocumentController::class, 'save']);
 $r->post('/documents/{id}/publish', [\Align\Controllers\DocumentPublishController::class, 'publish']); // 2.47.0
@@ -284,6 +315,7 @@ $r->post('/documents/{id}/signatures/{rid}/remind', [$DS, 'remind']);
 $r->post('/documents/{id}/signatures/{rid}/cancel', [$DS, 'cancel']);
 $r->post('/documents/{id}/signatures/{rid}/countersign', [$DS, 'countersign']);
 $r->post('/documents/{id}/signatures/{rid}/again', [$DS, 'again']);
+$r->post('/documents/{id}/signatures/{rid}/block-ok', [$DS, 'blockOk']); // 2.56.0
 $r->post('/documents/{id}/signatures/{rid}/signers/{sid}/link', [$DS, 'linkFor']); // (2.34.0) a link for one signer, not emailed
 $r->get('/documents/{id}/signatures/{rid}/pdf', [$DS, 'pdf']);
 // 2.34.0 ask staff to acknowledge a client document (techs and admins; the record and the PDF for any staff role)
@@ -299,6 +331,7 @@ $r->post('/documents/{id}/acknowledgments/{rid}/evidence', [$DA, 'evidence']);
 $r->get('/documents/{id}/acknowledgments/{rid}/record', [$DA, 'record']);
 $r->post('/documents/{id}/acknowledgments/{rid}/record', [$DA, 'recordSave']);
 $r->get('/documents/{id}/acknowledgments/{rid}/pdf', [$DA, 'pdf']);
+$r->get('/documents/{id}/compare', [DocumentController::class, 'compare']); // 2.59.0
 $r->get('/documents/{id}/versions/{vid}', [DocumentController::class, 'version']);
 $r->post('/documents/{id}/versions/{vid}/restore', [DocumentController::class, 'restore']);
 $r->get('/clients/{id}/documents', [DocumentController::class, 'clientIndex']);
@@ -424,6 +457,7 @@ $r->post('/clients/{id}/m365/own', [$M, 'saveOwn']);
 $r->post('/clients/{id}/m365/dupes', [$M, 'dupes']);
 $r->get('/m365/consent', [$M, 'consent']); // public: Microsoft sends the client's admin back here
 $r->get('/integrations/{key:str}', [$I, 'show']);
+$r->post('/integrations/ai/models', [$I, 'aiModels']); // 2.59.0
 $r->post('/integrations/{key:str}', [$I, 'save']);
 $r->post('/integrations/{key:str}/test', [$I, 'test']);
 // The OAuth redirect URI registered in Entra / Google Cloud stays at /settings/email/callback
@@ -652,6 +686,7 @@ $r->post('/portal/closet/items/{id}', [PortalClosetController::class, 'closetUpd
 $r->get('/portal/devices', [PortalController::class, 'devices']);
 $r->get('/portal/compliance', [PortalController::class, 'compliance']);
 $r->get('/portal/compliance/{id}', [PortalController::class, 'complianceFramework']);
+$r->get('/portal/compliance-reviews/{id}', [PortalController::class, 'complianceReview']); // 2.60.0
 $r->get('/portal/compliance/{id}/report', [PortalController::class, 'complianceReport']); // 2.33.0
 $r->get('/portal/documents', [PortalController::class, 'documents']);
 $r->get('/portal/documents/{id}', [PortalController::class, 'document']);

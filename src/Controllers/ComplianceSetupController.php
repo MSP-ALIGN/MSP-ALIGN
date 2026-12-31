@@ -104,7 +104,13 @@ final class ComplianceSetupController
                 $vars += ['groups' => array_slice($groups, ($page - 1) * Setup::PER_PAGE, Setup::PER_PAGE), 'page' => $page, 'pages' => $pages,
                     'total' => count($groups), 'answered' => count(array_filter($groups, fn($g) => $g['answered'])), // (2.40.3)
                     'contacts' => \Align\Docs\Signing::contacts($id), 'requests' => ClientQuestions::forClient($id, $fw),
-                    'asked' => self::askedTopics($id, $fw)];
+                    'asked' => self::askedTopics($id, $fw), 'held' => self::held($id, $fw)];
+                // 2.56.0 what accepting each waiting answer would replace
+                $checks = Compliance::forClient($id, (new Lifecycle())->devices($id));
+                foreach ($vars['waiting'] as &$w) {
+                    $w['raises'] = isset(ClientQuestions::APPLIES[$w['answer']]) ? Setup::wouldRaise($id, $fw, (string) $w['topic'], ClientQuestions::APPLIES[$w['answer']], $checks) : [];
+                }
+                unset($w);
                 break;
             case 6:
                 $vars['gaps'] = Setup::gaps($id, $fw, (string) $f['name']);
@@ -124,6 +130,13 @@ final class ComplianceSetupController
         $rows = DB::all("SELECT q.topic FROM client_questions q JOIN client_question_requests r ON r.id = q.request_id
             WHERE q.client_id = ? AND q.framework_id = ? AND ((r.status = 'open' AND r.expires_at > NOW()) OR (q.answer IS NOT NULL AND q.review = 'waiting'))", [$id, $fw]);
         return array_fill_keys(array_column($rows, 'topic'), true);
+    }
+
+    /** 2.56.0 The answers waiting for a yes on this client's setup (session): topic key => [a, note, controls]. */
+    private static function held(int $id, int $fw): array
+    {
+        $h = $_SESSION['setup_held'] ?? null;
+        return is_array($h) && $h['client'] === $id && $h['fw'] === $fw ? $h['topics'] : [];
     }
 
     /** The setup's POST actions (tech). Unknown actions go back to the setup. */
@@ -155,13 +168,21 @@ final class ComplianceSetupController
                 // sent back as it was shown, with no note, is left alone, so a save never writes back an answer that
                 // changed elsewhere since the page opened (another tab, the checklist, an accepted client answer)
                 $was = is_array($_POST['was'] ?? null) ? $_POST['was'] : [];
+                $held = [];
+                $checks = null;
                 foreach ($answers as $key => $a) {
                     $note = is_string($notes[$key] ?? null) ? trim($notes[$key]) : '';
                     if (is_string($a) && $note === '' && $a === ($was[$key] ?? null)) {
                         continue;
                     }
                     if (is_string($key) && is_string($a) && $a !== '') {
-                        $changed += Setup::answer($id, $fw, $key, $a, is_string($notes[$key] ?? null) ? $notes[$key] : '');
+                        // 2.56.0 An answer that would turn Not met or Partial into something better waits for a yes, with what
+                        // it would change; the rest of the topic is answered now
+                        $checks ??= Compliance::forClient($id, (new Lifecycle())->devices($id));
+                        if ($raise = Setup::wouldRaise($id, $fw, $key, $a, $checks)) {
+                            $held[$key] = ['a' => $a, 'note' => $note, 'controls' => $raise];
+                        }
+                        $changed += Setup::answer($id, $fw, $key, $a, $note, !$raise);
                     }
                 }
                 Audit::log('compliance.setup', "$label: questions page $page, $changed control(s) answered");
@@ -171,7 +192,23 @@ final class ComplianceSetupController
                 if ($changed) {
                     flash('success', "Saved: $changed " . ($changed === 1 ? 'item' : 'items') . ' answered.');
                 }
+                if ($held) {
+                    $_SESSION['setup_held'] = ['client' => $id, 'fw' => $fw, 'topics' => $held];
+                    redirect(self::url($id, $fw, 5, $page) . '#setup-held');
+                }
                 redirect(post('go') === 'stay' ? self::url($id, $fw, 5, $page) : ($next > $pages ? self::url($id, $fw, 6) : self::url($id, $fw, 5, $next)));
+            case 'replace': // 2.56.0 the held answers staff ticked; the others stay as they are
+                $h = self::held($id, $fw);
+                unset($_SESSION['setup_held']);
+                $n = 0;
+                foreach (is_array($_POST['replace'] ?? null) ? $_POST['replace'] : [] as $key) {
+                    if (is_string($key) && isset($h[$key])) {
+                        $n += Setup::answer($id, $fw, $key, $h[$key]['a'], $h[$key]['note']);
+                    }
+                }
+                Audit::log('compliance.setup', "$label: $n earlier answer(s) replaced after confirming");
+                flash('success', $n ? "Replaced $n earlier " . ($n === 1 ? 'answer' : 'answers') . '.' : 'Kept the earlier answers.');
+                redirect(self::url($id, $fw, 5, max(1, (int) post('page'))));
             case 'ask':
                 $tags = is_array($_POST['topics'] ?? null) ? $_POST['topics'] : [];
                 // (2.40.0 review) Only to one of the client's own contacts with an email address
@@ -192,12 +229,16 @@ final class ComplianceSetupController
                 }
                 redirect(self::url($id, $fw, 5, max(1, (int) post('page'))) . '#client-questions');
             case 'review':
-                $n = ClientQuestions::review($id, (int) post('question_id'), post('accept') === '1');
+                $n = ClientQuestions::review($id, (int) post('question_id'), post('accept') === '1', post('replace') === '1');
                 if ($n === null) {
                     flash('error', 'That answer was already reviewed.');
+                } elseif ($n < 0) {
+                    flash('warning', 'Not saved: these items are now asked one by one, because each asks for more than that question did. Answer them on this page or the checklist from what the client wrote, then press Decline to clear it.');
                 } else {
+                    $cq = DB::one('SELECT topic, answer FROM client_questions WHERE id = ? AND client_id = ?', [(int) post('question_id'), $id]);
+                    $kept = post('accept') === '1' && isset(ClientQuestions::APPLIES[$cq['answer'] ?? '']) ? count(Setup::wouldRaise($id, $fw, (string) $cq['topic'], ClientQuestions::APPLIES[$cq['answer']], [])) : 0;
                     Audit::log('compliance.ask_review', "$label: question #" . (int) post('question_id') . (post('accept') === '1' ? " accepted ($n control(s))" : ' declined'));
-                    flash('success', post('accept') === '1' ? ($n ? "Accepted: $n " . ($n === 1 ? 'item' : 'items') . ' answered.' : 'Accepted.') : 'Declined: the checklist is unchanged.');
+                    flash('success', post('accept') === '1' ? ($n ? "Accepted: $n " . ($n === 1 ? 'item' : 'items') . ' answered.' : 'Accepted.') . ($kept ? ' ' . $kept . ($kept === 1 ? ' answer' : ' answers') . ' already Not met or Partial stayed as ' . ($kept === 1 ? 'it was.' : 'they were.') : '') : 'Declined: the checklist is unchanged.');
                 }
                 redirect(self::url($id, $fw, (int) post('step') ?: 5, max(0, (int) post('page'))) . '#client-questions');
             case 'cancel':
@@ -248,6 +289,7 @@ final class ComplianceSetupController
                 'description' => mb_substr('Close the ' . $f['name'] . ' gap on ' . $gap['topic'][0] . ' (' . $refs . ').', 0, 5000),
                 'target_quarter' => $q, 'priority' => 'medium', 'status' => 'proposed', 'created_by' => Auth::id()]);
             Roadmap::stampStatus($pid);
+            \Align\Compliance\Fixes::link($pid, array_column($gap['bad'], 'id')); // 2.57.0
             $made[] = $gap['title'];
         }
         return $made;

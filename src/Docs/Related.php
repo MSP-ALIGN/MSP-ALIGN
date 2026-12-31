@@ -80,6 +80,7 @@ final class Related
             'retention-disposal' => '164.310(d)(2)(i)-(ii) disposal and media re-use',
             'hipaa-baa-checklist' => '164.308(b), 164.314(a) business associate contracts',
             'hipaa-breach-notification' => '164.400-414 breach notification',
+            'acceptable-use' => '164.308(a)(1)(ii)(C) sanctions; 164.310(b) workstation use', // 2.56.0
         ],
         'cmmc-l1' => [
             'cmmc-l1-affirmation' => 'Yearly self-assessment and affirmation (32 CFR 170.15, 170.22)',
@@ -94,7 +95,8 @@ final class Related
         ],
         'pci-dss-4' => [
             'information-security-policy' => 'Requirement 12.1',
-            'risk-assessment-report' => '12.3.1 targeted risk analyses (one per requirement that asks for it)',
+            'acceptable-use' => '12.2.1 acceptable use of end-user technologies', // 2.56.0
+            'risk-assessment-report' => 'A general risk report; 12.3.1 also needs a targeted risk analysis for each requirement that asks for one',
             'security-awareness-policy' => '12.6',
             'vendor-risk-policy' => '12.8 service providers',
             'retention-disposal' => '3.2.1 data retention and disposal; 9.4.6-9.4.7 media destruction',
@@ -261,7 +263,8 @@ final class Related
      * (the client's document: id, title, status, review_due; null when missing). A document counts when it was made
      * from the template (template_id) or, made by hand, its title is the template's name (2.38.1 review: followed at most
      * by a note in brackets, a year or a version, so "Incident Response Plan – tabletop results" isn't it). An Active one wins
-     * over a Draft; the newest wins among equals. Archived documents don't count.
+     * over a Draft; the newest wins among equals. Archived documents don't count. (2.58.0) First of all, the document somebody picked for it
+     * (client_required_documents; 'stand_in' is true then), whatever it's called.
      */
     public static function status(int $clientId, array $templates): array
     {
@@ -270,10 +273,13 @@ final class Related
         }
         $docs = DB::all("SELECT id, title, status, review_due, template_id, updated_at FROM documents WHERE client_id = ? AND status <> 'archived' ORDER BY status = 'active' DESC, updated_at DESC, id DESC", [$clientId]);
         $today = date('Y-m-d');
+        $stand = array_column(DB::all('SELECT template_id, document_id FROM client_required_documents WHERE client_id = ?', [$clientId]), 'document_id', 'template_id');
+        $byId = array_column($docs, null, 'id');
         foreach ($templates as &$t) {
             $name = mb_strtolower(trim((string) $t['name']));
-            $doc = null;
-            foreach ($docs as $d) {
+            $doc = $byId[$stand[$t['id']] ?? 0] ?? null; // 2.58.0 one that somebody said counts as it
+            $t['stand_in'] = $doc !== null;
+            foreach ($doc ? [] : $docs as $d) {
                 $title = mb_strtolower(trim((string) $d['title']));
                 // made by hand: the template's name as the whole title, or followed only by a note in brackets or a year
                 if ((int) $d['template_id'] === (int) $t['id'] || ($d['template_id'] === null && $name !== ''
@@ -291,6 +297,6 @@ final class Related
     /** The client's newest compliance review whose facts can be used for an AI draft, or 0 (none: drafted from Align's details alone). */
     public static function reviewFor(int $clientId): int
     {
-        return (int) DB::value("SELECT id FROM ai_reviews WHERE client_id = ? AND status <> 'discarded' AND JSON_LENGTH(facts) > 0 ORDER BY id DESC LIMIT 1", [$clientId]);
+        return (int) DB::value("SELECT id FROM ai_reviews WHERE client_id = ? AND status IN ('review','applied') AND JSON_LENGTH(facts) > 0 ORDER BY id DESC LIMIT 1", [$clientId]);
     }
 }

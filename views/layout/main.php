@@ -67,6 +67,7 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
 <?php if (!empty($calendar)): ?><script src="/vendor/fullcalendar/index.global.min.js?v=<?= $v ?>" defer></script><?php endif; ?>
 <?php if (!empty($editor)): ?><link rel="stylesheet" href="/vendor/quill/quill.snow.css?v=<?= $v ?>"><script src="/vendor/quill/quill.js?v=<?= $v ?>" defer></script><script src="/assets/docs.js?v=<?= $v ?>" defer></script><?php endif; ?>
 <script src="/assets/app.js?v=<?= $v ?>" defer></script>
+<?php if (!empty($checklistJs)): // 2.57.0 ?><script src="/assets/checklist.js?v=<?= $v ?>" defer></script><?php endif; ?>
 <?php if (!empty($contractsJs)): ?><script src="/assets/pdfview.js?v=<?= $v ?>" defer></script><script src="/assets/contracts.js?v=<?= $v ?>" defer></script><?php endif; ?>
 <?php if (!empty($pdfJs) && empty($contractsJs)): // 2.20.0 an uploaded PDF document, painted by PDF.js ?><script src="/assets/pdfview.js?v=<?= $v ?>" defer></script><?php endif; ?>
 <?php if ($brandCss = \Align\Branding::css()): ?><style><?= $brandCss ?></style><?php endif; ?>
@@ -98,9 +99,20 @@ $theme = in_array($u['theme'] ?? 'auto', ['light', 'dark'], true) ? $u['theme'] 
             <div class="dropdown-menu dropdown-menu-end">
               <a href="#" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modal-meeting"><i class="fas fa-fw fa-handshake me-2"></i>Schedule meeting</a>
               <a href="/todo?add=1<?= $client ? '&amp;client=' . (int) $client['id'] : '' ?>" class="dropdown-item"><i class="fas fa-fw fa-square-check me-2"></i>Add action item</a>
+              <a href="/documents/add<?= $client ? '?client=' . (int) $client['id'] : '' ?>" class="dropdown-item"><i class="fas fa-fw fa-file-lines me-2"></i>Add document</a>
               <a href="/clients?add=1" class="dropdown-item"><i class="fas fa-fw fa-user-plus me-2"></i>New client</a>
               <?php if ($client): ?><a href="/clients/<?= (int) $client['id'] ?>/devices?add=1" class="dropdown-item"><i class="fas fa-fw fa-desktop me-2"></i>Add device to <?= e($client['name']) ?></a><?php endif; ?>
             </div>
+          </li>
+        <?php endif; ?>
+        <?php $aiSum = null;
+        if ($ready && Auth::can('tech')) { // 2.59.0 what runs in the background for me; app.js follows it. 2.60.0 where AI is off, only once there is something
+          try { $aiSum = \Align\Ai\Jobs::summary((int) Auth::id()); } catch (\PDOException) { $aiSum = ['busy' => 0, 'fresh' => 0, 'jobs' => []]; } // (before migration 117)
+        }
+        if ($aiSum && ($aiSum['jobs'] || \Align\Ai\Ai::enabled())): ?>
+          <li class="nav-item dropdown" id="ai-menu" data-ai-summary="<?= e(json_encode($aiSum, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)) ?>">
+            <a class="nav-link position-relative" data-bs-toggle="dropdown" href="/ai/jobs" role="button" aria-expanded="false" title="Background work" aria-label="Background work"><i class="fas fa-wand-magic-sparkles"></i><span class="navbar-badge badge d-none" data-ai-badge></span></a>
+            <div class="dropdown-menu dropdown-menu-end ai-menu"><div data-ai-list></div><div class="dropdown-divider"></div><a class="dropdown-item" href="/ai/jobs">All background work</a></div>
           </li>
         <?php endif; ?>
         <?php if ($ready && ($fbOn = \Align\Feedback\Feedback::enabled())): // 2.27.0 Feedback: bug reports and feature requests; admins see how many are new (2.27.1: once turned on in Settings)

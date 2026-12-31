@@ -237,5 +237,7 @@ final class Roadmap
         DB::run("UPDATE roadmap_items SET status_changed_at = IF(status_seen <=> status, status_changed_at, NOW()), status_seen = status,
             done_at = IF(status = 'done', COALESCE(done_at, NOW()), NULL)
             WHERE id = ? AND (NOT (status_seen <=> status) OR (done_at IS NULL) = (status = 'done'))", [$id]);
+        // 2.57.0 opened again: once it's done again, To do asks about its controls again
+        DB::run("UPDATE roadmap_item_controls k JOIN roadmap_items r ON r.id = k.roadmap_item_id SET k.settled_at = NULL WHERE r.id = ? AND r.status <> 'done' AND k.settled_at IS NOT NULL", [$id]);
     }
 }

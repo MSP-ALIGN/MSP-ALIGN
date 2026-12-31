@@ -39,7 +39,7 @@ final class ClientQuestions
     public const ANSWERS = ['yes' => 'Yes', 'partly' => 'Partly', 'no' => 'No', 'unsure' => 'Not sure'];
 
     /** Client answer => Setup::ANSWERS key it applies when accepted ('unsure' applies nothing). */
-    private const APPLIES = ['yes' => 'yes', 'partly' => 'partly', 'no' => 'no'];
+    public const APPLIES = ['yes' => 'yes', 'partly' => 'partly', 'no' => 'no'];
 
     /**
      * Sends questions on $tags (topic keys of the framework's setup; others ignored) to one person, by email with a
@@ -193,9 +193,11 @@ final class ClientQuestions
     /**
      * Accepts or declines one answered question. Accepting a Yes / Partly / No answers the topic in its framework's
      * setup (Setup::answer) with a note naming who answered and their note; "Not sure" is only marked as seen.
-     * Returns the number of controls changed, or null when the question isn't the client's or isn't waiting.
+     * (2.56.0) A control that is Not met or Partial isn't raised by the client's word unless $replace (staff ticked it).
+     * (2.56.0) -1 when the framework no longer asks that topic as one question (its controls are asked one by one): the
+     * answer stays waiting. Returns the number of controls changed, or null when the question isn't the client's or isn't waiting.
      */
-    public static function review(int $clientId, int $questionId, bool $accept): ?int
+    public static function review(int $clientId, int $questionId, bool $accept, bool $replace = false): ?int
     {
         $q = DB::one("SELECT q.*, r.name AS from_name FROM client_questions q JOIN client_question_requests r ON r.id = q.request_id
             WHERE q.id = ? AND q.client_id = ? AND q.answer IS NOT NULL AND q.review = 'waiting'", [$questionId, $clientId]);
@@ -203,10 +205,13 @@ final class ClientQuestions
             return null;
         }
         $n = 0;
+        if ($accept && isset(self::APPLIES[$q['answer']]) && $q['framework_id'] && !array_any(Setup::groups($clientId, (int) $q['framework_id']), fn($g) => $g['key'] === $q['topic'])) {
+            return -1;
+        }
         if ($accept && isset(self::APPLIES[$q['answer']]) && $q['framework_id'] && DB::value('SELECT 1 FROM client_frameworks WHERE client_id = ? AND framework_id = ?', [$clientId, $q['framework_id']])) {
             $note = 'Client answer (' . $q['from_name'] . ', ' . date('Y-m-d', strtotime((string) $q['answered_at'])) . '): ' . self::ANSWERS[$q['answer']]
                 . ($q['answer_note'] ? ' - ' . $q['answer_note'] : '');
-            $n = Setup::answer($clientId, (int) $q['framework_id'], (string) $q['topic'], self::APPLIES[$q['answer']], $note);
+            $n = Setup::answer($clientId, (int) $q['framework_id'], (string) $q['topic'], self::APPLIES[$q['answer']], $note, $replace, 'client');
         }
         DB::run('UPDATE client_questions SET review = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?', [$accept ? 'accepted' : 'declined', Auth::id(), $q['id']]);
         return $n;

@@ -294,14 +294,15 @@ final class Dashboard
         }
 
         // Compliance items past their due date
-        foreach (DB::all("SELECT s.client_id, COUNT(*) AS n, MIN(s.due_date) AS oldest FROM client_control_status s
+        foreach (DB::all("SELECT s.client_id, COUNT(*) AS n, MIN(s.due_date) AS oldest, MIN(c.framework_id) AS fw, COUNT(DISTINCT c.framework_id) AS fws FROM client_control_status s
                 JOIN compliance_controls c ON c.id = s.control_id JOIN client_frameworks cf ON cf.client_id = s.client_id AND cf.framework_id = c.framework_id
                 WHERE s.status IN ('not_met','partial','not_assessed') AND s.due_date IS NOT NULL AND s.due_date < CURDATE() GROUP BY s.client_id") as $r) {
             if (isset($names[$r['client_id']])) {
-                $add('warn', 'compliance', (int) $r['n'] . ' compliance item' . ((int) $r['n'] === 1 ? '' : 's') . ' past due', 'Oldest was due ' . fmt_date($r['oldest']) . '.', '/clients/' . (int) $r['client_id'] . '/compliance', $names[$r['client_id']], x: ['key' => 'controls-' . (int) $r['client_id'], 'client_id' => (int) $r['client_id'], 'n' => (int) $r['n']]);
+                $add('warn', 'compliance', (int) $r['n'] . ' compliance item' . ((int) $r['n'] === 1 ? '' : 's') . ' past due', 'Oldest was due ' . fmt_date($r['oldest']) . '.', '/clients/' . (int) $r['client_id'] . '/compliance' . ((int) $r['fws'] === 1 ? '/' . (int) $r['fw'] . '?filter=overdue' : ''), $names[$r['client_id']], x: ['key' => 'controls-' . (int) $r['client_id'], 'client_id' => (int) $r['client_id'], 'n' => (int) $r['n']]);
             }
         }
-        foreach (DB::all("SELECT cf.client_id, cf.framework_id, f.name FROM client_frameworks cf JOIN compliance_frameworks f ON f.id = cf.framework_id WHERE cf.next_review IS NOT NULL AND cf.next_review < CURDATE()") as $r) {
+        foreach (DB::all("SELECT cf.client_id, cf.framework_id, f.name FROM client_frameworks cf JOIN compliance_frameworks f ON f.id = cf.framework_id WHERE cf.next_review IS NOT NULL AND cf.next_review < CURDATE()
+                AND NOT EXISTS (SELECT 1 FROM compliance_reviews r WHERE r.client_id = cf.client_id AND r.framework_id = cf.framework_id AND r.status = 'open')") as $r) {
             if (isset($names[$r['client_id']])) {
                 $add('info', 'compliance', 'Review due: ' . $r['name'], 'The framework\'s review date has passed.', '/clients/' . (int) $r['client_id'] . '/compliance', $names[$r['client_id']], x: ['key' => 'review-' . (int) $r['client_id'] . '-' . (int) $r['framework_id'], 'client_id' => (int) $r['client_id']]);
             }

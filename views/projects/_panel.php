@@ -30,7 +30,7 @@ $fact = fn(string $label, string $html): string => $html === '' ? '' : '<dt>' . 
   <?php if (trim((string) $it['description']) !== ''): ?><div class="small pre-line list-panel-text mb-3"><?= e($it['description']) ?></div><?php endif; ?>
   <dl class="list-panel-facts">
     <?php if (!$canEdit) echo $fact('Status', e(Roadmap::STATUSES[$it['status']][0])) . $fact('Priority', e(Roadmap::PRIORITIES[$it['priority']][0])) . $fact('Quarter', $it['target_quarter'] ? e(Plan::quarterFor($it['target_quarter'])['label'] ?? '') : 'Unscheduled')
-        . $fact('Budget', $it['cost'] !== null ? money((float) $it['cost']) : '') . $fact('Recurring', $it['recurring_monthly'] ? money((float) $it['recurring_monthly']) . '/mo' : ''); ?>
+        . $fact('Budget', $it['cost'] !== null ? money((float) $it['cost']) : '') . $fact('Recurring', (float) $it['recurring_monthly'] ? money((float) $it['recurring_monthly']) . '/mo' : ''); ?>
     <?= $fact('Decided', $it['decided_at'] && in_array($it['status'], ['approved', 'scheduled', 'done', 'declined'], true) ? e((string) $it['decided_by_name']) . ' <span class="text-muted">· ' . e(fmt_date($it['decided_at'])) . '</span>' : '') ?>
     <?= $fact('Replaces', implode(', ', array_map(fn($x) => '<a href="/devices/' . (int) $x['id'] . '">' . e($x['name']) . '</a>', $devices))) ?>
   </dl>

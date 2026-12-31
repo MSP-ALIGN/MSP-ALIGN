@@ -153,7 +153,7 @@ final class ReportController
     /**
      * 2.33.0 Compliance report for one of the client's frameworks (any staff role). $id and $fw are from the URL;
      * a framework that isn't assigned to this client is a 404 (renderCompliance checks it). Switches: open items
-     * only (off), notes (on), guidance (off).
+     * only (off), notes (on), guidance (off). (2.60.0) The response for the auditor always prints.
      */
     public static function compliance(int $id, int $fw): void
     {
@@ -225,7 +225,7 @@ final class ReportController
             'brand' => self::branding($client),
             'r' => $r,
             'summary' => $position ? Lifecycle::summarize(ReportData::devices($id)) : null,
-            'comp' => $position ? ReportData::compliance($id) : null,
+            'comp' => $position ? ReportData::compliance($id, defined('IS_PORTAL') && IS_PORTAL) : null,
         ], 'layout/print');
     }
 
@@ -238,7 +238,7 @@ final class ReportController
         // 2.31.0 the executive summary saved for this client (QBR summary page): a toolbar switch only when there is one
         $summary = \Align\Ai\Meetings\Summary::load($id);
         if ($summary) {
-            $opt['ai_summary'] = query('ai_summary', '1') === '1';
+            $opt['ai_summary'] = query('ai_summary', \Align\Ai\Meetings\Summary::old($summary) ? '0' : '1') === '1'; // 2.59.0 an old one only when asked for
         }
         // 2.32.0 the Alignment section's write-up: renderQbr keeps the switch only when the review it shows has one
         $opt['ai_alignment'] = query('ai_alignment', '1') === '1';
@@ -276,6 +276,7 @@ final class ReportController
     {
         $id = (int) $client['id'];
         $staff = !$portal && !(defined('IS_PORTAL') && IS_PORTAL);
+        $summaryAt = $summary['updated_at'] ?? null; // 2.59.0 its date beside the switch
         $summary = $staff && !empty($opt['ai_summary']) && $summary && (int) $summary['client_id'] === $id ? $summary : null;
         $hl = null;
         if (in_array('s_health', $allowed, true) && !empty($opt['s_health'])) {
@@ -306,7 +307,7 @@ final class ReportController
         $a = in_array('s_assets', $allowed, true) ? ReportData::assets($id, $opt) : null;
         $r = in_array('s_roadmap', $allowed, true) ? ReportData::roadmap($id, $people, in_array('s_compliance', $allowed, true)) : null;
         $bd = in_array('s_budget', $allowed, true) ? ReportData::budget($id, $q['year']) : null;
-        $comp = in_array('s_compliance', $allowed, true) ? ReportData::compliance($id) : null;
+        $comp = in_array('s_compliance', $allowed, true) ? ReportData::compliance($id, !$staff) : null;
         $lic = in_array('s_licensing', $allowed, true) ? ReportData::licensing($id) : null;
         // 2.10.0 vendors: none = no switch
         $ven = in_array('s_vendors', $allowed, true) ? ReportData::vendors($id) : null;
@@ -347,7 +348,7 @@ final class ReportController
             'noMasthead' => true,
             'client' => $client,
             'opt' => array_filter($opt, fn($v, $k) => !str_starts_with($k, 's_') || in_array($k, $allowed, true), ARRAY_FILTER_USE_BOTH),
-            'optLabels' => array_intersect_key(self::QBR_SECTIONS, array_flip($allowed)) + ['missed' => 'Missed tickets'] + ($staff ? ['ai_summary' => 'Summary', 'ai_alignment' => 'Alignment write-up'] : []),
+            'optLabels' => array_intersect_key(self::QBR_SECTIONS, array_flip($allowed)) + ['missed' => 'Missed tickets'] + ($staff ? ['ai_summary' => 'Summary' . (!empty($summaryAt) ? ' of ' . \Align\Fmt::date($summaryAt) : ''), 'ai_alignment' => 'Alignment write-up'] : []),
             // 2.31.0 staff only: the summary as safe HTML (Summary::html escapes it), and the link to write or edit it
             'aiSummary' => $summary ? \Align\Ai\Meetings\Summary::html((string) $summary['body']) : null,
             'toolbarLinks' => $staff && Auth::can('tech') ? [["/clients/$id/qbr-summary", 'Executive summary', 'fa-wand-magic-sparkles']] : [],
@@ -395,7 +396,7 @@ final class ReportController
         foreach ($clients as $c) {
             $devs = $byClient[(int) $c['id']] ?? [];
             $f = $lc->forecast($devs);
-            $fs = array_map(fn($s) => $s['score'], $scores[$c['id']] ?? []);
+            $fs = $scores[$c['id']] ?? [];
             $rows[] = $c + [
                 'summary' => Lifecycle::summarize($devs),
                 'healthy' => count(array_filter($devs, fn($d) => !in_array($d['status_tone'], ['bad', 'warn'], true))),
@@ -403,7 +404,7 @@ final class ReportController
                 'bad' => count(array_filter($devs, fn($d) => $d['status_tone'] === 'bad')),
                 'years' => Lifecycle::yearTotals($f),
                 'planned' => (float) ($planned[$c['id']] ?? 0),
-                'compliance' => $fs ? (int) round(array_sum($fs) / count($fs)) : null,
+                'compliance' => Compliance::average($fs),
                 'last_meeting' => $lastMet[$c['id']] ?? null,
             ];
         }

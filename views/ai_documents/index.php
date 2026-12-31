@@ -28,8 +28,9 @@ $backLabel = $from === 'vendors' ? 'Vendors' : 'Licensing';
               <input type="file" id="ai-files" name="files[]" class="form-control" multiple required accept="<?= e(Documents::ACCEPT) ?>">
               <div class="form-text">PDF, Word (.docx), Excel (.xlsx), CSV, text, or an email (.eml or Outlook .msg) with its attachments. Up to <?= Documents::MAX_FILES ?> files, <?= Documents::MAX_BYTES >> 20 ?> MB each.</div>
             </div>
+            <?= \Align\View::fetch('ai_jobs/_sent', ['kind' => 'documents']) ?>
             <button class="btn btn-primary" data-ai-submit><i class="fas fa-wand-magic-sparkles me-1"></i>Read with AI</button>
-            <span class="small text-muted ms-2 d-none" data-ai-wait><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Reading… this can take a minute.</span>
+            <span class="small text-muted ms-2 d-none" data-ai-wait><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Starting…</span>
           </form>
           <p class="small text-muted mt-3 mb-0">What you upload is sent to your AI provider (Integrations → AI) and counts toward the monthly limit. The files are kept only until you apply or discard the review; you can keep them as client documents when you apply.</p>
         <?php endif; ?>

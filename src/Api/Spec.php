@@ -26,7 +26,7 @@ final class Spec
             'vcio' => ['object', 'Staff user who is vCIO for the client: id, name.'], 'meeting_cadence' => ['string', 'How often you meet.'], 'in_planning' => ['boolean', 'false = taken out of planning.'],
             'created_at' => ['date-time', ''], 'updated_at' => ['date-time', ''], 'url' => ['string', 'Link to the client in the web app.']]],
         'ClientDetail' => ['A client plus a health summary.', ['(all Client fields)' => ['object', ''],
-            'summary' => ['object', 'devices {total, healthy, past_end_of_life, unsupported_os, out_of_warranty}, projects {active, awaiting_decision}, next_meeting, backups {health, jobs, failed_jobs, ...}, compliance {frameworks, average_score}, alignment {score, band, reviewed_at, gaps} (2.3.0), service_levels_90d. Only the sections the key can read.']]],
+            'summary' => ['object', 'devices {total, healthy, past_end_of_life, unsupported_os, out_of_warranty}, projects {active, awaiting_decision}, next_meeting, backups {health, jobs, failed_jobs, ...}, compliance {frameworks, average_score (2.56.0: of the frameworks started, null when none is)}, alignment {score, band, reviewed_at, gaps} (2.3.0), service_levels_90d. Only the sections the key can read.']]],
         'Contact' => ['A client contact.', [
             'id' => ['integer', ''], 'client_id' => ['integer', ''], 'name' => ['string', ''], 'title' => ['string', ''], 'department' => ['string', ''], 'email' => ['string', ''],
             'phone' => ['string', ''], 'extension' => ['string', ''], 'mobile' => ['string', ''], 'location' => ['string', ''],
@@ -124,14 +124,18 @@ final class Spec
         'HealthDay' => ['A client\'s health on one day (2.5.0).', [
             'date' => ['date', ''], 'score' => ['integer', 'Null when no area had data.'], 'band' => ['string', ''], 'areas' => ['object', 'lifecycle, backups, compliance, service, alignment, security (2.6.1): each 0-100 or null.']]],
         'AlignmentAnswersResult' => ['Result of answering standards.', ['updated' => ['integer', ''], 'unchanged' => ['integer', ''], 'review' => ['object', 'The review afterwards (without answers).']]],
+        'ComplianceReview' => ['A finished yearly review of a framework (2.60.0).', ['id' => ['integer', ''], 'name' => ['string', ''], 'finished_at' => ['date-time', ''], 'finished_by' => ['string', ''], 'score_percent' => ['integer', 'Null when nothing applied.'],
+            'not_looked_at' => ['integer', 'Controls nobody looked at in it.'], 'shared_in_portal' => ['boolean', ''], 'url' => ['string', '']]],
         'Framework' => ['A compliance framework.', ['id' => ['integer', ''], 'slug' => ['string', ''], 'name' => ['string', ''], 'description' => ['string', ''], 'built_in' => ['boolean', ''], 'controls' => ['integer', '']]],
         'Assessment' => ['A framework assigned to a client, with its score.', [
             'client_id' => ['integer', ''], 'framework_id' => ['integer', ''], 'framework' => ['string', ''], 'slug' => ['string', ''], 'assigned_at' => ['date-time', ''], 'last_reviewed' => ['date', ''], 'next_review' => ['date', ''],
-            'score' => ['object', 'percent (partial counts half), met, partial, not_met, not_assessed, applicable, assessed_percent.'], 'url' => ['string', '']]],
+            'score' => ['object', 'percent (partial counts half), met, partial, not_met, not_assessed, applicable, assessed_percent, started (2.56.0: false until something is assessed; percent is 0 then and the client\'s average leaves it out).'], 'url' => ['string', '']]],
         'Control' => ['A control and the client\'s status for it.', [
             'id' => ['integer', ''], 'ref' => ['string', ''], 'section' => ['string', ''], 'title' => ['string', ''], 'guidance' => ['string', 'What "met" looks like and the evidence to collect.'],
             'automatic_check' => ['string', 'Check Align runs from its own data, if any.'], 'crosswalk_tags' => ['string[]', ''], 'status' => ['string', ''], 'notes' => ['string', ''],
-            'evidence' => ['string', ''], 'owner' => ['string', ''], 'due_date' => ['date', ''], 'document_id' => ['integer', ''], 'updated_at' => ['date-time', '']]],
+            'evidence' => ['string', ''], 'response' => ['string', '(2.60.0) Response for the auditor: printed in reports and audit packages.'], 'owner' => ['string', ''], 'due_date' => ['date', ''], 'document_id' => ['integer', 'The main document. Setting it replaces the one before, null takes it off; the other proofs stay.'], 'proofs' => ['object[]', '(2.57.0) id, document_id or url, and name.'], 'updated_at' => ['date-time', '']]],
+        'ControlChange' => ['One change to a control\'s answer (2.57.0).', ['id' => ['integer', ''], 'at' => ['date-time', ''], 'by' => ['string', 'Who, null for the API.'],
+            'source' => ['string', 'person, bulk, match, check, setup, scope, client, ai, api, ack or undo.'], 'detail' => ['string', ''], 'changes' => ['object[]', 'field, from and to.']]],
         'BulkResult' => ['Result of a bulk update.', ['updated' => ['integer', ''], 'unchanged' => ['integer', ''], 'assessment' => ['object', 'The framework\'s score afterwards.']]],
         'BackupSummary' => ['Backup health for one client.', ['client_id' => ['integer', ''], 'client_name' => ['string', ''], 'health' => ['string', 'ok, warn, bad or muted.'],
             'jobs' => ['integer', ''], 'failed_jobs' => ['integer', ''], 'jobs_with_warnings' => ['integer', ''], 'protected_machines' => ['integer', ''], 'overdue' => ['integer', ''], 'success_rate_30d' => ['integer', '']]],

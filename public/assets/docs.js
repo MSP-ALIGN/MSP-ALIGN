@@ -71,6 +71,24 @@ document.addEventListener('DOMContentLoaded', () => {
   const isTemplate = host.dataset.mode === 'template';
   const canEdit = isTemplate || (app && app.dataset.canEdit === '1');
 
+  // (2.58.0) The side's windows go out to the page: one inside a hidden tab, or the panel of a small screen, couldn't open
+  const side = document.getElementById('doc-side');
+  if (side) {
+    side.querySelectorAll('.modal').forEach((m) => document.body.appendChild(m));
+    document.addEventListener('show.bs.modal', () => { const o = window.bootstrap.Offcanvas.getInstance(side); if (o) o.hide(); });
+  }
+  /** Shows the side's tab that holds the element with this id (and the panel, on a small screen), and brings it into view. */
+  const showSide = (id) => {
+    const el = document.getElementById(id);
+    const pane = el && el.closest('.doc-side .tab-pane[aria-labelledby]');
+    if (!pane || !window.bootstrap) return;
+    window.bootstrap.Tab.getOrCreateInstance(document.getElementById(pane.getAttribute('aria-labelledby'))).show();
+    if (window.innerWidth < 1200) window.bootstrap.Offcanvas.getOrCreateInstance(side).show();
+    else el.scrollIntoView({ block: 'nearest' });
+  };
+  document.querySelectorAll('[data-doc-go]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); showSide(b.dataset.docGo); }));
+  if (side && /^#[a-z-]+$/.test(window.location.hash)) showSide(window.location.hash.slice(1));
+
   const quill = new Quill(host, {
     theme: 'snow',
     readOnly: !canEdit,
@@ -90,9 +108,17 @@ document.addEventListener('DOMContentLoaded', () => {
     },
   });
 
+  let loading = false;
+  // (2.58.0) A pasted effective date or version is plain text: only the original follows the next publish
+  quill.clipboard.addMatcher('.doc-field', (node, delta) => {
+    if (!loading && ['effective_date', 'version'].includes(node.getAttribute('data-field'))) delta.ops.forEach((o) => { if (o.attributes) delete o.attributes.docfield; });
+    return delta;
+  });
   /** Replaces the editor's content without an undo step or a save (HTML from the server, already cleaned). */
   const setHtml = (html) => {
+    loading = true;
     const delta = quill.clipboard.convert({ html: html || '' });
+    loading = false;
     quill.setContents(delta, 'silent');
   };
   // getSemanticHTML gives clean <ul>/<ol> markup but turns every space into a non-breaking
@@ -123,6 +149,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('doc-editor-wrap').classList.remove('d-none');
     const guide = document.getElementById('doc-guide');
     if (guide) guide.classList.remove('d-none');
+    document.querySelectorAll('[data-signed-note]').forEach((n) => n.remove());
+    if (focus) showSide('doc-guide');
     if (focus) quill.focus();
   };
   const editSigned = document.querySelector('[data-doc-edit]');
@@ -131,15 +159,22 @@ document.addEventListener('DOMContentLoaded', () => {
   const csrf = app.dataset.csrf;
   let version = parseInt(app.dataset.version, 10);
   let dirty = false;
+  let typed = false; // (2.58.0) the text itself changed: only then is it sent, so a new title or review date isn't an unpublished change
   let saving = false;
   let queued = false;
   let timer = null;
   let lastTyped = 0;
   let conflictVersion = null;
+  let forcing = false; // Keep mine was chosen: every save overwrites a newer version until one succeeds
+  let blanks = []; // the blanks in the editor now (renderGuide)
 
   const $ = (sel) => document.getElementById(sel);
   const state = $('doc-state');
   const fields = { title: $('doc-title'), category: $('doc-category'), review_due: $('doc-review') }; // (2.47.0) status: Publish / Archive
+
+  const known = {}; // the title, category and date as the server has them
+  const remember = () => Object.keys(fields).forEach((k) => { known[k] = fields[k].value; });
+  remember();
 
   /** The save state next to the title (text only; cls is one of our own text-* classes). */
   const setState = (text, cls) => {
@@ -183,34 +218,39 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   /**
-   * Saves the title, fields and body. One save at a time: a save asked for meanwhile runs after it. opts.force
-   * overwrites a newer version (Keep mine), opts.checkpoint keeps a named version and reloads. Network trouble
+   * Saves the title, fields and body. One save at a time: a save asked for meanwhile runs after it. While
+   * forcing (Keep mine) it overwrites a newer version; opts.checkpoint keeps a named version and reloads. Network trouble
    * and server errors (5xx) retry every 5 seconds; an answer that refuses the save (signed out, 4xx such as no
    * longer allowed, document deleted, too large) stops and says so, because retrying can't succeed.
    */
   const save = async (opts = {}) => {
     if (!canEdit) return;
     if (saving) { queued = true; return; }
-    if (conflictVersion !== null && !opts.force) return;
+    if (conflictVersion !== null && !forcing) return;
     saving = true;
     dirty = false;
+    const text = typed;
+    typed = false;
     setState('Saving…', 'text-muted');
     const data = {
       base_version: String(version),
       title: fields.title.value,
       category: fields.category.value,
       review_due: fields.review_due.value,
-      body: getHtml(),
     };
-    if (opts.force) data.force = '1';
+    if (text || forcing) data.body = getHtml();
+    if (forcing) data.force = '1';
     if (opts.checkpoint) { data.checkpoint = '1'; data.note = opts.note || ''; }
     try {
       const { status, json } = await post('/documents/' + id + '/save', data);
       if (status === 409) {
         dirty = true;
+        typed = typed || text;
         showConflict(json);
       } else if (json.ok) {
         version = json.version;
+        forcing = false;
+        Object.keys(known).forEach((k) => { known[k] = data[k]; });
         if (typeof json.pending === 'boolean') setPending(json.pending, json.label);
         $('doc-updated').textContent = 'just now by you';
         hideConflict();
@@ -225,6 +265,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } catch (e) {
       dirty = true;
+      typed = typed || text;
       if (e.message === 'signed-out') {
         $('doc-error').textContent = 'Your session ended, so changes can’t be saved. Copy your text, sign in again in another tab, then paste it back.';
         $('doc-error').classList.remove('d-none');
@@ -256,7 +297,7 @@ document.addEventListener('DOMContentLoaded', () => {
     timer = setTimeout(() => save(), ms);
   };
 
-  quill.on('text-change', (delta, old, source) => { if (source === 'user') schedule(); });
+  quill.on('text-change', (delta, old, source) => { if (source === 'user') { typed = true; schedule(); } });
   fields.title.addEventListener('input', () => schedule());
   ['category', 'review_due'].forEach((k) => fields[k].addEventListener('change', () => schedule(200)));
   // ---- (2.47.0) Publishing: the status line, and Publish / Discard posting the version the person saw ----------
@@ -266,9 +307,34 @@ document.addEventListener('DOMContentLoaded', () => {
   const setPending = (pending, label) => {
     if (pubState && label) pubState.textContent = label;
     if (pubState) pubState.classList.toggle('text-bg-warning', !!pending);
-    if (publishBtn && publishBtn.dataset.needsChanges === '1') publishBtn.disabled = !pending;
+    if (publishBtn && publishBtn.dataset.needsChanges === '1') { publishBtn.disabled = !pending; nextStep(); }
     document.querySelectorAll('[data-unpublished-note]').forEach((n) => { n.hidden = !pending; }); // the signing dialogs
   };
+  /** (2.58.0) The main button: Fill while blanks are left, then Publish while something is unpublished, else what the server said. */
+  const nextStep = () => {
+    const fill = $('doc-fill-btn');
+    if (!fill || !publishBtn) return;
+    const n = guide ? blanks.length : 0;
+    fill.classList.toggle('d-none', !n);
+    fill.querySelector('[data-fill-n]').textContent = String(n);
+    fill.querySelector('[data-fill-word]').textContent = n === 1 ? 'blank' : 'blanks';
+    publishBtn.classList.toggle('d-none', publishBtn.disabled);
+    publishBtn.classList.toggle('btn-primary', !n);
+    publishBtn.classList.toggle('btn-default', !!n);
+    const ours = $('doc-next').dataset.step === 'countersign'; // it waits for us: that stays the main button
+    if (ours) [fill, publishBtn].forEach((x) => { x.classList.remove('btn-primary'); x.classList.add('btn-default'); });
+    $('doc-next').classList.toggle('d-none', !ours && (!!n || !publishBtn.disabled));
+  };
+  if ($('doc-fill-btn')) {
+    $('doc-fill-btn').addEventListener('click', () => {
+      leaveSigned(false);
+      showSide('doc-guide');
+      const tab = document.querySelector('[data-bs-target="#doc-guide-blanks"]');
+      if (tab) window.bootstrap.Tab.getOrCreateInstance(tab).show();
+      const go = () => { const i = document.querySelector('#doc-blanks input'); if (i) i.focus(); };
+      if (window.innerWidth < 1200) side.addEventListener('shown.bs.offcanvas', go, { once: true }); else go();
+    });
+  }
   // Publish and Discard first save what's typed, then send the version that save made (the server refuses an older one)
   document.querySelectorAll('form[data-doc-versioned]').forEach((form) => {
     form.addEventListener('submit', async (e) => {
@@ -327,11 +393,15 @@ document.addEventListener('DOMContentLoaded', () => {
   /**
    * Replaces the editor with the saved version (/content). auto (the live refresh) never replaces typing: when
    * something was typed, or a save started, while it loaded, the conflict bar is shown instead and false returned.
-   * Load theirs (auto false) is the person choosing to drop their changes.
+   * Load theirs (auto false) is the person choosing to drop their changes. keep (Keep mine, with the text untouched): the
+   * title, category and date I changed stay. Throws when it can't be loaded, before anything is replaced.
    */
-  const loadLatest = async (auto = false) => {
+  const loadLatest = async (auto = false, keep = false) => {
     const res = await fetch('/documents/' + id + '/content', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-    const j = await res.json();
+    const j = res.ok && (res.headers.get('Content-Type') || '').includes('application/json') ? await res.json() : null;
+    if (!j || !j.version) throw new Error(res.redirected || res.ok || res.status === 401 || res.status === 419 ? 'signed-out' : 'HTTP ' + res.status);
+    if (keep && typed) { showConflict(j); return false; } // (2.58.0) text typed while it loaded: that is kept, and asked about again
+    const mine = keep ? Object.entries(fields).filter(([k, f]) => f.value !== known[k]).map(([k, f]) => [k, f.value]) : [];
     // The heartbeat checked "nothing unsaved" before this request; keystrokes since then would be wiped otherwise
     if (auto && (dirty || saving)) {
       if (conflictVersion === null) showConflict(j);
@@ -340,12 +410,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const sel = quill.getSelection();
     if (!j.signed) leaveSigned(false); // (2.46.0) changed since it was signed: the signed text is no longer current
     setHtml(j.body);
+    typed = false;
     renderGuide(); // (2.39.0) a silent load fires no text-change
     if (sel) quill.setSelection(Math.min(sel.index, quill.getLength() - 1), 0, 'silent');
     fields.title.value = j.title;
     fields.category.value = j.category;
     if (typeof j.pending === 'boolean') setPending(j.pending, j.label); // (2.47.0)
     fields.review_due.value = j.review_due || '';
+    remember();
+    mine.forEach(([k, v]) => { fields[k].value = v; });
+    forcing = false;
     version = j.version;
     $('doc-updated').textContent = j.updated_ago + (j.updated_by ? ' by ' + j.updated_by : '');
     dirty = false;
@@ -353,8 +427,23 @@ document.addEventListener('DOMContentLoaded', () => {
     setState('Updated to the latest version', 'text-info');
     return true;
   };
-  $('doc-load-theirs').addEventListener('click', () => loadLatest());
-  $('doc-keep-mine').addEventListener('click', () => { save({ force: true }); });
+  /** A load the person asked for: true when it was done; otherwise what's on the page stays, and the state line says so. */
+  const askedLoad = async (keep) => {
+    try { return await loadLatest(false, keep); } catch (e) {
+      if (e.message === 'signed-out') {
+        $('doc-error').textContent = 'Your session ended. Sign in again in another tab, then try again here.';
+        $('doc-error').classList.remove('d-none');
+      }
+      setState('Couldn’t load it. Nothing here was changed.', 'text-danger');
+      return false;
+    }
+  };
+  $('doc-load-theirs').addEventListener('click', () => askedLoad(false));
+  // (2.58.0) Keep mine: only what I changed. With the text untouched, theirs is loaded and my title, category or date go on top.
+  $('doc-keep-mine').addEventListener('click', async () => {
+    if (typed) { forcing = true; save(); return; }
+    if (await askedLoad(true)) schedule(0);
+  });
 
   // ---- (2.39.0) Blanks to fill and the section outline -------------------------------
   // A blank is a bracketed prompt the templates leave, like "[name, title]" or "[date]": 1-120 characters with no
@@ -363,8 +452,44 @@ document.addEventListener('DOMContentLoaded', () => {
   // put on the page with textContent; filling a blank is an ordinary edit (undoable, autosaved like typing).
   const guide = $('doc-guide');
   const BLANK = /\[[^[\]\r\n]{1,120}\]/g;
+  // (2.58.0) Blanks that hold a value to use as it is, not a prompt: a time ("quarterly", "30", "2 business days")
+  const SUGGESTED = /^((about |within )?\d+(\.\d+)?( (minutes?|hours?|days?|business days?|weeks?|months?|years?))?|hourly|daily|weekly|monthly|quarterly|annually|yearly)$/i;
   const INLINE = ['bold', 'italic', 'underline', 'strike', 'color', 'background', 'link', 'code', 'script', 'size', 'font'];
-  let blanks = [];
+  // (2.56.0) Not blanks for anyone to fill: the word in the templates' own instruction, and the last approval block's
+  // name, date and next review date, which signing fills in. The same rules as Docs\Blanks::PROMPT and approval().
+  const PROMPT = /^\[(bracketed|brackets?)\]$/i;
+  const APPROVER = /(^|[^\p{L}\p{N}_])(approv[\p{L}\p{N}_]*|official|owner|administrator|affirm[\p{L}\p{N}_]*|accepted|signed|authori[sz]ed|responsible|manager|officer)(?![\p{L}\p{N}_])/iu;
+  const NOT_APPROVER = ['name', 'prepared by', 'printed name', 'employee name'];
+  const LINE = /^(?:signature|date|next review|re-review|last test date|board approval|reviewed with|prepared with|title|version)\b[^:]{0,60}:|^[^:]{1,60}:\s*(?:\[[^\]]{0,120}\]|_{3,})$/iu;
+  /** The [start, end] offsets of the lines in text that signing fills in. plain(offset): an ordinary paragraph (not a list or heading). */
+  const approval = (text, plain) => {
+    const lines = [];
+    let at = 0;
+    text.split(/(\n|\s+[·—]\s+(?=[^:\n[\]]{1,60}:))/u).forEach((part, i) => {
+      if (i % 2 === 0 && part.trim()) lines.push([at, at + part.length, part.trim(), plain(at)]);
+      at += part.length;
+    });
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const name = /^([^:]{1,60}):\s*(\[[^\]]{0,120}\]|_{3,}|)$/u.exec(lines[i][2]);
+      if (!name || !lines[i][3] || NOT_APPROVER.includes(name[1].trim().toLowerCase()) || !APPROVER.test(name[1])) continue;
+      const out = [lines[i].slice(0, 2)];
+      let signed = false;
+      for (let j = i + 1; j < Math.min(lines.length, i + 12) && lines[j][3] && LINE.test(lines[j][2]); j++) {
+        const sig = /^signature\s*:\s*(.*)$/iu.exec(lines[j][2]);
+        const kind = /^(date|next review|re-review)\b/i.exec(lines[j][2]);
+        if (sig) {
+          if (signed || !/^(\[[^\]]*\]|_{3,}|)$/u.test(sig[1])) break;
+          signed = true;
+        } else if (kind) {
+          const k = kind[1].toLowerCase() === 'date' ? 1 : 2; // one date and one review date, as on the server
+          if (!out[k]) out[k] = lines[j].slice(0, 2);
+        }
+      }
+      if (signed) return out.filter(Boolean);
+    }
+    return [];
+  };
+  let toSign = false; // an approval block is waiting to be signed
   /** The headings (h1-h3) and blanks in the editor now: {heads: [{index, level, text}], blanks: [{index, text, head, before}]}. */
   const scan = () => {
     const heads = [];
@@ -377,10 +502,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     const text = quill.getText();
     const found = [];
+    const signed = approval(text, (i) => { const f = quill.getFormat(i); return !f.list && !f.header && !f.blockquote && !f['code-block']; });
+    toSign = signed.length > 0;
     let m;
     BLANK.lastIndex = 0;
     while ((m = BLANK.exec(text)) !== null) {
-      if (/^\[\d+\]$/.test(m[0])) continue;
+      const pos = m.index;
+      if (/^\[\d+\]$/.test(m[0]) || PROMPT.test(m[0]) || signed.some((r) => pos >= r[0] && pos < r[1])) continue;
       const lineStart = text.lastIndexOf('\n', m.index - 1) + 1;
       let head = -1;
       heads.forEach((h, i) => { if (h.index <= m.index) head = i; });
@@ -415,6 +543,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const { heads, blanks: found } = scan();
     blanks = found;
     $('doc-blank-count').textContent = String(found.length);
+    $('doc-side-n').textContent = found.length ? found.length + (found.length === 1 ? ' blank' : ' blanks') : 'Details';
+    nextStep();
     $('doc-blank-count').className = 'badge ms-1 ' + (found.length ? 'text-bg-warning' : 'text-bg-success');
     // (2.47.0) The warnings in the Send for signature and acknowledgment dialogs count the published text, which is
     // what they send (documents/_blank_warning): the editor's draft doesn't change them.
@@ -460,6 +590,27 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.className = 'btn btn-default';
         btn.textContent = 'Fill';
         form.append(input, btn);
+        // (2.58.0) a suggested value ("[quarterly]") can stay as it is, and the same blank elsewhere can take the same answer
+        const more = document.createElement('div');
+        more.className = 'doc-blank-more';
+        const act = (label, attr, fn) => {
+          const a = document.createElement('button');
+          a.type = 'button';
+          a.className = 'btn btn-link btn-sm p-0 me-2';
+          a.textContent = label;
+          a.setAttribute(attr, '');
+          a.addEventListener('click', () => { const done = fn(); clearTimeout(guideTimer); renderGuide(done ? i : null); });
+          more.append(a);
+        };
+        if (SUGGESTED.test(b.text.slice(1, -1).trim())) act('Keep "' + b.text.slice(1, -1).trim() + '"', 'data-blank-keep', () => fillBlank(b, b.text.slice(1, -1)));
+        const same = found.filter((x) => x.text === b.text);
+        if (same.length > 1) {
+          act('Fill all ' + same.length + ' the same', 'data-blank-all', () => {
+            if (!input.value.trim()) { input.focus(); return false; }
+            same.slice().reverse().forEach((x) => fillBlank(x, input.value)); // from the end, so the others stay where they are
+            return true;
+          });
+        }
         form.addEventListener('submit', (e) => {
           e.preventDefault();
           const filled = fillBlank(blanks[i] && blanks[i].index === b.index ? blanks[i] : b, input.value);
@@ -467,10 +618,18 @@ document.addEventListener('DOMContentLoaded', () => {
           renderGuide(filled ? i : null);
         });
         row.appendChild(form);
+        if (more.childElementCount) row.appendChild(more);
         if (focusAt === i) setTimeout(() => input.focus(), 0);
       }
       list.appendChild(row);
     });
+    if (toSign) { // (2.56.0)
+      const p = document.createElement('p');
+      p.className = 'small text-muted px-3 py-2 mb-0';
+      p.dataset.toSign = '';
+      p.textContent = 'The approval block (name, signature and dates) is filled in when the document is signed.';
+      list.appendChild(p);
+    }
     // The outline: each heading, indented by level, with the blanks left under it
     const out = $('doc-outline');
     out.replaceChildren();
@@ -521,12 +680,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (json.filled) {
         // loadLatest(true) never replaces typing done while the fill ran: it shows the conflict bar instead
         if (!(await loadLatest(true))) return;
-        setState('Filled ' + json.filled + (json.filled === 1 ? ' blank' : ' blanks') + ' from client details', 'text-success');
+        setState('Filled ' + json.filled + (json.filled === 1 ? ' blank' : ' blanks') + ' from the client answers', 'text-success');
       } else {
-        setState(json.no_facts ? 'No client details yet' : 'No blanks here match the client details', 'text-muted');
+        setState(json.no_facts ? 'No client answers yet' : 'No blanks here match the client answers', 'text-muted');
       }
     } catch (e) {
-      setState('Couldn’t fill from client details', 'text-danger');
+      setState('Couldn’t fill from the client answers', 'text-danger');
     } finally {
       fillFacts.disabled = false;
     }
